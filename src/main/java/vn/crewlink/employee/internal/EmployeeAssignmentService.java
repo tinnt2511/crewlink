@@ -37,8 +37,14 @@ class EmployeeAssignmentService {
 			throw new NoSuchElementException("Employee not found: " + employeeId);
 		}
 
-		assignmentRepository.findByEmployeeIdAndEffectiveToIsNull(employeeId)
-				.ifPresent(current -> current.closeAt(request.effectiveFrom()));
+		// Hibernate flush theo thứ tự insert trước update; nếu không flush ngay,
+		// bản ghi mới (insert) có thể được gửi tới DB trước khi bản ghi cũ được
+		// đóng (update), khiến exclusion constraint từ chối do "chồng lấn" tạm
+		// thời — dù logic effective dating là đúng.
+		assignmentRepository.findByEmployeeIdAndEffectiveToIsNull(employeeId).ifPresent(current -> {
+			current.closeAt(request.effectiveFrom());
+			assignmentRepository.saveAndFlush(current);
+		});
 
 		EmployeeAssignment created = assignmentRepository.save(new EmployeeAssignment(
 				employeeId,
