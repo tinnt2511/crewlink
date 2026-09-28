@@ -1,0 +1,77 @@
+package vn.crewlink.employee.internal;
+
+import java.time.LocalDate;
+import java.util.UUID;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Table;
+
+import vn.crewlink.shared.BaseEntity;
+
+/** Hồ sơ nhân sự gốc. Trường nhạy cảm (CCCD...) hậu tố {@code _enc} — mã hoá tầng ứng dụng (chưa làm ở Sprint 0). */
+@Entity
+@Table(name = "employees")
+public class Employee extends BaseEntity {
+
+	@Column(name = "tenant_id", nullable = false)
+	private UUID tenantId;
+
+	@Column(nullable = false, length = 50)
+	private String code;
+
+	@Column(name = "full_name", nullable = false)
+	private String fullName;
+
+	@Column(name = "birth_date")
+	private LocalDate birthDate;
+
+	@Column(name = "national_id_enc")
+	private String nationalIdEnc;
+
+	private String phone;
+
+	private String email;
+
+	@Column(name = "avatar_url")
+	private String avatarUrl;
+
+	@Column(name = "hired_at")
+	private LocalDate hiredAt;
+
+	@Column(name = "terminated_at")
+	private LocalDate terminatedAt;
+
+	@Column(nullable = false, length = 30)
+	private String status = "ACTIVE";
+
+	protected Employee() {
+	}
+
+	public Employee(UUID tenantId, String code, String fullName, LocalDate hiredAt) {
+		this.tenantId = tenantId;
+		this.code = code;
+		this.fullName = fullName;
+		this.hiredAt = hiredAt;
+	}
+
+	public UUID getTenantId() {
+		return tenantId;
+	}
+
+	public String getCode() {
+		return code;
+	}
+
+	public String getFullName() {
+		return fullName;
+	}
+
+	public LocalDate getHiredAt() {
+		return hiredAt;
+	}
+
+	public String getStatus() {
+		return status;
+	}
+}
