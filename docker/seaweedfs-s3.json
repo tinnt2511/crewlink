@@ -1,0 +1,18 @@
+{
+  "identities": [
+    {
+      "name": "crewlink",
+      "credentials": [
+        {
+          "accessKey": "crewlink",
+          "secretKey": "crewlink123"
+        }
+      ],
+      "actions": [
+        "Admin",
+        "Read",
+        "Write"
+      ]
+    }
+  ]
+}

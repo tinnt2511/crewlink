@@ -1,0 +1,72 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: crewlink
+      POSTGRES_PASSWORD: crewlink
+      POSTGRES_DB: crewlink
+    ports:
+      - "5442:5432"
+    volumes:
+      - crewlink-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crewlink -d crewlink"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+    volumes:
+      - crewlink-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  neo4j:
+    image: neo4j:5-community
+    environment:
+      NEO4J_AUTH: neo4j/crewlink123
+      NEO4J_PLUGINS: '["apoc"]'
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - crewlink-neo4j-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:7474 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # S3-compatible object storage. MinIO's own images are no longer publicly
+  # pullable (auth-gated since their 2025 licensing change: minio/minio,
+  # quay.io/minio/minio, and the dl.min.io binaries all now require an
+  # account). SeaweedFS's S3 gateway is API-compatible, so the io.minio
+  # Java client works against it unchanged.
+  object-storage:
+    image: chrislusf/seaweedfs:latest
+    command: >
+      server -dir=/data -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json
+      -master.volumeSizeLimitMB=1024 -volume.max=0
+    volumes:
+      - crewlink-object-storage:/data
+      - ./docker/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+    ports:
+      - "9000:9000"
+      - "9333:9333"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:9000"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  crewlink-postgres:
+  crewlink-redis:
+  crewlink-neo4j-data:
+  crewlink-object-storage:
