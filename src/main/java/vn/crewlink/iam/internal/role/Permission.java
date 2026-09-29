@@ -1,4 +1,4 @@
-package vn.crewlink.organization.internal;
+package vn.crewlink.iam.internal.role;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -6,21 +6,21 @@ import jakarta.persistence.Table;
 
 import vn.crewlink.shared.BaseEntity;
 
-/** Pháp nhân (công ty/chi nhánh hạch toán riêng) — gốc của cây tổ chức. */
+/** Quyền hạn nguyên tử (ví dụ: {@code EMPLOYEE_ASSIGNMENT_WRITE}). */
 @Entity
-@Table(name = "tenants")
-public class Tenant extends BaseEntity {
+@Table(name = "permissions")
+public class Permission extends BaseEntity {
 
-	@Column(nullable = false, unique = true, length = 50)
+	@Column(nullable = false, unique = true, length = 100)
 	private String code;
 
 	@Column(nullable = false)
 	private String name;
 
-	protected Tenant() {
+	protected Permission() {
 	}
 
-	public Tenant(String code, String name) {
+	public Permission(String code, String name) {
 		this.code = code;
 		this.name = name;
 	}

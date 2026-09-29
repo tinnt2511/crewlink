@@ -20,9 +20,12 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -63,11 +66,18 @@ class EmployeeAssignmentIntegrationTest {
 	@Autowired
 	private Driver neo4jDriver;
 
+	@Autowired
+	private PasswordEncoder passwordEncoder;
+
 	private UUID employeeId;
 	private UUID orgUnitHq;
 	private UUID orgUnitSiteB;
 	private UUID positionId;
 	private UUID workSiteId;
+	private String accessToken;
+
+	// Role HR seed sẵn ở V5__seed_iam_reference_data.sql — có quyền EMPLOYEE_ASSIGNMENT_WRITE.
+	private static final UUID HR_ROLE_ID = UUID.fromString("00000000-0000-0000-0001-000000000002");
 
 	@BeforeEach
 	void seed() {
@@ -96,6 +106,33 @@ class EmployeeAssignmentIntegrationTest {
 				INSERT INTO employee_assignments (id, employee_id, org_unit_id, position_id, assignment_type, effective_from)
 				VALUES (?, ?, ?, ?, ?, ?)
 				""", UUID.randomUUID(), employeeId, orgUnitHq, positionId, "PRIMARY", LocalDate.now().minusMonths(6));
+
+		accessToken = seedUserAndLogin();
+	}
+
+	/** Tạo 1 user (role HR) trực tiếp qua JdbcTemplate rồi đăng nhập thật qua API — không seed token/JWT thủ công. */
+	private String seedUserAndLogin() {
+		UUID userId = UUID.randomUUID();
+		String phone = "09" + (10000000L + Math.abs(userId.getLeastSignificantBits() % 90000000L));
+		String rawPassword = "Test@" + userId;
+
+		jdbc.update("INSERT INTO users (id, phone, password_hash, status) VALUES (?, ?, ?, 'ACTIVE')",
+				userId, phone, passwordEncoder.encode(rawPassword));
+		jdbc.update("""
+				INSERT INTO role_assignments (id, user_id, role_id, scope_type, valid_from)
+				VALUES (?, ?, ?, 'COMPANY', ?)
+				""", UUID.randomUUID(), userId, HR_ROLE_ID, LocalDate.now().minusDays(1));
+
+		Map<String, Object> loginRequest = Map.of("phone", phone, "password", rawPassword);
+		ResponseEntity<Map> response = rest.postForEntity("/api/auth/login", loginRequest, Map.class);
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+		return (String) response.getBody().get("accessToken");
+	}
+
+	private <T> HttpEntity<T> authorized(T body) {
+		HttpHeaders headers = new HttpHeaders();
+		headers.setBearerAuth(accessToken);
+		return new HttpEntity<>(body, headers);
 	}
 
 	@Test
@@ -110,7 +147,7 @@ class EmployeeAssignmentIntegrationTest {
 				"reason", "Dieu dong sang cong truong B");
 
 		ResponseEntity<Map> response = rest.postForEntity(
-				"/api/employees/{employeeId}/assignments", request, Map.class, employeeId);
+				"/api/employees/{employeeId}/assignments", authorized(request), Map.class, employeeId);
 
 		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 		assertThat(response.getBody()).containsEntry("orgUnitId", orgUnitSiteB.toString());
@@ -161,8 +198,22 @@ class EmployeeAssignmentIntegrationTest {
 				"effectiveFrom", LocalDate.now().toString());
 
 		ResponseEntity<Map> response = rest.postForEntity(
-				"/api/employees/{employeeId}/assignments", request, Map.class, UUID.randomUUID());
+				"/api/employees/{employeeId}/assignments", authorized(request), Map.class, UUID.randomUUID());
 
 		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+	}
+
+	@Test
+	void reassigningWithoutTokenReturnsUnauthorized() {
+		Map<String, Object> request = Map.of(
+				"orgUnitId", orgUnitSiteB,
+				"positionId", positionId,
+				"assignmentType", "PRIMARY",
+				"effectiveFrom", LocalDate.now().toString());
+
+		ResponseEntity<Map> response = rest.postForEntity(
+				"/api/employees/{employeeId}/assignments", request, Map.class, employeeId);
+
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 	}
 }

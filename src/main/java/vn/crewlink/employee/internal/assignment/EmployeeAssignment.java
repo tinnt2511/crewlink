@@ -1,4 +1,4 @@
-package vn.crewlink.employee.internal;
+package vn.crewlink.employee.internal.assignment;
 
 import java.time.LocalDate;
 import java.util.UUID;
@@ -10,12 +10,9 @@ import jakarta.persistence.Table;
 import vn.crewlink.shared.BaseEntity;
 
 /**
- * Phòng ban, vị trí, công trình, quản lý trực tiếp của một nhân viên tại một
- * khoảng thời gian. {@code assignment_type}: {@code PRIMARY} (chính thức)
- * hoặc {@code TEMPORARY_TRANSFER} (điều động tạm).
- * <p>
- * Mỗi nhân viên chỉ có một assignment hiệu lực tại một ngày — không kiêm
- * nhiệm nhiều công trình (exclusion constraint ở migration Flyway).
+ * Quá trình công tác / điều động của một nhân viên. Hiệu lực theo khoảng
+ * [{@code effectiveFrom}, {@code effectiveTo}). Không chồng lấn hiệu lực trên
+ * cùng {@code employee_id} (exclusion constraint ở migration Flyway).
  */
 @Entity
 @Table(name = "employee_assignments")
@@ -27,7 +24,7 @@ public class EmployeeAssignment extends BaseEntity {
 	@Column(name = "org_unit_id", nullable = false)
 	private UUID orgUnitId;
 
-	@Column(name = "position_id", nullable = false)
+	@Column(name = "position_id")
 	private UUID positionId;
 
 	@Column(name = "work_site_id")
@@ -38,9 +35,6 @@ public class EmployeeAssignment extends BaseEntity {
 
 	@Column(name = "assignment_type", nullable = false, length = 30)
 	private String assignmentType;
-
-	@Column(name = "is_primary", nullable = false)
-	private boolean primary = true;
 
 	@Column(name = "effective_from", nullable = false)
 	private LocalDate effectiveFrom;
@@ -91,10 +85,6 @@ public class EmployeeAssignment extends BaseEntity {
 
 	public String getAssignmentType() {
 		return assignmentType;
-	}
-
-	public boolean isPrimary() {
-		return primary;
 	}
 
 	public LocalDate getEffectiveFrom() {

@@ -1,4 +1,4 @@
-package vn.crewlink.employee.internal;
+package vn.crewlink.employee.internal.assignment;
 
 import java.time.Instant;
 import java.util.NoSuchElementException;
@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import vn.crewlink.employee.EmployeeAssignmentChanged;
+import vn.crewlink.employee.internal.profile.EmployeeRepository;
 
 /**
  * Điều động nhân viên (đổi phòng ban / vị trí / công trình / quản lý trực

@@ -1,4 +1,4 @@
-package vn.crewlink.employee.internal;
+package vn.crewlink.employee.internal.profile;
 
 import java.time.LocalDate;
 import java.util.UUID;

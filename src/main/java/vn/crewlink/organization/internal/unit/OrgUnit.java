@@ -1,4 +1,4 @@
-package vn.crewlink.organization.internal;
+package vn.crewlink.organization.internal.unit;
 
 import java.util.UUID;
 

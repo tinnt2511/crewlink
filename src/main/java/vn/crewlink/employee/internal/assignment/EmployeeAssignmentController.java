@@ -1,0 +1,34 @@
+package vn.crewlink.employee.internal.assignment;
+
+import java.util.UUID;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import jakarta.validation.Valid;
+
+@RestController
+@RequestMapping("/api/employees/{employeeId}/assignments")
+class EmployeeAssignmentController {
+
+	private final EmployeeAssignmentService assignmentService;
+
+	EmployeeAssignmentController(EmployeeAssignmentService assignmentService) {
+		this.assignmentService = assignmentService;
+	}
+
+	@PostMapping
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("hasAuthority('EMPLOYEE_ASSIGNMENT_WRITE')")
+	EmployeeAssignmentResponse reassign(@PathVariable UUID employeeId,
+			@Valid @RequestBody ReassignEmployeeRequest request) {
+		EmployeeAssignment created = assignmentService.reassign(employeeId, request);
+		return EmployeeAssignmentResponse.from(created);
+	}
+}

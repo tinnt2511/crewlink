@@ -37,6 +37,12 @@ spring:
       republish-outstanding-events-on-restart: true
 
 crewlink:
+  jwt:
+    # Dev-only mặc định — PHẢI override bằng JWT_SECRET ở mọi môi trường
+    # ngoài local dev. Tối thiểu 256 bit cho HMAC-SHA256.
+    secret: ${JWT_SECRET:dev-only-change-me-0123456789abcdef0123456789abcdef}
+    access-token-ttl: PT15M
+    refresh-token-ttl: P30D
   neo4j:
     uri: ${NEO4J_URI:bolt://localhost:7687}
     username: ${NEO4J_USERNAME:neo4j}

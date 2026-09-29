@@ -1,4 +1,4 @@
-package vn.crewlink.organization.internal;
+package vn.crewlink.organization.internal.worksite;
 
 import java.math.BigDecimal;
 import java.util.UUID;

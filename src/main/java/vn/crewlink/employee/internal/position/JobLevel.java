@@ -1,4 +1,4 @@
-package vn.crewlink.employee.internal;
+package vn.crewlink.employee.internal.position;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
