@@ -69,3 +69,13 @@ Các test ở `src/test/java/vn/crewlink/platform`: settings REST với JWT,
 registry, upgrade CLI độc lập, rollback/idempotency, tác vụ upgrade qua SPI,
 nâng cấp catalog legacy và giữ checksum/override. `ModularityTests` kiểm tra
 không phát sinh dependency cycle hoặc import vào internal của module khác.
+
+
+## Lỗi nghiệp vụ dùng chung
+
+`GlobalExceptionHandler` ánh xạ IllegalArgumentException thành 400,
+NoSuchElementException thành 404 và DataIntegrityViolationException thành 409.
+Lỗi ràng buộc DB trả thông báo chung, không trả tên bảng/SQL hoặc dữ liệu nhạy cảm.
+Các endpoint được kiểm thử qua JWT thật trong `CoreIssuesIntegrationTest`.
+Migration integration test so sánh checksum của V1–V11 theo version thay vì
+coi V12 luôn là migration cuối, cho phép thêm migration module mới mà vẫn bảo vệ lịch sử.

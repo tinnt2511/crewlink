@@ -19,7 +19,12 @@ import vn.crewlink.CrewlinkApplication;
 public abstract class AbstractIntegrationTest {
 
 	protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16");
-	protected static final Neo4jContainer NEO4J = new Neo4jContainer("neo4j:5-community");
+	// Tránh Neo4j tự chọn heap lớn khi nhiều dự án Docker cùng chạy trên máy dev.
+	protected static final Neo4jContainer NEO4J = new Neo4jContainer("neo4j:5-community")
+			.withEnv("NEO4J_server_memory_heap_initial__size", "128m")
+			.withEnv("NEO4J_server_memory_heap_max__size", "256m")
+			.withEnv("NEO4J_server_memory_pagecache_size", "128m")
+			.withStartupTimeout(java.time.Duration.ofMinutes(5));
 
 	static {
 		POSTGRES.start();
@@ -28,6 +33,7 @@ public abstract class AbstractIntegrationTest {
 
 	@DynamicPropertySource
 	static void configureDynamicProperties(DynamicPropertyRegistry registry) {
+		registry.add("crewlink.employee.national-id-key", () -> java.util.Base64.getEncoder().encodeToString(new byte[32]));
 		registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
 		registry.add("spring.datasource.username", POSTGRES::getUsername);
 		registry.add("spring.datasource.password", POSTGRES::getPassword);

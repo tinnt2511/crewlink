@@ -1,5 +1,7 @@
 package vn.crewlink.employee.internal.assignment;
 
+import vn.crewlink.employee.internal.access.EmployeeAccess;
+
 import java.time.Instant;
 import java.util.NoSuchElementException;
 import java.util.UUID;
@@ -24,19 +26,26 @@ class EmployeeAssignmentService {
 	private final EmployeeRepository employeeRepository;
 	private final EmployeeAssignmentRepository assignmentRepository;
 	private final ApplicationEventPublisher events;
+	private final EmployeeAccess access;
 
 	EmployeeAssignmentService(EmployeeRepository employeeRepository,
-			EmployeeAssignmentRepository assignmentRepository, ApplicationEventPublisher events) {
+			EmployeeAssignmentRepository assignmentRepository, ApplicationEventPublisher events,
+			EmployeeAccess access) {
 		this.employeeRepository = employeeRepository;
 		this.assignmentRepository = assignmentRepository;
 		this.events = events;
+		this.access = access;
 	}
 
 	@Transactional
 	EmployeeAssignment reassign(UUID employeeId, ReassignEmployeeRequest request) {
-		if (!employeeRepository.existsById(employeeId)) {
-			throw new NoSuchElementException("Employee not found: " + employeeId);
-		}
+		access.requireEmployee("EMPLOYEE_ASSIGNMENT_WRITE", employeeId);
+		var employee = employeeRepository.findById(employeeId)
+				.orElseThrow(() -> new NoSuchElementException("Employee not found: " + employeeId));
+		access.requireDestination("EMPLOYEE_ASSIGNMENT_WRITE", employee.getTenantId(),
+				request.orgUnitId(), request.workSiteId(), request.effectiveFrom());
+
+		access.requirePosition(request.positionId(), request.orgUnitId());
 
 		// Hibernate flush theo thứ tự insert trước update; nếu không flush ngay,
 		// bản ghi mới (insert) có thể được gửi tới DB trước khi bản ghi cũ được

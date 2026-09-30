@@ -40,4 +40,6 @@ public class JobLevel extends BaseEntity {
 	public Integer getRank() {
 		return rank;
 	}
+
+	void update(String name, Integer rank) { this.name = name; this.rank = rank; }
 }

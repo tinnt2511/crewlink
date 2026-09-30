@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 
 import vn.crewlink.platform.BaseEntity;
 
-/** Hồ sơ nhân sự gốc. Trường nhạy cảm (CCCD...) hậu tố {@code _enc} — mã hoá tầng ứng dụng (chưa làm ở Sprint 0). */
+/** Hồ sơ nhân sự gốc. Trường nhạy cảm (CCCD...) hậu tố {@code _enc} — mã hoá tầng ứng dụng (AES-256-GCM). */
 @Entity
 @Table(name = "employees")
 public class Employee extends BaseEntity {
@@ -28,6 +28,9 @@ public class Employee extends BaseEntity {
 
 	@Column(name = "national_id_enc")
 	private String nationalIdEnc;
+
+	@Column(length = 500)
+	private String address;
 
 	private String phone;
 
@@ -77,6 +80,13 @@ public class Employee extends BaseEntity {
 
 	public String getNationalIdEnc() {
 		return nationalIdEnc;
+	}
+
+	public String getAddress() { return address; }
+
+	void updateIdentity(String address, String ciphertext, boolean replaceNationalId) {
+		this.address = address;
+		if (replaceNationalId) this.nationalIdEnc = ciphertext;
 	}
 
 	public String getPhone() {

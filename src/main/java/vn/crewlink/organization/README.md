@@ -124,3 +124,51 @@ Xem [hướng dẫn và chính sách upgrade](../platform/upgrade.md).
 
 API dùng chung/settings/upgrade thuộc `vn.crewlink.platform`, thay cho các
 package shared/setting/upgrade trước đây. Xem [Platform](../platform/README.md).
+
+
+## Core issues #1, #2, #3 — pháp nhân và tổ chức
+
+### Công ty
+
+`POST /api/organizations/tenants` nhận `code`, `name`, `taxCode` (<=30),
+`address` (<=500), `legalRepresentative` (<=255). Code là định danh ổn định.
+`PUT /api/organizations/tenants/{id}` nhận name và ba trường pháp lý tùy chọn,
+không thay code. GET list/chi tiết trả đủ thông tin trên.
+Migration V14 thêm các cột `tax_code`, `address`, `legal_representative`,
+không sửa dữ liệu cũ. MapStruct `TenantMapper` tạo DTO.
+
+Ghi tenant và cơ cấu tổ chức cần ORG_UNIT_WRITE + COMPANY scope phù hợp tenant;
+tạo tenant mới cần COMPANY không giới hạn (scope_id null). Đây là ràng buộc
+ngăn người chỉ quản lý nhân viên một phòng ban sửa cây để mở rộng quyền của mình.
+Không hard-delete công ty hoặc cascade xóa dữ liệu nhân sự.
+
+Cấu hình riêng công ty dùng API sẵn có `/api/settings/tenant` và các `SettingPatch`
+(xem [Platform settings](../platform/setting.md)); không nhúng giá trị cấu hình
+vào tenant DTO. Key được khai báo trong `OrganizationSettings`. Không đưa bí mật triển khai vào settings DB.
+
+### Cơ cấu hiệu lực và công trình
+
+API units/tree/versions và worksite CRUD đã tồn tại trước đợt xử lý này.
+Danh sách units nay chọn phiên bản có hiệu lực hôm nay, không chọn nhầm phiên bản
+mở nhưng chỉ có hiệu lực trong tương lai. Tree vẫn hỗ trợ `atDate`.
+
+Worksite POST/PUT kiểm tra latitude [-90,90], longitude [-180,180], radiusM >= 1
+(nếu có); status PUT chỉ nhận ACTIVE/INACTIVE. Ghi worksite cần WORKSITE_WRITE
+và COMPANY phù hợp tenant. Domain events OrgUnitChanged, WorkSiteChanged và
+các projector Neo4j tiếp tục hoạt động như trước.
+
+### API query công khai
+
+`OrganizationQuery` dùng JdbcTemplate đọc bảng của organization:
+
+- `tenantOfUnit(UUID)` / `tenantOfWorkSite(UUID)` trả tenant hoặc ném lỗi 404.
+- `descendants(UUID root, LocalDate date)` trả root và hậu duệ theo phiên bản
+  hiệu lực tại date, chỉ nối trong cùng tenant. Recursive UNION tránh vòng lặp
+  vô hạn nếu dữ liệu legacy có chu trình.
+
+Employee dùng API này kiểm tra scope và nơi điều động, không truy vấn Neo4j
+(vì projection có thể trễ) và không phụ thuộc organization.internal.
+
+Tests: `OrgUnitIntegrationTest`, `WorkSiteIntegrationTest`,
+`employee.CoreIssuesIntegrationTest` (pháp nhân, ngày hiệu lực, geofence,
+không cho scoped writer mở rộng quyền bằng sửa tổ chức). Chạy `./mvnw clean verify`.

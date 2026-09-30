@@ -12,6 +12,8 @@ public record EmployeeResponse(
 		String phone,
 		String email,
 		String avatarUrl,
+		String address,
+		String nationalId,
 		LocalDate hiredAt,
 		LocalDate terminatedAt,
 		String status) {

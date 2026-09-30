@@ -1,5 +1,7 @@
 package vn.crewlink.organization.internal.unit;
 
+import vn.crewlink.iam.DataScopeService;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -23,20 +25,23 @@ import vn.crewlink.organization.OrgUnitChanged;
 @Service
 class OrgUnitService {
 
+	private final DataScopeService scopes;
 	private final OrgUnitRepository orgUnitRepository;
 	private final OrgUnitVersionRepository versionRepository;
 	private final ApplicationEventPublisher events;
 
 	OrgUnitService(OrgUnitRepository orgUnitRepository,
 			OrgUnitVersionRepository versionRepository,
-			ApplicationEventPublisher events) {
+			ApplicationEventPublisher events, DataScopeService scopes) {
 		this.orgUnitRepository = orgUnitRepository;
 		this.versionRepository = versionRepository;
 		this.events = events;
+		this.scopes = scopes;
 	}
 
 	@Transactional
 	OrgUnitResponse createOrgUnit(CreateOrgUnitRequest request) {
+		scopes.requireCompany("ORG_UNIT_WRITE", request.tenantId());
 		if (orgUnitRepository.existsByTenantIdAndCode(request.tenantId(), request.code())) {
 			throw new IllegalArgumentException("Mã đơn vị đã tồn tại trong tổ chức: " + request.code());
 		}
@@ -78,6 +83,8 @@ class OrgUnitService {
 	OrgUnitResponse updateVersion(UUID orgUnitId, UpdateOrgUnitVersionRequest request) {
 		OrgUnit orgUnit = orgUnitRepository.findById(orgUnitId)
 				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy OrgUnit: " + orgUnitId));
+
+		scopes.requireCompany("ORG_UNIT_WRITE", orgUnit.getTenantId());
 
 		// Đóng phiên bản hiệu lực hiện tại trước khi tạo mới (tránh vi phạm exclusion constraint)
 		versionRepository.findByOrgUnitIdAndEffectiveToIsNull(orgUnitId).ifPresent(current -> {
@@ -128,7 +135,7 @@ class OrgUnitService {
 
 		List<UUID> unitIds = units.stream().map(OrgUnit::getId).toList();
 		Map<UUID, OrgUnitVersion> activeVersions = new HashMap<>();
-		for (OrgUnitVersion v : versionRepository.findByOrgUnitIdInAndEffectiveToIsNull(unitIds)) {
+		for (OrgUnitVersion v : versionRepository.findActiveAtDate(unitIds, LocalDate.now())) {
 			activeVersions.put(v.getOrgUnitId(), v);
 		}
 

@@ -1,5 +1,7 @@
 package vn.crewlink.platform;
 
+import org.springframework.dao.DataIntegrityViolationException;
+
 import java.util.NoSuchElementException;
 
 import org.springframework.http.HttpStatus;
@@ -9,6 +11,16 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+	@ExceptionHandler(IllegalArgumentException.class)
+	ProblemDetail handleBadRequest(IllegalArgumentException ex) {
+		return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+	}
+
+	@ExceptionHandler(DataIntegrityViolationException.class)
+	ProblemDetail handleConflict(DataIntegrityViolationException ex) {
+		return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "Dữ liệu trùng hoặc đang được tham chiếu");
+	}
 
 	@ExceptionHandler(NoSuchElementException.class)
 	ProblemDetail handleNotFound(NoSuchElementException ex) {

@@ -206,15 +206,10 @@ cần import chúng. Type chỉ dùng nội bộ trong 1 sub-package (`AuthServi
   `employees.phone`** — tách "identity" (duy nhất, dùng để đăng nhập) khỏi
   "contact info" (không bắt buộc duy nhất — công nhân công trình có thể
   dùng chung số liên hệ).
-- **Chưa thực thi phạm vi dữ liệu (scope) theo ADR-004** — `role_assignments`
-  đã có `scope_type`/`scope_id`, nhưng chưa có service giải scope thành
-  danh sách `employee_id` qua cây tổ chức. Việc này cần `iam` đọc dữ liệu
-  của `organization`/`employee`, hiện đang là `internal` của module khác
-  nên chưa làm được mà không phá ranh giới module — cần `organization`/
-  `employee` công bố API/query type ở package gốc trước, hoặc một read
-  model riêng nạp qua `OrgUnitChanged`/`EmployeeAssignmentChanged`.
-  `@PreAuthorize` hiện chỉ kiểm tra permission (RBAC thuần), chưa kiểm
-  tra scope.
+- **Phạm vi dữ liệu nhân viên (CO-16)**: IAM giải role/scope còn hiệu lực,
+  Employee áp dụng cho hồ sơ, điều động và vị trí qua public OrganizationQuery.
+  Scope đọc PostgreSQL; không cần IAM import nội bộ Employee/Organization.
+  Xem [phạm vi và giới hạn áp dụng](src/main/java/vn/crewlink/iam/README.md#datascopeservice--co-16).
 - **Không seed user + password trong migration Flyway** — migration chạy
   trên mọi môi trường kể cả máy khách hàng thật (ADR-002: single-tenant,
   hạ tầng khách hàng); seed roles/permissions/role_permissions (dữ liệu
@@ -230,8 +225,7 @@ cần import chúng. Type chỉ dùng nội bộ trong 1 sub-package (`AuthServi
 - ✅ **Sprint 1**: IAM — đăng nhập số điện thoại + Argon2id, JWT access
   15 phút + refresh token xoay vòng (phát hiện tái sử dụng token đã thay
   thế), RBAC theo permission (`@PreAuthorize`), lỗi 401/403 trả
-  `ProblemDetail`. **Chưa làm**: thực thi scope (self/org_unit/work_site/
-  company), workflow phê duyệt, mã hoá trường nhạy cảm.
+  `ProblemDetail`. **Đã bổ sung**: scope nhân viên và mã hóa CCCD. Workflow phê duyệt chưa triển khai.
 
 ## Khai báo permission và setting theo module
 
@@ -259,3 +253,62 @@ Kết nối DB/Redis và secret triển khai vẫn dùng biến môi trường t
 `shared`, `setting`, `upgrade` đã được hợp nhất thành `platform`. Dùng import
 `vn.crewlink.platform.*` và dependency `platform`; IAM đăng ký tác vụ upgrade
 qua SPI để không tạo phụ thuộc vòng. [Kiến trúc và hướng dẫn nâng cấp DB](src/main/java/vn/crewlink/platform/README.md).
+
+
+## Các issue Core được rà soát ngày 30/09/2026
+
+Đợt triển khai các issue giao cho `tin2541` trên `SiteForceOS/crewlink`:
+
+| Issue | Phần có trong backend |
+|---|---|
+| [#1](https://github.com/SiteForceOS/crewlink/issues/1) | Thêm thông tin pháp nhân và PUT tenant; cấu hình công ty qua Platform settings |
+| [#2](https://github.com/SiteForceOS/crewlink/issues/2) | API cơ cấu/effective dating có sẵn; sửa list chọn đúng phiên bản hôm nay |
+| [#3](https://github.com/SiteForceOS/crewlink/issues/3) | API công trình và projection có sẵn; bổ sung validation tọa độ/bán kính/status |
+| [#5](https://github.com/SiteForceOS/crewlink/issues/5) | Địa chỉ, CCCD AES-256-GCM, validation hồ sơ |
+| [#10](https://github.com/SiteForceOS/crewlink/issues/10) | Tạo/sửa/xóa cấp bậc và vị trí, bảo toàn dữ liệu đang tham chiếu |
+| [#11](https://github.com/SiteForceOS/crewlink/issues/11) | Cập nhật định biên, API số người/vị trí trống/vượt định biên theo ngày assignment |
+| [#16](https://github.com/SiteForceOS/crewlink/issues/16) | Scope nhân viên theo công ty/phòng ban/công trình/cá nhân, kiểm tra ngày hiệu lực |
+
+Các issue #12, #13, #15, #31 đã có nhãn status-done tại thời điểm rà soát.
+Không triển khai notification trong đợt này. Bảng này mô tả mã backend;
+không tự đổi trạng thái hoặc đóng issue GitHub.
+
+Nâng cấp DB qua `./crew upgrade` (V13 địa chỉ nhân viên, V14 pháp nhân).
+Cấu hình `CREWLINK_EMPLOYEE_NATIONAL_ID_KEY` trước khi ghi/đọc CCCD: khóa
+ngẫu nhiên 32 byte Base64, dùng riêng cho mã hóa dữ liệu. Xem
+[Employee README](src/main/java/vn/crewlink/employee/README.md) để biết DTO,
+phạm vi quyền, cách bảo quản khóa và ngữ nghĩa báo cáo định biên.
+
+Kiểm thử mới: `CoreIssuesIntegrationTest`, `NationalIdCipherTest`; chạy đầy đủ
+`./mvnw clean verify` để kiểm tra PostgreSQL, Neo4j và ranh giới module.
+
+### Nạp cấu hình local trước khi chạy
+
+Nếu lưu cấu hình trong `.env`, export các biến trước khi chạy CLI/ứng dụng
+(Spring Boot không tự đọc file dotenv theo cấu hình hiện tại):
+
+```bash
+set -a
+source .env
+set +a
+./crew run
+```
+
+`.env.example` có biến `CREWLINK_EMPLOYEE_NATIONAL_ID_KEY`; giữ nguyên khóa đã
+sử dụng để đọc lại CCCD cũ. Không commit `.env` hoặc khóa mã hóa vào Git.
+
+### Kiểm thử tích hợp local (30/09/2026)
+
+Đã chạy `crew upgrade` trên DB local hiện có sau khi sao lưu, từ V9 lên V14.
+Kiểm tra qua FE proxy: công ty/đơn vị/cấp bậc/vị trí, hồ sơ và CCCD mã hóa,
+phân công, định biên, cấu hình tenant, ràng buộc xóa vị trí (409) và phân quyền ghi.
+Địa chỉ sửa từ trình duyệt đã được xác nhận trong PostgreSQL; quan hệ
+`ASSIGNED_TO` của nhân viên E2E đã xuất hiện trong Neo4j. Dữ liệu E2E được giữ
+lại để đối chiếu, không reset DB. Backend cần nạp khóa CCCD từ `.env` khi chạy.
+
+Testcontainers dùng Neo4j heap tối đa 256 MiB, page cache 128 MiB và thời gian
+chờ khởi động 5 phút để chạy cùng các dịch vụ Docker local.
+
+Kết quả cuối: `./mvnw clean verify` qua 61 tests (0 failures/errors); FE build qua,
+lint không có lỗi (còn cảnh báo Fast Refresh). Đã xác nhận lại 401/403 đúng UTF-8
+qua Vite proxy sau khi khởi động backend mới.

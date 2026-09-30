@@ -10,6 +10,10 @@ public interface RoleAssignmentRepository extends JpaRepository<RoleAssignment, 
 	List<RoleAssignment> findByUserId(UUID userId);
 
 	default List<RoleAssignment> findActiveByUserId(UUID userId) {
-		return findByUserId(userId);
+		java.time.LocalDate today = java.time.LocalDate.now();
+		return findByUserId(userId).stream()
+				.filter(a -> !a.getValidFrom().isAfter(today))
+				.filter(a -> a.getValidTo() == null || a.getValidTo().isAfter(today))
+				.toList();
 	}
 }

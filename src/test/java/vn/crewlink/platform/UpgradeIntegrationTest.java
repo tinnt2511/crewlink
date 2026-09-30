@@ -125,7 +125,7 @@ class UpgradeIntegrationTest extends AbstractIntegrationTest {
 		configuration.target(org.flywaydb.core.api.MigrationVersion.LATEST).load().migrate();
 		assertThat(scoped.queryForObject("SELECT module_name FROM setting_definitions WHERE code = 'user.theme'", String.class)).isEqualTo("platform");
 		assertThat(scoped.queryForObject("SELECT setting_value FROM user_settings WHERE user_id = ?", String.class, user)).isEqualTo("dark");
-		assertThat(scoped.queryForList("SELECT version, checksum FROM flyway_schema_history WHERE version IS NOT NULL AND version <> '12' ORDER BY installed_rank")).isEqualTo(checksums);
+		assertThat(scoped.queryForList("SELECT version, checksum FROM flyway_schema_history WHERE version IS NOT NULL AND CAST(version AS integer) <= 11 ORDER BY installed_rank")).isEqualTo(checksums);
 		new SettingUpgradeService(scoped, registry).upgrade();
 		assertThat(scoped.queryForObject("SELECT count(*) FROM setting_definitions WHERE module_name = 'platform'", Integer.class)).isEqualTo(4);
 	}

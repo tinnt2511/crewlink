@@ -17,11 +17,30 @@ public class Tenant extends BaseEntity {
 	@Column(nullable = false)
 	private String name;
 
+	@Column(name = "tax_code", length = 30)
+	private String taxCode;
+	@Column(length = 500)
+	private String address;
+	@Column(name = "legal_representative")
+	private String legalRepresentative;
+
+	public String getTaxCode() { return taxCode; }
+	public String getAddress() { return address; }
+	public String getLegalRepresentative() { return legalRepresentative; }
+
+	void legalDetails(String taxCode, String address, String legalRepresentative) {
+		this.taxCode = taxCode; this.address = address; this.legalRepresentative = legalRepresentative;
+	}
+
 	protected Tenant() {
 	}
 
 	public Tenant(String code, String name) {
 		this.code = code;
+		this.name = name;
+	}
+
+	void rename(String name) {
 		this.name = name;
 	}
 

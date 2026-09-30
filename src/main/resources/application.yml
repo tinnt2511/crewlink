@@ -43,6 +43,8 @@ spring:
       republish-outstanding-events-on-restart: true
 
 crewlink:
+  employee:
+    national-id-key: ${CREWLINK_EMPLOYEE_NATIONAL_ID_KEY:}
   jwt:
     # Dev-only mặc định — PHẢI override bằng JWT_SECRET ở mọi môi trường
     # ngoài local dev. Tối thiểu 256 bit cho HMAC-SHA256.

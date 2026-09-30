@@ -1,6 +1,7 @@
 package vn.crewlink.iam.internal.security;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -32,6 +33,7 @@ public class ProblemDetailAccessDeniedHandler implements AccessDeniedHandler {
 
 		response.setStatus(HttpStatus.FORBIDDEN.value());
 		response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+		response.setCharacterEncoding(StandardCharsets.UTF_8.name());
 		objectMapper.writeValue(response.getWriter(), problem);
 	}
 }
