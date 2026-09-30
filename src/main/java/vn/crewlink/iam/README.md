@@ -48,6 +48,9 @@ Lỗi 401 (Unauthorized) và 403 (Forbidden) được bắt tại Security Filte
 - **401**: `ProblemDetailAuthenticationEntryPoint`
 - **403**: `ProblemDetailAccessDeniedHandler`
 
+Cả hai handler ghi JSON với charset UTF-8 để giữ nguyên thông báo tiếng Việt.
+`ProblemDetailEncodingTest` kiểm tra status và nội dung byte của cả 401/403.
+
 ---
 
 ## V. Hướng Dẫn Kiểm Thử
@@ -92,8 +95,7 @@ luồng được cấp quyền; chạy `./mvnw clean verify` trước khi hoàn 
 Nguồn khai báo mới: các class `*Permissions` trong module sở hữu.
 V5/V6/V9 là dữ liệu tham chiếu legacy.
 Role mới không tự có quyền; permission mới cũng không tự thuộc ADMIN.
-`scope_type`/`scope_id` chưa được thực thi để lọc đối tượng; có authority
-không đồng nghĩa hệ thống đã giới hạn quyền theo tenant/công trình/cá nhân.
+`scope_type`/`scope_id` được thực thi cho hồ sơ/điều động nhân viên và danh mục vị trí; xem phạm vi cụ thể bên dưới.
 
 Quyền cho settings hiện dùng ORG_UNIT/EMPLOYEE tại `SettingController`;
 muốn tách quyền riêng cần thêm khai báo patch, gán role, annotation và test.
@@ -102,3 +104,39 @@ muốn tách quyền riêng cần thêm khai báo patch, gán role, annotation v
 
 API dùng chung/settings/upgrade thuộc `vn.crewlink.platform`, thay cho các
 package shared/setting/upgrade trước đây. Xem [Platform](../platform/README.md).
+
+
+## DataScopeService — CO-16
+
+Public API `grants(permission)` trả các `Grant(type, scopeId, employeeId)`
+của user đang xác thực, chỉ từ role chứa đúng permission và còn hiệu lực
+`[valid_from, valid_to)`. User không ACTIVE hoặc thiếu principal hợp lệ trả
+list rỗng. Scope đọc lại DB mỗi lần, nên thu hồi role có hiệu lực với các
+endpoint có scope dù JWT cũ chưa hết hạn. `RoleAssignmentRepository` cũng
+lọc ngày khi phát JWT mới. Không hợp nhất scope của permission khác.
+
+`requireCompany(permission, tenantId)` dùng cho thao tác quản trị tổ chức.
+Các loại scope được Employee giải thành nhân viên qua PostgreSQL:
+
+| Type | scopeId | Ý nghĩa |
+|---|---|---|
+| SELF | không dùng | employee_id gắn với user |
+| ORG_UNIT | org unit UUID | đơn vị và hậu duệ theo cây hiệu lực hôm nay |
+| WORK_SITE | work site UUID | nhân viên đang có assignment tại công trình |
+| COMPANY | tenant UUID | toàn bộ nhân viên thuộc tenant |
+| COMPANY | null | toàn deployment single-tenant, tương thích grant ADMIN/HR cũ |
+
+Không cấp COMPANY null cho người chỉ quản lý một tenant. Type không nhận diện,
+ORG_UNIT/WORK_SITE thiếu scopeId, hoặc SELF không có employee_id đều không cấp
+quyền xem nhân viên. Quyền ghi danh mục job level chung yêu cầu COMPANY null.
+
+IAM không phụ thuộc Employee/Organization: IAM giải role grant, module sở hữu
+nghiệp vụ tự áp scope. Điều này tránh dependency vòng. `@PreAuthorize` vẫn là
+lớp kiểm tra permission đầu tiên, không thay thế kiểm tra đối tượng trong service.
+
+Phạm vi đợt này: employee profiles, assignments, positions, ghi tenant/unit/worksite.
+API đọc cơ cấu tổ chức, storage và platform settings vẫn dùng policy hiện có;
+không được suy diễn rằng mọi API đã trở thành multi-tenant isolation hoàn chỉnh.
+`CoreIssuesIntegrationTest` kiểm tra COMPANY/ORG_UNIT/WORK_SITE/SELF, hậu duệ,
+role bị thu hồi/chưa hiệu lực, assignment hết hạn/tương lai, scope khác permission
+và ghi ngoài scope. Chạy `./mvnw clean verify` kèm `ModularityTests`.

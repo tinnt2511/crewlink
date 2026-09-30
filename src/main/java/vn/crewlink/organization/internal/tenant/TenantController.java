@@ -1,5 +1,7 @@
 package vn.crewlink.organization.internal.tenant;
 
+import org.springframework.web.bind.annotation.PutMapping;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -35,6 +37,12 @@ class TenantController {
 	@PreAuthorize("hasAuthority('ORG_UNIT_READ')")
 	TenantResponse getTenant(@PathVariable UUID id) {
 		return tenantService.getTenant(id);
+	}
+
+	@PutMapping("/{id}")
+	@PreAuthorize("hasAuthority('ORG_UNIT_WRITE')")
+	TenantResponse updateTenant(@PathVariable UUID id, @Valid @RequestBody UpdateTenantRequest request) {
+		return tenantService.updateTenant(id, request);
 	}
 
 	@PostMapping

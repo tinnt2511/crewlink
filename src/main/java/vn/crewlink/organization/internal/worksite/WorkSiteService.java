@@ -1,5 +1,7 @@
 package vn.crewlink.organization.internal.worksite;
 
+import vn.crewlink.iam.DataScopeService;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -14,16 +16,19 @@ import vn.crewlink.organization.WorkSiteChanged;
 @Service
 class WorkSiteService {
 
+	private final DataScopeService scopes;
 	private final WorkSiteRepository workSiteRepository;
 	private final ApplicationEventPublisher events;
 
-	WorkSiteService(WorkSiteRepository workSiteRepository, ApplicationEventPublisher events) {
+	WorkSiteService(WorkSiteRepository workSiteRepository, ApplicationEventPublisher events, DataScopeService scopes) {
 		this.workSiteRepository = workSiteRepository;
 		this.events = events;
+		this.scopes = scopes;
 	}
 
 	@Transactional
 	WorkSiteResponse createWorkSite(CreateWorkSiteRequest request) {
+		scopes.requireCompany("WORKSITE_WRITE", request.tenantId());
 		WorkSite site = workSiteRepository.save(new WorkSite(
 				request.tenantId(),
 				request.name(),
@@ -51,6 +56,7 @@ class WorkSiteService {
 		WorkSite site = workSiteRepository.findById(id)
 				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy WorkSite: " + id));
 
+		scopes.requireCompany("WORKSITE_WRITE", site.getTenantId());
 		site.updateDetails(
 				request.name(),
 				request.address(),

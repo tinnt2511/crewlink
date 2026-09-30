@@ -50,4 +50,8 @@ public class Position extends BaseEntity {
 	public Integer getHeadcount() {
 		return headcount;
 	}
+
+	void update(UUID jobLevelId, String title, Integer headcount) {
+		this.jobLevelId = jobLevelId; this.title = title; this.headcount = headcount;
+	}
 }

@@ -5,5 +5,5 @@ import java.util.UUID;
 record TenantResponse(
 		UUID id,
 		String code,
-		String name) {
+		String name, String taxCode, String address, String legalRepresentative) {
 }

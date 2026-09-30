@@ -1,0 +1,38 @@
+package vn.crewlink.organization;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** API đọc PostgreSQL, không phụ thuộc độ trễ của projection Neo4j. */
+@Service
+@Transactional(readOnly = true)
+public class OrganizationQuery {
+	private final JdbcTemplate jdbc;
+	public OrganizationQuery(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+
+	public UUID tenantOfUnit(UUID id) { return tenant("org_units", id); }
+	public UUID tenantOfWorkSite(UUID id) { return tenant("work_sites", id); }
+	private UUID tenant(String table, UUID id) {
+		return jdbc.query("SELECT tenant_id FROM " + table + " WHERE id = ?",
+				(rs, n) -> rs.getObject(1, UUID.class), id).stream().findFirst()
+				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy đơn vị/địa điểm: " + id));
+	}
+
+	public List<UUID> descendants(UUID root, LocalDate date) {
+		return jdbc.query("""
+				WITH RECURSIVE tree(id, tenant_id) AS (
+				 SELECT id, tenant_id FROM org_units WHERE id = ?
+				 UNION
+				 SELECT u.id, u.tenant_id FROM org_units u
+				 JOIN org_unit_versions v ON v.org_unit_id = u.id
+				 JOIN tree t ON t.id = v.parent_id AND t.tenant_id = u.tenant_id
+				 WHERE v.effective_from <= ? AND (v.effective_to IS NULL OR v.effective_to > ?)
+				) SELECT id FROM tree
+				""", (rs, n) -> rs.getObject(1, UUID.class), root, date, date);
+	}
+}

@@ -7,7 +7,7 @@ import jakarta.validation.constraints.NotNull;
 
 record ReassignEmployeeRequest(
 		@NotNull UUID orgUnitId,
-		UUID positionId,
+		@NotNull UUID positionId,
 		UUID workSiteId,
 		UUID managerId,
 		@NotNull String assignmentType,
