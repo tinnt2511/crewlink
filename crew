@@ -1,0 +1,338 @@
+#!/usr/bin/env bash
+
+# ==============================================================================
+# CrewLink Repository CLI (crew)
+# ==============================================================================
+set -e
+
+# Xác định thư mục gốc của repo crewlink (hỗ trợ gọi qua symlink)
+SOURCE="${BASH_SOURCE[0]}"
+while [ -h "$SOURCE" ]; do
+    DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+    SOURCE="$(readlink "$SOURCE")"
+    [[ $SOURCE != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+REPO_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+
+JAVA_SRC_DIR="${REPO_DIR}/src/main/java/vn/crewlink"
+TEST_SRC_DIR="${REPO_DIR}/src/test/java/vn/crewlink"
+RESOURCES_DIR="${REPO_DIR}/src/main/resources"
+MODULE_BASE_DIR="${RESOURCES_DIR}/vn/crewlink"
+EXPORTS_DIR="${REPO_DIR}/exports"
+
+VALID_MODULES=("organization" "employee" "iam" "platform" "graph" "storage")
+
+function check_java_env() {
+    if [[ -z "$JAVA_HOME" && -d "/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home" ]]; then
+        export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
+    fi
+}
+
+function print_help() {
+    echo "================================================================="
+    echo "🚀 CrewLink CLI (crew) — Quản trị Repo Backend Modular Monolith"
+    echo "================================================================="
+    echo "Sử dụng: ./crew <command> [args...] hoặc crew <command> [args...]"
+    echo ""
+    echo "⚙️ CÀI ĐẶT BAN ĐẦU (CHO THÀNH VIÊN MỚI):"
+    echo "  crew setup                       Cài đặt lệnh 'crew' vào PATH để gõ toàn cục"
+    echo ""
+    echo "🛠️ KHỞI CHẠY HẠ TẦNG & BACKEND:"
+    echo "  crew up                          Bật hạ tầng Docker (Postgres, Redis, Neo4j, SeaweedFS)"
+    echo "  crew down                        Tắt hạ tầng Docker"
+    echo "  crew run                         Khởi chạy ứng dụng Spring Boot (port 8088)"
+    echo "  crew test                        Chạy toàn bộ test suites (Testcontainers)"
+    echo ""
+    echo "🗄️ DATABASE & MIGRATION (Flyway):"
+    echo "  crew migrate:create <mod> <name> Tạo file migration mới theo module (auto version V{n})"
+    echo "                                   (hoặc: crew migrate-create / crew make:migration)"
+    echo "  crew migrate                     Chạy Flyway migration"
+    echo "  crew upgrade                     Chạy migration và đồng bộ permissions/settings các module"
+    echo "  crew seed                        Nạp dữ liệu mẫu dev (seed-dev-data.sql) vào PostgreSQL"
+    echo "  crew reset                       Reset DB và nạp lại seed data"
+    echo ""
+    echo "📤 EXPORT MODULE & TÀI LIỆU:"
+    echo "  crew export <module> [dest.zip]  Đóng gói toàn bộ module (code, migration, test)"
+    echo "  crew export-sql <module> [out]   Gộp toàn bộ migration SQL của module thành 1 file"
+    echo "  crew export-docs                 Xuất tài liệu kiến trúc & sơ đồ Spring Modulith"
+    echo ""
+    echo "📦 DEPENDENCY MAVEN:"
+    echo "  crew resolve                     Resolve & tải lại dependencies trong pom.xml"
+    echo "================================================================="
+}
+
+function get_next_migration_version() {
+    local max_ver=0
+    for f in $(find "${MODULE_BASE_DIR}" -type f -name "V*__*.sql" 2>/dev/null); do
+        filename=$(basename "$f")
+        ver=$(echo "$filename" | sed -n 's/^V\([0-9]*\)__.*/\1/p')
+        if [[ -n "$ver" ]] && (( ver > max_ver )); then
+            max_ver=$ver
+        fi
+    done
+    echo $((max_ver + 1))
+}
+
+case "$1" in
+    "setup"|"install")
+        echo "🔧 Đang cài đặt lệnh 'crew' vào PATH của hệ thống..."
+        TARGET_BIN="${HOME}/.local/bin"
+        mkdir -p "$TARGET_BIN"
+        ln -sf "${REPO_DIR}/crew" "${TARGET_BIN}/crew"
+
+        if [[ ":$PATH:" != *":$TARGET_BIN:"* ]]; then
+            SHELL_RC=""
+            if [[ "$SHELL" == *"zsh"* ]]; then
+                SHELL_RC="${HOME}/.zshrc"
+            elif [[ "$SHELL" == *"bash"* ]]; then
+                SHELL_RC="${HOME}/.bashrc"
+            fi
+
+            if [[ -n "$SHELL_RC" && -f "$SHELL_RC" ]]; then
+                if ! grep -q 'export PATH="$HOME/.local/bin:$PATH"' "$SHELL_RC"; then
+                    echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$SHELL_RC"
+                    echo "  ✓ Đã thêm $TARGET_BIN vào $SHELL_RC"
+                fi
+            fi
+        fi
+
+        echo "✅ Cài đặt hoàn tất! Bạn có thể gõ trực tiếp lệnh 'crew' ở bất kỳ thư mục nào."
+        ;;
+
+    "up"|"docker:up"|"docker-up")
+        cd "${REPO_DIR}"
+        docker compose up -d
+        docker compose ps
+        ;;
+
+    "down"|"docker:down"|"docker-down")
+        cd "${REPO_DIR}"
+        docker compose down
+        ;;
+
+    "run"|"dev"|"start"|"be"|"dev:be")
+        cd "${REPO_DIR}"
+        check_java_env
+        ./mvnw spring-boot:run
+        ;;
+
+    "test")
+        cd "${REPO_DIR}"
+        check_java_env
+        ./mvnw clean verify
+        ;;
+
+    "upgrade")
+        cd "${REPO_DIR}"
+        check_java_env
+        ./mvnw spring-boot:run -Dstart-class=vn.crewlink.platform.UpgradeApplication
+        ;;
+
+    "migrate:create"|"migrate-create"|"make:migration"|"create:migrate")
+        MODULE="$2"
+        NAME="$3"
+
+        if [[ -z "$MODULE" || -z "$NAME" ]]; then
+            echo "❌ Lỗi: Thiếu tham số."
+            echo "👉 Cú pháp: crew migrate:create <module> <tên_migration>"
+            echo "   Ví dụ:   crew migrate:create employee create_contracts_table"
+            exit 1
+        fi
+
+        MATCH=0
+        for m in "${VALID_MODULES[@]}"; do
+            if [[ "$m" == "$MODULE" ]]; then
+                MATCH=1
+                break
+            fi
+        done
+
+        if [[ $MATCH -eq 0 ]]; then
+            echo "❌ Module '$MODULE' không hợp lệ. Các module khả dụng: ${VALID_MODULES[*]}"
+            exit 1
+        fi
+
+        TARGET_DIR="${MODULE_BASE_DIR}/${MODULE}/db/migration"
+        mkdir -p "$TARGET_DIR"
+
+        NEXT_VER=$(get_next_migration_version)
+        CLEAN_NAME=$(echo "$NAME" | tr ' -' '__' | tr '[:upper:]' '[:lower:]')
+        FILE_NAME="V${NEXT_VER}__${CLEAN_NAME}.sql"
+        TARGET_FILE="${TARGET_DIR}/${FILE_NAME}"
+
+        cat <<EOF > "$TARGET_FILE"
+-- Migration: ${FILE_NAME}
+-- Module: ${MODULE}
+-- Created: $(date '+%Y-%m-%d %H:%M:%S')
+
+EOF
+        echo "✅ Đã tạo file migration thành công trong repo:"
+        echo "   📁 ${TARGET_FILE}"
+        ;;
+
+    "migrate"|"migrate:run"|"migrate-run")
+        echo "🔄 Đang kiểm tra và chạy migration..."
+        cd "${REPO_DIR}"
+        check_java_env
+        ./mvnw compile -DskipTests
+        echo "👉 Khởi động ứng dụng 'crew run' để tự động nạp toàn bộ migration mới."
+        ;;
+
+    "seed"|"db:seed"|"db-seed")
+        SEED_FILE="${RESOURCES_DIR}/db/seed-dev-data.sql"
+        if [[ ! -f "$SEED_FILE" ]]; then
+            echo "❌ Không tìm thấy file seed tại: $SEED_FILE"
+            exit 1
+        fi
+
+        echo "🌱 Đang nạp dữ liệu mẫu vào PostgreSQL (localhost:5442)..."
+        if command -v docker &> /dev/null && docker ps --format '{{.Names}}' | grep -q "postgres"; then
+            PG_CONTAINER=$(docker ps --filter "name=postgres" --format "{{.Names}}" | head -n 1)
+            docker exec -i "$PG_CONTAINER" psql -U crewlink -d crewlink < "$SEED_FILE"
+            echo "✅ Đã nạp seed-dev-data.sql thành công qua container '$PG_CONTAINER'!"
+        elif command -v psql &> /dev/null; then
+            PGPASSWORD=crewlink psql -h localhost -p 5442 -U crewlink -d crewlink -f "$SEED_FILE"
+            echo "✅ Đã nạp seed-dev-data.sql thành công qua psql client!"
+        else
+            echo "❌ Không tìm thấy container Postgres đang chạy hoặc lệnh psql. Hãy chạy 'crew up' trước."
+            exit 1
+        fi
+        ;;
+
+    "reset"|"db:reset"|"db-reset")
+        echo "⚠️  Thực hiện reset dữ liệu DB..."
+        cd "${REPO_DIR}"
+        docker compose restart postgres
+        sleep 2
+        "$REPO_DIR/crew" seed
+        ;;
+
+    "export"|"module:export"|"export-module")
+        MODULE="$2"
+        DEST_ZIP="$3"
+
+        if [[ -z "$MODULE" ]]; then
+            echo "❌ Lỗi: Thiếu tên module cần export."
+            echo "👉 Cú pháp: crew export <module_name> [output_file.zip]"
+            echo "   Ví dụ:   crew export employee"
+            echo "            crew export organization ./exports/org_module.zip"
+            exit 1
+        fi
+
+        MODULE_CODE_DIR="${JAVA_SRC_DIR}/${MODULE}"
+        if [[ ! -d "$MODULE_CODE_DIR" ]]; then
+            echo "❌ Không tìm thấy mã nguồn module tại: $MODULE_CODE_DIR"
+            exit 1
+        fi
+
+        mkdir -p "${EXPORTS_DIR}"
+        if [[ -z "$DEST_ZIP" ]]; then
+            DEST_ZIP="${EXPORTS_DIR}/${MODULE}-module-$(date '+%Y%m%d_%H%M%S').zip"
+        fi
+
+        TEMP_EXPORT_DIR=$(mktemp -d)
+        TARGET_STAGE="${TEMP_EXPORT_DIR}/${MODULE}"
+        mkdir -p "${TARGET_STAGE}"
+
+        echo "📦 Đang thu thập tài nguyên cho module '$MODULE'..."
+
+        if [[ -d "${JAVA_SRC_DIR}/${MODULE}" ]]; then
+            mkdir -p "${TARGET_STAGE}/src/main/java/vn/crewlink/${MODULE}"
+            cp -R "${JAVA_SRC_DIR}/${MODULE}/"* "${TARGET_STAGE}/src/main/java/vn/crewlink/${MODULE}/"
+            echo "  ✓ Java source code (vn.crewlink.${MODULE})"
+        fi
+
+        if [[ -d "${MODULE_BASE_DIR}/${MODULE}" ]]; then
+            mkdir -p "${TARGET_STAGE}/src/main/resources/vn/crewlink/${MODULE}"
+            cp -R "${MODULE_BASE_DIR}/${MODULE}/"* "${TARGET_STAGE}/src/main/resources/vn/crewlink/${MODULE}/"
+            echo "  ✓ Database Migrations & Resources"
+        fi
+
+        if [[ -d "${TEST_SRC_DIR}/${MODULE}" ]]; then
+            mkdir -p "${TARGET_STAGE}/src/test/java/vn/crewlink/${MODULE}"
+            cp -R "${TEST_SRC_DIR}/${MODULE}/"* "${TARGET_STAGE}/src/test/java/vn/crewlink/${MODULE}/"
+            echo "  ✓ Unit & Integration Tests"
+        fi
+
+        cat <<EOF > "${TARGET_STAGE}/EXPORT_METADATA.txt"
+Module: vn.crewlink.${MODULE}
+Export Date: $(date '+%Y-%m-%d %H:%M:%S')
+Source: CrewLink Modular Monolith
+EOF
+
+        mkdir -p "$(dirname "$DEST_ZIP")"
+        (cd "$TEMP_EXPORT_DIR" && zip -r -q "$DEST_ZIP" .)
+        rm -rf "$TEMP_EXPORT_DIR"
+
+        echo "✅ Export module '$MODULE' hoàn tất!"
+        echo "   📁 File đóng gói: ${DEST_ZIP}"
+        ;;
+
+    "export-sql"|"module:export-sql")
+        MODULE="$2"
+        OUT_FILE="$3"
+
+        if [[ -z "$MODULE" ]]; then
+            echo "❌ Lỗi: Thiếu tên module."
+            echo "👉 Cú pháp: crew export-sql <module_name> [output.sql]"
+            exit 1
+        fi
+
+        MODULE_MIGRATION_DIR="${MODULE_BASE_DIR}/${MODULE}/db/migration"
+        if [[ ! -d "$MODULE_MIGRATION_DIR" ]]; then
+            echo "❌ Không tìm thấy thư mục migration của module tại: $MODULE_MIGRATION_DIR"
+            exit 1
+        fi
+
+        mkdir -p "${EXPORTS_DIR}"
+        if [[ -z "$OUT_FILE" ]]; then
+            OUT_FILE="${EXPORTS_DIR}/${MODULE}_all_migrations.sql"
+        fi
+
+        echo "-- ========================================================" > "$OUT_FILE"
+        echo "-- GỘP MIGRATION CHO MODULE: ${MODULE}" >> "$OUT_FILE"
+        echo "-- Xuất lúc: $(date '+%Y-%m-%d %H:%M:%S')" >> "$OUT_FILE"
+        echo "-- ========================================================" >> "$OUT_FILE"
+        echo "" >> "$OUT_FILE"
+
+        FOUND=0
+        for sql_file in $(find "$MODULE_MIGRATION_DIR" -type f -name "V*__*.sql" | sort); do
+            FOUND=1
+            echo "-- File: $(basename "$sql_file")" >> "$OUT_FILE"
+            cat "$sql_file" >> "$OUT_FILE"
+            echo -e "\n" >> "$OUT_FILE"
+        done
+
+        if [[ $FOUND -eq 0 ]]; then
+            echo "⚠️  Không tìm thấy file SQL migration nào trong module '$MODULE'."
+        else
+            echo "✅ Đã gộp và export toàn bộ SQL migration của module '$MODULE':"
+            echo "   📁 ${OUT_FILE}"
+        fi
+        ;;
+
+    "export-docs"|"module:export-docs")
+        echo "📖 Đang trích xuất tài liệu kiến trúc Spring Modulith..."
+        cd "${REPO_DIR}"
+        check_java_env
+        ./mvnw test -Dtest=ModularityTests#writesDocumentationSnapshot
+        mkdir -p "${REPO_DIR}/docs/modulith"
+        if [[ -d "${REPO_DIR}/target/spring-modulith-docs" ]]; then
+            cp -R "${REPO_DIR}/target/spring-modulith-docs/"* "${REPO_DIR}/docs/modulith/"
+            echo "✅ Đã xuất tài liệu sơ đồ module (C4/Canvas/PlantUML) tại: ${REPO_DIR}/docs/modulith/"
+        else
+            echo "✅ Đã chạy xuất tài liệu xong."
+        fi
+        ;;
+
+    "resolve"|"dependency:resolve")
+        echo "🔄 Resolving backend dependencies..."
+        cd "${REPO_DIR}"
+        check_java_env
+        ./mvnw dependency:resolve
+        ;;
+
+    *)
+        print_help
+        ;;
+esac

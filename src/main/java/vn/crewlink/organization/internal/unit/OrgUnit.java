@@ -6,7 +6,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
-import vn.crewlink.shared.BaseEntity;
+import vn.crewlink.platform.BaseEntity;
 
 /** Node tổ chức (công ty/chi nhánh/phòng ban/tổ). Chi tiết theo thời gian nằm ở {@link OrgUnitVersion}. */
 @Entity

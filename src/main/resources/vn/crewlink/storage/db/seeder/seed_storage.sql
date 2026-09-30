@@ -1,0 +1,2 @@
+-- Seeder mẫu cho module storage (nếu cần)
+-- Mặc định file storage được tạo thông qua API upload

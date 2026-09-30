@@ -1,7 +1,6 @@
 /**
- * IAM &amp; Phân quyền (RBAC + scope, đăng nhập số điện thoại/mật khẩu Argon2id,
- * JWT). Chưa triển khai ở Sprint 0 — package này giữ chỗ để
- * {@link org.springframework.modulith.core.ApplicationModules} nhận diện
- * đúng 5 module đã chốt (shared, organization, employee, iam, graph).
+ * Xác thực JWT, phân quyền RBAC và khai báo PermissionPatch.
+ * Dùng API nền tảng từ platform; tác vụ permissions tham gia upgrade qua UpgradeTask.
+ * Scope dữ liệu chưa được thực thi.
  */
 package vn.crewlink.iam;

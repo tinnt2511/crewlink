@@ -11,7 +11,7 @@ import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.Table;
 
-import vn.crewlink.shared.BaseEntity;
+import vn.crewlink.platform.BaseEntity;
 
 /** Vai trò hệ thống (Admin, HR, Direct Manager, Worker...). Nhóm tập hợp permission. */
 @Entity

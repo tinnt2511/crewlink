@@ -22,7 +22,7 @@ import vn.crewlink.iam.internal.role.RoleRepository;
 import vn.crewlink.iam.internal.security.JwtService;
 import vn.crewlink.iam.internal.user.User;
 import vn.crewlink.iam.internal.user.UserRepository;
-import vn.crewlink.shared.InvalidCredentialsException;
+import vn.crewlink.platform.InvalidCredentialsException;
 
 /**
  * Đăng nhập số điện thoại + mật khẩu (Argon2id), JWT access 15 phút +

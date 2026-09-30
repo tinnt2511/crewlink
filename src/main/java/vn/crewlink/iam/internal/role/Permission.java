@@ -4,7 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
-import vn.crewlink.shared.BaseEntity;
+import vn.crewlink.platform.BaseEntity;
 
 /** Quyền hạn nguyên tử (ví dụ: {@code EMPLOYEE_ASSIGNMENT_WRITE}). */
 @Entity

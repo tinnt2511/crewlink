@@ -25,7 +25,13 @@ spring:
 
   flyway:
     enabled: true
-    locations: classpath:db/migration
+    # KHÔNG khai báo `locations` ở đây — vn.crewlink.platform
+    # .DynamicFlywayMigrationConfig (FlywayConfigurationCustomizer) tự quét
+    # "classpath*:vn/crewlink/**/db/migration/*.sql" lúc khởi động và ghi đè
+    # locations bằng danh sách phát hiện được. Từng liệt kê thủ công từng
+    # module ở đây trước đây (organization/employee/iam/shared) nhưng bị bỏ
+    # quên cập nhật khi thêm storage/setting — liệt kê tay lại đúng vấn đề mà
+    # customizer này sinh ra để giải quyết, nên không thêm lại.
 
   data:
     redis:

@@ -4,7 +4,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
-import vn.crewlink.shared.BaseEntity;
+import vn.crewlink.platform.BaseEntity;
 
 /** Cấp bậc (dùng để phân hạng {@link Position}). */
 @Entity

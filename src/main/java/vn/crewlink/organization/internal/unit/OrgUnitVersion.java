@@ -7,7 +7,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
-import vn.crewlink.shared.BaseEntity;
+import vn.crewlink.platform.BaseEntity;
 
 /**
  * Phiên bản có hiệu lực của một {@link OrgUnit}: tên, cha, trưởng đơn vị tại
@@ -45,6 +45,10 @@ public class OrgUnitVersion extends BaseEntity {
 		this.name = name;
 		this.headEmployeeId = headEmployeeId;
 		this.effectiveFrom = effectiveFrom;
+	}
+
+	public void closeAt(LocalDate effectiveTo) {
+		this.effectiveTo = effectiveTo;
 	}
 
 	public UUID getOrgUnitId() {

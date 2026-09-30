@@ -1,0 +1,2 @@
+-- Seeder mẫu cho module setting
+-- Mặc định hệ thống sử dụng System Default fallback nếu chưa có cấu hình riêng

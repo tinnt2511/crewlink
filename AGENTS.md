@@ -8,8 +8,8 @@ buộc** và các bẫy đã biết, không lặp lại nội dung README.
 ## 1. Ranh giới module (quan trọng nhất)
 
 CrewLink là modular monolith dùng **Spring Modulith**. Mỗi package con
-trực tiếp của `vn.crewlink` (`shared`, `organization`, `employee`, `iam`,
-`graph`) là một module.
+trực tiếp của `vn.crewlink` (`platform`, `organization`, `employee`, `iam`,
+`storage`, `graph`) là một module.
 
 - Package gốc của module = **API công khai** (class, record, event ở đó
   module khác được phép import).
@@ -32,7 +32,7 @@ trực tiếp của `vn.crewlink` (`shared`, `organization`, `employee`, `iam`,
   `.security`, `.user`, `.role`) — **không theo layer kỹ thuật**
   (`controller/`, `service/`, `repository/`). Spring Modulith không quan
   tâm cấu trúc này (nó chỉ nhìn tới cấp module), đây thuần là quyết định
-  đọc-hiểu. Module ít file (`organization`, `employee`, `graph`, `shared`)
+  đọc-hiểu. Module ít file (`organization`, `employee`, `graph`)
   cứ để phẳng — chia sớm là over-engineering. **Cái giá:** type dùng chéo
   sub-package trong cùng module (vd. `User` ở `iam.internal.user` được
   `AuthService` ở `iam.internal.auth` import) bắt buộc phải `public` —
@@ -40,7 +40,7 @@ trực tiếp của `vn.crewlink` (`shared`, `organization`, `employee`, `iam`,
 
 ## 2. Entity & dữ liệu
 
-- Mọi aggregate root **phải extend `vn.crewlink.shared.BaseEntity`**
+- Mọi aggregate root **phải extend `vn.crewlink.platform.BaseEntity`**
   (id UUIDv7 do Hibernate sinh + `createdAt`/`updatedAt` tự động). Không
   tự khai báo `@Id` riêng.
 - Entity có tính chất "thay đổi theo thời gian" (tổ chức, điều động...)
@@ -57,9 +57,16 @@ trực tiếp của `vn.crewlink` (`shared`, `organization`, `employee`, `iam`,
   model đồng bộ một chiều** qua domain event (`@ApplicationModuleListener`,
   `MERGE` idempotent). Không bao giờ viết logic nghiệp vụ coi Neo4j là
   nguồn sự thật, không query ngược Neo4j → Postgres.
-- Migration DB dùng **Flyway**, file `V{n}__mô_tả.sql` trong
-  `src/main/resources/db/migration`. **Không sửa migration đã có** (đã
-  chạy ở môi trường khác) — luôn thêm file version mới.
+- Migration DB dùng **Flyway**, file `V{n}__mô_tả.sql` đặt trong
+  `src/main/resources/vn/crewlink/{module}/db/migration/` (colocate theo
+  module, không còn một thư mục `db/migration` phẳng dùng chung). Tạo file
+  mới bằng `crew migrate:create <module> <tên>` (tự tính version `V{n}` kế
+  tiếp) thay vì tự tay đặt tên. Danh sách `locations` của Flyway **không**
+  khai báo trong `application.yml` — `vn.crewlink.platform
+  .DynamicFlywayMigrationConfig` tự quét `classpath*:vn/crewlink/**/db/
+  migration/*.sql` lúc khởi động, nên module mới thêm `db/migration` là tự
+  được nạp, không cần sửa `application.yml`. **Không sửa migration đã có**
+  (đã chạy ở môi trường khác) — luôn thêm file version mới.
 - Migration chạy trên **mọi** môi trường kể cả hạ tầng khách hàng thật
   (ADR-002: single-tenant). Seed **dữ liệu tham chiếu** (roles,
   permissions, danh mục...) trong migration là bình thường (xem
@@ -87,9 +94,10 @@ hợp lệ cho mọi request trừ `/api/auth/**` và các path public liệt k�
   bao trùm.
 - Muốn giới hạn theo permission: thêm `@PreAuthorize("hasAuthority('CODE')")`
   trên method controller (xem `EmployeeAssignmentController.reassign`) và
-  thêm permission code tương ứng vào migration seed
-  (`V5__seed_iam_reference_data.sql` nếu là bản ghi tham chiếu chung, hoặc
-  file `V{n}` mới nếu thêm permission mới — **không sửa V5 đã có**).
+  khai báo permission trong class `*Permissions implements PermissionPatch`
+  của module, rồi chạy `crew upgrade` để đồng bộ DB. Không sửa migration cũ.
+  Settings khai báo qua `SettingPatch` trong `vn.crewlink.platform`.
+  Xem `src/main/java/vn/crewlink/platform/upgrade.md`.
 - **Chưa có scope enforcement** (self/org_unit/work_site/company theo
   ADR-004) — `@PreAuthorize` hiện chỉ kiểm tra "có permission hay không",
   không kiểm tra "được thao tác trên đối tượng này hay không". Đừng viết
@@ -144,13 +152,44 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
 - Class trong `.internal` không thêm modifier `public` nếu không bắt
   buộc.
 
-## 8. Definition of done cho một thay đổi
+## 8. Quy tắc tài liệu hóa (README cho từng Module)
 
-1. `./mvnw clean verify` xanh (bao gồm `ModularityTests`).
-2. Không có import xuyên `*.internal` của module khác.
-3. Aggregate root mới extend `BaseEntity`; migration mới (không sửa
-   migration cũ) nếu đổi schema.
-4. Nếu thêm luồng cross-module: đi qua event, có test tích hợp kiểu
-   `EmployeeAssignmentIntegrationTest` (Testcontainers) cho luồng đó.
-5. Cập nhật README (cây thư mục / trạng thái sprint) nếu thêm module
-   hoặc đổi quyết định kiến trúc đáng chú ý.
+- **Mỗi module bắt buộc phải có file `README.md` riêng** nằm tại thư mục gốc của module (vd: `vn/crewlink/organization/README.md`, `vn/crewlink/employee/README.md`, `vn/crewlink/graph/README.md`, `vn/crewlink/iam/README.md`, `vn/crewlink/platform/README.md`).
+- **Nội dung README phải ghi CÀNG CHI TIẾT CÀNG TỐT**:
+  - Bối cảnh nghiệp vụ & invariant rules.
+  - Danh sách Public API & Domain Events (payload, ý nghĩa).
+  - Chi tiết Database Schema, Tables, Migrations liên quan.
+  - REST API Endpoints (Path, Method, Quyền yêu cầu, DTO).
+  - Tích hợp Đồ thị / Event Projector (nếu có).
+  - Hướng dẫn chạy Integration Tests.
+- Khi thêm mới hoặc thay đổi bất kỳ tính năng/endpoint/event/migration nào của module, **BẮT BUỘC** phải cập nhật `README.md` của module đó trước khi kết thúc task.
+
+## 9. Quy tắc bắt buộc viết Test Function (Mandatory Testing)
+
+- **Mọi chức năng, service, controller, event listener mới BẮT BUỘC phải có test function đi kèm.**
+- Không coi bất kỳ thay đổi nào là hoàn tất nếu thiếu test hoặc test chưa pass 100%.
+- **Yêu cầu với Integration Test (Testcontainers)**:
+  - Test end-to-end qua `TestRestTemplate` kèm JWT Token thật.
+  - Xác nhận dữ liệu trong PostgreSQL (bao gồm hiệu lực *Effective Dating*, đóng/mở bản ghi, không vi phạm ràng buộc chống chồng lấn).
+  - Xác nhận sự kiện Domain Event được Projector đồng bộ sang Neo4j (dùng `Awaitility.await()`).
+  - Kiểm tra cả kịch bản lỗi: 400 Bad Request (thiếu/sai tham số), 401 Unauthorized (chưa đăng nhập), 403 Forbidden (thiếu permission), 404 Not Found (không tìm thấy ID).
+
+## 10. Definition of done cho một thay đổi
+
+1. **Có đầy đủ Test function** bao phủ cả Happy Path và Sad Path (xử lý lỗi).
+2. `./mvnw clean verify` xanh 100% (bao gồm `ModularityTests` và Testcontainers integration tests).
+3. Không có import xuyên `*.internal` của module khác.
+4. Aggregate root mới extend `BaseEntity`; migration mới (không sửa migration cũ) nếu đổi schema.
+5. Nếu thêm luồng cross-module: đi qua event, có test tích hợp kiểu `EmployeeAssignmentIntegrationTest` / `OrgUnitIntegrationTest` cho luồng đó.
+6. Cập nhật `README.md` của module bị thay đổi (`vn/crewlink/{module}/README.md`) và README chính của repo nếu thêm module/đổi kiến trúc đáng chú ý.
+
+## 11. Quy tắc định nghĩa & sử dụng Domain Events (ADR-006 Transactional Outbox)
+
+- Xem tài liệu chi tiết tại: [docs/domain-events-guide.md](file:///Users/trungtin/StudySpace/SDH/crewlink/docs/domain-events-guide.md)
+- **Vị trí**: Domain Event BẮT BUỘC nằm ở **root package của module phát sinh** (ví dụ: `vn.crewlink.organization.OrgUnitChanged`), TUYỆT ĐỐI không đặt trong `internal/`.
+- **Cấu trúc**: Dùng Java `record`, không truyền JPA Entity, chỉ truyền primitive/UUID identifier & timestamp.
+- **Publisher**: Inject `ApplicationEventPublisher`, method gọi `publishEvent` bắt buộc có `@Transactional`.
+- **Subscriber**: Method xử lý event được đánh dấu bằng `@ApplicationModuleListener` (tương đương `@Async` + `@TransactionalEventListener(phase = AFTER_COMMIT)`).
+- **Test**: Bắt buộc dùng `Awaitility.await().atMost(...)` để kiểm tra quá trình xử lý bất đồng bộ sang Neo4j hoặc downstream services.
+
+

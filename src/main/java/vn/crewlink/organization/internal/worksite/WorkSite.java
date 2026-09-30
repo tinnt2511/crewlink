@@ -7,7 +7,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
-import vn.crewlink.shared.BaseEntity;
+import vn.crewlink.platform.BaseEntity;
 
 /** Công trình/địa điểm: địa chỉ, toạ độ và bán kính geofence cho chấm công. */
 @Entity
@@ -42,6 +42,17 @@ public class WorkSite extends BaseEntity {
 		this.lat = lat;
 		this.lng = lng;
 		this.radiusM = radiusM;
+	}
+
+	public void updateDetails(String name, String address, BigDecimal lat, BigDecimal lng, Integer radiusM, String status) {
+		this.name = name;
+		this.address = address;
+		this.lat = lat;
+		this.lng = lng;
+		this.radiusM = radiusM;
+		if (status != null && !status.isBlank()) {
+			this.status = status;
+		}
 	}
 
 	public UUID getTenantId() {

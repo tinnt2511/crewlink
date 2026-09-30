@@ -6,4 +6,5 @@
  * module khác (graph, IAM, chấm công, lương...) phản ứng mà không cần gọi
  * thẳng vào employee.internal.
  */
+@vn.crewlink.platform.RequiredModules({"organization"})
 package vn.crewlink.employee;

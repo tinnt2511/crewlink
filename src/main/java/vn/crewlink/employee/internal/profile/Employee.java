@@ -7,7 +7,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
-import vn.crewlink.shared.BaseEntity;
+import vn.crewlink.platform.BaseEntity;
 
 /** Hồ sơ nhân sự gốc. Trường nhạy cảm (CCCD...) hậu tố {@code _enc} — mã hoá tầng ứng dụng (chưa làm ở Sprint 0). */
 @Entity
@@ -48,10 +48,14 @@ public class Employee extends BaseEntity {
 	protected Employee() {
 	}
 
-	public Employee(UUID tenantId, String code, String fullName, LocalDate hiredAt) {
+	public Employee(UUID tenantId, String code, String fullName, LocalDate birthDate, String phone, String email, String avatarUrl, LocalDate hiredAt) {
 		this.tenantId = tenantId;
 		this.code = code;
 		this.fullName = fullName;
+		this.birthDate = birthDate;
+		this.phone = phone;
+		this.email = email;
+		this.avatarUrl = avatarUrl;
 		this.hiredAt = hiredAt;
 	}
 
@@ -67,11 +71,46 @@ public class Employee extends BaseEntity {
 		return fullName;
 	}
 
+	public LocalDate getBirthDate() {
+		return birthDate;
+	}
+
+	public String getNationalIdEnc() {
+		return nationalIdEnc;
+	}
+
+	public String getPhone() {
+		return phone;
+	}
+
+	public String getEmail() {
+		return email;
+	}
+
+	public String getAvatarUrl() {
+		return avatarUrl;
+	}
+
 	public LocalDate getHiredAt() {
 		return hiredAt;
 	}
 
+	public LocalDate getTerminatedAt() {
+		return terminatedAt;
+	}
+
 	public String getStatus() {
 		return status;
+	}
+
+	public void updateProfile(String fullName, LocalDate birthDate, String phone, String email, String avatarUrl, String status) {
+		this.fullName = fullName;
+		this.birthDate = birthDate;
+		this.phone = phone;
+		this.email = email;
+		this.avatarUrl = avatarUrl;
+		if (status != null && !status.isBlank()) {
+			this.status = status;
+		}
 	}
 }

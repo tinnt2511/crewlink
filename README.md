@@ -52,6 +52,33 @@ qua domain event.
 3. Tắt hạ tầng khi xong: `docker compose down` (thêm `-v` nếu muốn xoá luôn
    volume dữ liệu).
 
+## Lệnh phát triển & Quản lý nhanh (CLI `crew` & `make`)
+
+Repo đi kèm script `./crew` và `Makefile` để bạn thao tác nhanh:
+
+### 1. Dành cho thành viên mới (Onboarding):
+```bash
+make setup      # (hoặc: ./crew setup) — Cài đặt lệnh 'crew' vào PATH để gõ trực tiếp
+```
+
+### 2. Các lệnh thông dụng:
+
+| Thao tác | Dùng lệnh `crew` | Dùng lệnh `make` |
+| :--- | :--- | :--- |
+| **Bật hạ tầng Docker** | `crew up` | `make up` |
+| **Tắt hạ tầng Docker** | `crew down` | `make down` |
+| **Chạy ứng dụng Backend** | `crew run` | `make run` |
+| **Chạy toàn bộ Test** | `crew test` | `make test` |
+| **Tạo Migration theo module** | `crew migrate:create <module> <tên>` | `make migrate-create module=<module> name=<tên>` |
+| **Đồng bộ permissions/settings** | `crew upgrade` | `make upgrade` |
+| **Chạy Migration** | `crew migrate` | `make migrate` |
+| **Nạp dữ liệu mẫu (Seed)** | `crew seed` | `make seed` |
+| **Reset Database** | `crew reset` | `make reset` |
+| **Export Module ra .zip** | `crew export <module>` | `make export module=<module>` |
+| **Gộp & Export SQL Module** | `crew export-sql <module>` | `make export-sql module=<module>` |
+| **Export Tài liệu Modulith** | `crew export-docs` | `make export-docs` |
+| **Resolve Dependencies** | `crew resolve` | `make resolve` |
+
 ### Đổi cổng / kết nối
 
 Mọi giá trị kết nối đều override được qua biến môi trường (xem
@@ -83,7 +110,7 @@ crewlink/
     │   ├── java/vn/crewlink/
     │   │   ├── CrewlinkApplication.java
     │   │   │
-    │   │   ├── shared/                    # API dùng chung — không có shared.internal
+    │   │   ├── platform/                  # Hạ tầng chung, Settings và Upgrade
     │   │   │   ├── BaseEntity.java        #   id (UUIDv7) + createdAt/updatedAt cho mọi aggregate root
     │   │   │   └── GlobalExceptionHandler.java  # ProblemDetail cho lỗi (RFC 7807)
     │   │   │
@@ -122,12 +149,9 @@ crewlink/
     │   │
     │   └── resources/
     │       ├── application.yml
-    │       └── db/migration/
-    │           ├── V1__create_organization_schema.sql
-    │           ├── V2__create_employee_schema.sql
-    │           ├── V3__create_modulith_event_publication.sql  # outbox của Spring Modulith (ADR-006)
-    │           ├── V4__create_iam_schema.sql            # users, roles, permissions, role_assignments, refresh_tokens
-    │           └── V5__seed_iam_reference_data.sql       # roles/permissions/role_permissions — KHÔNG có user thật
+    │       └── vn/crewlink/{module}/db/migration/   # colocate migration theo module, không còn 1 thư mục
+    │                                                  # db/migration dùng chung — xem DynamicFlywayMigrationConfig
+    │                                                  # (auto-quét classpath, application.yml không khai báo locations)
     │
     └── test/java/vn/crewlink/
         ├── CrewlinkApplicationTests.java
@@ -150,7 +174,7 @@ tâm cấu trúc bên trong `internal`. Việc chia thêm 1 cấp (như
 `organization.internal.tenant`, `employee.internal.assignment`,
 `iam.internal.auth`...) thuần là quyết định đọc-hiểu cho người, áp dụng
 khi số file trong 1 module vượt ngưỡng khó quét (~8-10 file). `organization`,
-`employee`, `iam` đã chia; `graph`/`shared` còn ít file (2-4) nên vẫn để
+`employee`, `iam` đã chia; `graph` còn ít file nên vẫn để
 phẳng — chia sớm ở quy mô đó là over-engineering. **Không** chia theo layer
 kỹ thuật (`controller/`, `service/`, `repository/`) — nguyên tắc là: đổi 1
 tính năng thường đụng cả 4 layer cùng lúc, gom theo layer sẽ rải thay đổi
@@ -208,3 +232,30 @@ cần import chúng. Type chỉ dùng nội bộ trong 1 sub-package (`AuthServi
   thế), RBAC theo permission (`@PreAuthorize`), lỗi 401/403 trả
   `ProblemDetail`. **Chưa làm**: thực thi scope (self/org_unit/work_site/
   company), workflow phê duyệt, mã hoá trường nhạy cảm.
+
+## Khai báo permission và setting theo module
+
+Mỗi module có class `*Permissions implements PermissionPatch` và/hoặc
+`*Settings implements SettingPatch`. Thêm khai báo trong class rồi chạy:
+
+```bash
+./crew upgrade
+# Hoặc make upgrade
+```
+
+Lệnh compile, chạy Flyway, đồng bộ danh mục và thoát; chỉ cần PostgreSQL.
+Không tạo trùng bản ghi, không ghi đè cấu hình tenant/user đã lưu. Không cần
+migration riêng để thêm một permission hoặc key mới.
+
+Xem [hướng dẫn đầy đủ, ví dụ class và chính sách đồng bộ](src/main/java/vn/crewlink/platform/upgrade.md),
+[API Settings](src/main/java/vn/crewlink/platform/setting.md) và
+[phân quyền IAM](src/main/java/vn/crewlink/iam/README.md).
+
+Kết nối DB/Redis và secret triển khai vẫn dùng biến môi trường trong
+`application.yml`, không đưa vào danh mục user/tenant settings.
+
+## Module Platform
+
+`shared`, `setting`, `upgrade` đã được hợp nhất thành `platform`. Dùng import
+`vn.crewlink.platform.*` và dependency `platform`; IAM đăng ký tác vụ upgrade
+qua SPI để không tạo phụ thuộc vòng. [Kiến trúc và hướng dẫn nâng cấp DB](src/main/java/vn/crewlink/platform/README.md).

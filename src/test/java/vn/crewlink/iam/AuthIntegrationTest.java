@@ -28,26 +28,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * Đăng nhập số điện thoại + mật khẩu, refresh token xoay vòng, và phát hiện
  * tái sử dụng refresh token đã bị thay thế (FR-IAM-03).
  */
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-@AutoConfigureTestRestTemplate
-@Testcontainers
-class AuthIntegrationTest {
+import vn.crewlink.support.AbstractIntegrationTest;
 
-	@Container
-	@ServiceConnection
-	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16");
-
-	// Không có luồng nào trong test này chạm Neo4j, nhưng graph.internal.Neo4jConfig
-	// tạo Driver bean lúc khởi động context nên vẫn cần một Neo4j khả dụng để trỏ tới.
-	@Container
-	static final Neo4jContainer NEO4J = new Neo4jContainer("neo4j:5-community");
-
-	@DynamicPropertySource
-	static void neo4jProperties(DynamicPropertyRegistry registry) {
-		registry.add("crewlink.neo4j.uri", NEO4J::getBoltUrl);
-		registry.add("crewlink.neo4j.username", () -> "neo4j");
-		registry.add("crewlink.neo4j.password", NEO4J::getAdminPassword);
-	}
+class AuthIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private TestRestTemplate rest;

@@ -38,24 +38,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * (effective dating) trong Postgres -&gt; {@link EmployeeAssignmentChanged}
  * qua outbox của Spring Modulith -&gt; projector cập nhật Neo4j (ERD §5.2).
  */
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-@AutoConfigureTestRestTemplate
-@Testcontainers
-class EmployeeAssignmentIntegrationTest {
+import vn.crewlink.support.AbstractIntegrationTest;
 
-	@Container
-	@ServiceConnection
-	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16");
-
-	@Container
-	static final Neo4jContainer NEO4J = new Neo4jContainer("neo4j:5-community");
-
-	@DynamicPropertySource
-	static void neo4jProperties(DynamicPropertyRegistry registry) {
-		registry.add("crewlink.neo4j.uri", NEO4J::getBoltUrl);
-		registry.add("crewlink.neo4j.username", () -> "neo4j");
-		registry.add("crewlink.neo4j.password", NEO4J::getAdminPassword);
-	}
+class EmployeeAssignmentIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private TestRestTemplate rest;
