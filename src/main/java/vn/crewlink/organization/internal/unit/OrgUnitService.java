@@ -25,6 +25,7 @@ import vn.crewlink.organization.OrgUnitChanged;
 @Service
 class OrgUnitService {
 
+	private final OrgUnitVersionMapper versionMapper;
 	private final DataScopeService scopes;
 	private final OrgUnitRepository orgUnitRepository;
 	private final OrgUnitVersionRepository versionRepository;
@@ -32,7 +33,8 @@ class OrgUnitService {
 
 	OrgUnitService(OrgUnitRepository orgUnitRepository,
 			OrgUnitVersionRepository versionRepository,
-			ApplicationEventPublisher events, DataScopeService scopes) {
+			ApplicationEventPublisher events, DataScopeService scopes, OrgUnitVersionMapper versionMapper) {
+		this.versionMapper = versionMapper;
 		this.orgUnitRepository = orgUnitRepository;
 		this.versionRepository = versionRepository;
 		this.events = events;
@@ -191,7 +193,9 @@ class OrgUnitService {
 		}
 
 		List<OrgUnitTreeNode> roots = new ArrayList<>();
-		for (OrgUnitTreeNode node : nodeMap.values()) {
+		for (OrgUnitTreeNode node : nodeMap.values().stream()
+				.sorted(java.util.Comparator.comparing(OrgUnitTreeNode::code)
+						.thenComparing(OrgUnitTreeNode::id)).toList()) {
 			if (node.parentId() != null && nodeMap.containsKey(node.parentId())) {
 				nodeMap.get(node.parentId()).children().add(node);
 			} else {
@@ -203,7 +207,11 @@ class OrgUnitService {
 	}
 
 	@Transactional(readOnly = true)
-	List<OrgUnitVersion> listVersions(UUID orgUnitId) {
-		return versionRepository.findByOrgUnitIdOrderByEffectiveFromDesc(orgUnitId);
+	List<OrgUnitVersionResponse> listVersions(UUID orgUnitId) {
+		if (!orgUnitRepository.existsById(orgUnitId)) {
+			throw new NoSuchElementException("Không tìm thấy OrgUnit: " + orgUnitId);
+		}
+		return versionRepository.findByOrgUnitIdOrderByEffectiveFromDesc(orgUnitId)
+				.stream().map(versionMapper::toResponse).toList();
 	}
 }

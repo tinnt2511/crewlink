@@ -1,0 +1,6 @@
+package vn.crewlink.catalog.internal.legal;
+
+enum LegalParameterCode {
+	SOCIAL_INSURANCE_EMPLOYEE_RATE, SOCIAL_INSURANCE_EMPLOYER_RATE,
+	REGIONAL_MINIMUM_WAGE, PERSONAL_INCOME_TAX_BRACKET
+}

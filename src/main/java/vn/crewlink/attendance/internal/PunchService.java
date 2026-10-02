@@ -1,0 +1,133 @@
+package vn.crewlink.attendance.internal;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import vn.crewlink.attendance.AttendanceIngest;
+import vn.crewlink.attendance.AttendancePunchAccepted;
+import vn.crewlink.attendance.AttendancePermissions;
+import vn.crewlink.audit.AuditTrail;
+import vn.crewlink.employee.EmployeeQuery;
+import vn.crewlink.organization.OrganizationQuery;
+import vn.crewlink.organization.OrganizationSettings;
+import vn.crewlink.platform.BusinessConflictException;
+import vn.crewlink.platform.SettingService;
+
+@Service
+class PunchService implements AttendanceIngest {
+	private final AttendancePunchRepository punches;
+	private final AttendanceMonthClosureRepository closures;
+	private final AttendanceMapper mapper;
+	private final AttendanceAccess access;
+	private final EmployeeQuery employees;
+	private final OrganizationQuery organizations;
+	private final SettingService settings;
+	private final AuditTrail audit;
+	private final AttendanceMonthGuard guard;
+	private final ApplicationEventPublisher events;
+	PunchService(AttendancePunchRepository punches, AttendanceMonthClosureRepository closures,
+			AttendanceMapper mapper, AttendanceAccess access, EmployeeQuery employees,
+			OrganizationQuery organizations, SettingService settings, AuditTrail audit, AttendanceMonthGuard guard,
+			ApplicationEventPublisher events) {
+		this.punches = punches; this.closures = closures; this.mapper = mapper;
+		this.access = access; this.employees = employees; this.organizations = organizations;
+		this.settings = settings; this.audit = audit; this.guard = guard;
+		this.events = events;
+	}
+	@Transactional
+	PunchView gps(UUID tenantId, GpsPunchRequest request) {
+		UUID employeeId = access.employeeId(AttendancePermissions.ATTENDANCE_PUNCH);
+		if (!employees.summary(employeeId).tenantId().equals(tenantId))
+			throw new AccessDeniedException("Nhân viên thuộc tenant khác");
+		Instant now = Instant.now();
+		return mapper.toView(save(new ExternalPunch(tenantId, employeeId, request.workSiteId(), "GPS",
+				request.direction(), request.eventId(), now, request.latitude(), request.longitude()), access.userId()));
+	}
+	@Override
+	@Transactional
+	public UUID ingest(ExternalPunch punch) {
+		if (punch == null || punch.source() == null || punch.source().equals("GPS"))
+			throw new IllegalArgumentException("Nguồn ngoài không được giả lập GPS tự chấm");
+		return save(punch, null).getId();
+	}
+	private AttendancePunch save(ExternalPunch input, UUID actor) {
+		if (input.tenantId() == null || input.employeeId() == null || input.workSiteId() == null
+				|| input.externalEventId() == null || !input.externalEventId().matches("[A-Za-z0-9._:-]{1,150}")
+				|| input.occurredAt() == null || input.source() == null || input.direction() == null
+				|| !Set.of("GPS", "FACE", "WIFI", "QR", "DEVICE").contains(input.source())
+				|| !Set.of("IN", "OUT").contains(input.direction())
+				|| input.latitude() != null && input.latitude().abs().compareTo(BigDecimal.valueOf(90)) > 0
+				|| input.longitude() != null && input.longitude().abs().compareTo(BigDecimal.valueOf(180)) > 0)
+			throw new IllegalArgumentException("Sự kiện chấm công không hợp lệ");
+		var existing = punches.findByTenantIdAndSourceAndExternalEventId(input.tenantId(), input.source(), input.externalEventId());
+		if (existing.isPresent()) return matchingExisting(existing.get(), input);
+		if (input.occurredAt().isAfter(Instant.now().plusSeconds(300))
+				|| input.occurredAt().isBefore(Instant.now().minusSeconds(7 * 86400L)))
+			throw new IllegalArgumentException("Thời điểm chấm công ngoài khoảng 7 ngày");
+		ZoneId zone = ZoneId.of(settings.getTenantSetting(input.tenantId(), OrganizationSettings.COMPANY_TIMEZONE));
+		LocalDate date = input.occurredAt().atZone(zone).toLocalDate();
+		guard.lock(input.tenantId(), date);
+		// Lần kiểm tra thứ hai nằm trong khóa tháng: hai request cùng event không thể cùng insert.
+		existing = punches.findByTenantIdAndSourceAndExternalEventId(input.tenantId(), input.source(), input.externalEventId());
+		if (existing.isPresent()) return matchingExisting(existing.get(), input);
+		if (closures.existsByTenantIdAndYearAndMonth(input.tenantId(), date.getYear(), date.getMonthValue()))
+			throw new BusinessConflictException("Tháng công đã chốt");
+		var employee = employees.summary(input.employeeId());
+		if (!employee.tenantId().equals(input.tenantId()) || !employee.status().equals("ACTIVE"))
+			throw new AccessDeniedException("Nhân viên không hợp lệ trong tenant");
+		var assignment = employees.assignmentAt(input.employeeId(), date);
+		if (!input.workSiteId().equals(assignment.workSiteId()))
+			throw new AccessDeniedException("Không đúng công trình điều động hiệu lực");
+		var fence = organizations.workSiteFence(input.workSiteId());
+		if (!fence.tenantId().equals(input.tenantId()) || !fence.status().equals("ACTIVE"))
+			throw new AccessDeniedException("Công trình không hoạt động trong tenant");
+		if (input.source().equals("GPS")) {
+			if (input.latitude() == null || input.longitude() == null || fence.lat() == null || fence.lng() == null
+					|| fence.radiusM() == null || fence.radiusM() <= 0)
+				throw new BusinessConflictException("Công trình chưa cấu hình geofence");
+			if (distanceMeters(input.latitude(), input.longitude(), fence.lat(), fence.lng()) > fence.radiusM())
+				throw new AccessDeniedException("Vị trí ngoài geofence công trình");
+		}
+		AttendancePunch saved = punches.save(new AttendancePunch(input.tenantId(), input.employeeId(), input.workSiteId(),
+				input.source(), input.direction(), input.externalEventId(), input.occurredAt(),
+				input.latitude(), input.longitude(), actor));
+		audit.record(input.tenantId(), "ATTENDANCE_PUNCH", saved.getId(), "CREATED",
+				Set.of("employeeId", "workSiteId", "source", "direction", "occurredAt"));
+		events.publishEvent(new AttendancePunchAccepted(input.tenantId(), saved.getId(), input.employeeId(), input.occurredAt()));
+		return saved;
+	}
+	private AttendancePunch matchingExisting(AttendancePunch old, ExternalPunch input) {
+		if (!old.getEmployeeId().equals(input.employeeId()) || !old.getDirection().equals(input.direction())
+				|| !old.getWorkSiteId().equals(input.workSiteId())
+				|| !input.source().equals("GPS") && !old.getOccurredAt().equals(input.occurredAt())
+				|| !sameDecimal(old.getLatitude(), input.latitude())
+				|| !sameDecimal(old.getLongitude(), input.longitude()))
+			throw new BusinessConflictException("Mã sự kiện đã dùng cho nội dung khác");
+		return old;
+	}
+	private boolean sameDecimal(BigDecimal first, BigDecimal second) {
+		return first == null && second == null || first != null && second != null && first.compareTo(second) == 0;
+	}
+	@Transactional(readOnly = true)
+	java.util.List<PunchView> list(UUID tenantId, UUID employeeId, LocalDate from, LocalDate to) {
+		access.requireEmployee(AttendancePermissions.ATTENDANCE_READ, tenantId, employeeId);
+		ZoneId zone = ZoneId.of(settings.getTenantSetting(tenantId, OrganizationSettings.COMPANY_TIMEZONE));
+		return punches.findByTenantIdAndOccurredAtGreaterThanEqualAndOccurredAtLessThanOrderByOccurredAt(
+				tenantId, from.atStartOfDay(zone).toInstant(), to.plusDays(1).atStartOfDay(zone).toInstant())
+				.stream().filter(p -> p.getEmployeeId().equals(employeeId)).map(mapper::toView).toList();
+	}
+	private double distanceMeters(BigDecimal lat1, BigDecimal lon1, BigDecimal lat2, BigDecimal lon2) {
+		double p1 = Math.toRadians(lat1.doubleValue()), p2 = Math.toRadians(lat2.doubleValue());
+		double deltaP = p2 - p1, deltaL = Math.toRadians(lon2.doubleValue() - lon1.doubleValue());
+		double a = Math.sin(deltaP / 2) * Math.sin(deltaP / 2)
+				+ Math.cos(p1) * Math.cos(p2) * Math.sin(deltaL / 2) * Math.sin(deltaL / 2);
+		return 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+	}
+}

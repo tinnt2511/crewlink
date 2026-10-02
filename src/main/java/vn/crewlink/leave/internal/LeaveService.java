@@ -1,0 +1,139 @@
+package vn.crewlink.leave.internal;
+
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.modulith.events.ApplicationModuleListener;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import vn.crewlink.audit.AuditTrail;
+import vn.crewlink.employee.EmployeeQuery;
+import vn.crewlink.leave.LeavePermissions;
+import vn.crewlink.leave.LeaveSettings;
+import vn.crewlink.platform.BusinessConflictException;
+import vn.crewlink.platform.SettingService;
+import vn.crewlink.workflow.ApprovalFinished;
+import vn.crewlink.workflow.ApprovalGateway;
+
+@Service
+class LeaveService {
+	private static final Set<String> KINDS = Set.of("ANNUAL", "UNPAID", "STATUTORY", "OVERTIME", "BUSINESS_TRIP", "LATE", "EARLY");
+	private final LeaveRequestRepository requests;
+	private final LeaveMapper mapper;
+	private final LeaveAccess access;
+	private final EmployeeQuery employees;
+	private final SettingService settings;
+	private final ApprovalGateway approvals;
+	private final AuditTrail audit;
+	private final JdbcTemplate jdbc;
+	LeaveService(LeaveRequestRepository requests, LeaveMapper mapper, LeaveAccess access, EmployeeQuery employees,
+			SettingService settings, ApprovalGateway approvals, AuditTrail audit, JdbcTemplate jdbc) {
+		this.requests = requests; this.mapper = mapper; this.access = access; this.employees = employees;
+		this.settings = settings; this.approvals = approvals; this.audit = audit; this.jdbc = jdbc;
+	}
+	@Transactional
+	LeaveView submit(UUID tenantId, SubmitLeaveRequest input) {
+		UUID employeeId = access.ownEmployee(LeavePermissions.LEAVE_REQUEST, tenantId);
+		var employee = employees.summary(employeeId);
+		if (!employee.status().equals("ACTIVE") || employee.hiredAt() != null && input.startDate().isBefore(employee.hiredAt()))
+			throw new BusinessConflictException("Nhân viên không hoạt động tại ngày bắt đầu đơn");
+		if (!KINDS.contains(input.kind()) || input.startDate().isAfter(input.endDate())
+				|| input.startDate().getYear() != input.endDate().getYear()
+				|| input.endDate().isAfter(LocalDate.now().plusYears(2))
+				|| input.startDate().isBefore(LocalDate.now().minusYears(1))
+				|| (Set.of("OVERTIME", "LATE", "EARLY").contains(input.kind()) != (input.requestedMinutes() != null))
+				|| input.requestedMinutes() != null && (input.requestedMinutes() < 1 || input.requestedMinutes() > 1440))
+			throw new IllegalArgumentException("Loại đơn, khoảng ngày hoặc số phút không hợp lệ");
+		lock(tenantId, employeeId, input.startDate().getYear());
+		var overlapping = requests.findByTenantIdAndEmployeeIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+				tenantId, employeeId, input.endDate(), input.startDate());
+		if (Set.of("ANNUAL", "UNPAID", "STATUTORY").contains(input.kind()) && overlapping.stream().anyMatch(r ->
+				Set.of("ANNUAL", "UNPAID", "STATUTORY").contains(r.getKind()) && !r.getStatus().equals("REJECTED")))
+			throw new BusinessConflictException("Đã có đơn nghỉ trùng ngày");
+		if (input.kind().equals("ANNUAL")) {
+			int days = workdays(input.startDate(), input.endDate());
+			if (days < 1 || computeBalance(tenantId, employeeId, input.startDate().getYear()).remainingDays() < days)
+				throw new BusinessConflictException("Quỹ phép còn lại không đủ");
+		}
+		LeaveRequest saved = requests.save(new LeaveRequest(tenantId, employeeId, input.kind(), input.startDate(),
+				input.endDate(), input.requestedMinutes(), input.reason()));
+		saved.submitted(approvals.submit(tenantId, "LEAVE_REQUEST", saved.getId()));
+		audit.record(tenantId, "LEAVE_REQUEST", saved.getId(), "SUBMITTED", Set.of("kind", "startDate", "endDate", "requestedMinutes"));
+		return mapper.toView(saved);
+	}
+	@Transactional(readOnly = true)
+	LeaveBalanceView balance(UUID tenantId, UUID employeeId, int year) {
+		access.requireRead(LeavePermissions.LEAVE_READ, tenantId, employeeId);
+		return computeBalance(tenantId, employeeId, year);
+	}
+	private LeaveBalanceView computeBalance(UUID tenantId, UUID employeeId, int year) {
+		if (year < 2000 || year > 2100) throw new IllegalArgumentException("Năm không hợp lệ");
+		var employee = employees.summary(employeeId);
+		if (!employee.tenantId().equals(tenantId)) throw new NoSuchElementException("Không tìm thấy nhân viên trong tenant");
+		int annual = nonnegative(settings.getTenantSetting(tenantId, LeaveSettings.ANNUAL_DAYS));
+		if (employee.hiredAt() != null && employee.hiredAt().isAfter(LocalDate.of(year, 12, 31))) annual = 0;
+		int step = nonnegative(settings.getTenantSetting(tenantId, LeaveSettings.SENIORITY_YEARS));
+		int seniority = step == 0 || employee.hiredAt() == null ? 0 :
+				(int) Math.max(0, ChronoUnit.YEARS.between(employee.hiredAt(), LocalDate.of(year, 1, 1))) / step;
+		int carryMax = nonnegative(settings.getTenantSetting(tenantId, LeaveSettings.CARRYOVER_MAX_DAYS));
+		int expiryMonth = nonnegative(settings.getTenantSetting(tenantId, LeaveSettings.CARRYOVER_EXPIRY_MONTH));
+		if (expiryMonth > 12) throw new IllegalArgumentException("Tháng hết hạn phép chuyển không hợp lệ");
+		int carried = 0;
+		if (carryMax > 0 && year == LocalDate.now().getYear()
+				&& (expiryMonth == 0 || LocalDate.now().getMonthValue() <= expiryMonth)) {
+			int priorSeniority = step == 0 || employee.hiredAt() == null ? 0 :
+					(int) Math.max(0, ChronoUnit.YEARS.between(employee.hiredAt(), LocalDate.of(year - 1, 1, 1))) / step;
+			int priorUsed = days(requests.findByTenantIdAndEmployeeIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+					tenantId, employeeId, LocalDate.of(year - 1, 12, 31), LocalDate.of(year - 1, 1, 1)), "APPROVED");
+			int priorAnnual = employee.hiredAt() != null && employee.hiredAt().isAfter(LocalDate.of(year - 1, 12, 31)) ? 0
+					: nonnegative(settings.getTenantSetting(tenantId, LeaveSettings.ANNUAL_DAYS));
+			carried = Math.min(carryMax, Math.max(0, priorAnnual + priorSeniority - priorUsed));
+		}
+		List<LeaveRequest> current = requests.findByTenantIdAndEmployeeIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+				tenantId, employeeId, LocalDate.of(year, 12, 31), LocalDate.of(year, 1, 1));
+		int used = days(current, "APPROVED"), pending = days(current, "PENDING");
+		return new LeaveBalanceView(year, annual, seniority, carried, used, pending,
+				annual + seniority + carried - used - pending);
+	}
+	private int days(List<LeaveRequest> items, String status) {
+		return items.stream().filter(r -> r.getKind().equals("ANNUAL") && r.getStatus().equals(status))
+				.mapToInt(r -> workdays(r.getStartDate(), r.getEndDate())).sum();
+	}
+	private int workdays(LocalDate from, LocalDate to) {
+		int count = 0;
+		for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1))
+			if (date.getDayOfWeek() != DayOfWeek.SATURDAY && date.getDayOfWeek() != DayOfWeek.SUNDAY) count++;
+		return count;
+	}
+	private int nonnegative(Integer value) {
+		if (value == null || value < 0 || value > 365) throw new IllegalArgumentException("Chính sách phép tenant không hợp lệ");
+		return value;
+	}
+	@Transactional(readOnly = true)
+	List<LeaveView> list(UUID tenantId, UUID employeeId, int year) {
+		access.requireRead(LeavePermissions.LEAVE_READ, tenantId, employeeId);
+		return requests.findByTenantIdAndEmployeeIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(tenantId,
+				employeeId, LocalDate.of(year, 12, 31), LocalDate.of(year, 1, 1)).stream().map(mapper::toView).toList();
+	}
+	@ApplicationModuleListener
+	void approvalFinished(ApprovalFinished event) {
+		if (!event.documentType().equals("LEAVE_REQUEST")) return;
+		var match = requests.findByIdAndTenantId(event.documentId(), event.tenantId());
+		if (match.isEmpty()) return;
+		LeaveRequest request = match.get();
+		if (!event.requestId().equals(request.getApprovalRequestId()) || !request.getStatus().equals("PENDING")
+				|| !Set.of("APPROVED", "REJECTED").contains(event.outcome()))
+			throw new BusinessConflictException("Kết quả duyệt đơn không hợp lệ");
+		lock(event.tenantId(), request.getEmployeeId(), request.getStartDate().getYear());
+		request.finish(event.outcome());
+		audit.record(event.tenantId(), "LEAVE_REQUEST", request.getId(), event.outcome(), Set.of("status"));
+	}
+	private void lock(UUID tenantId, UUID employeeId, int year) {
+		jdbc.execute("SELECT pg_advisory_xact_lock(" + ((long) tenantId.hashCode() << 32 | (employeeId.hashCode() ^ year) & 0xffffffffL) + ")");
+	}
+}

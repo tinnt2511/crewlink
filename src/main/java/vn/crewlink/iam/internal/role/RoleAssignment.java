@@ -89,4 +89,9 @@ public class RoleAssignment {
 	public Instant getCreatedAt() {
 		return createdAt;
 	}
+
+	public void revoke(LocalDate validTo) {
+		if (validTo == null || !validTo.isAfter(validFrom)) throw new IllegalArgumentException("Ngày thu hồi phải sau ngày hiệu lực");
+		this.validTo = validTo;
+	}
 }

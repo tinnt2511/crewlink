@@ -13,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** API đồng bộ do lệnh upgrade gọi; không chạy khi web app khởi động. */
 @Service
 public class PermissionUpgradeService implements vn.crewlink.platform.UpgradeTask {
+	/** ADMIN luôn được cấp permission để có thể quản trị và phân quyền tiếp. */
+	private static final String DEFAULT_ADMIN_ROLE = "ADMIN";
 	@Override
 	public String name() { return "permissions"; }
 	private record Entry(String module, PermissionDefinition permission) {}
@@ -26,6 +28,9 @@ public class PermissionUpgradeService implements vn.crewlink.platform.UpgradeTas
 
 	@Transactional
 	public int upgrade() {
+		if (jdbc.queryForObject("SELECT count(*) FROM roles WHERE code = ?", Integer.class, DEFAULT_ADMIN_ROLE) != 1) {
+			throw new IllegalStateException("Required role ADMIN is missing");
+		}
 		Set<String> codes = new HashSet<>();
 		List<Entry> entries = new ArrayList<>();
 		for (PermissionPatch patch : patches) {
@@ -34,7 +39,9 @@ public class PermissionUpgradeService implements vn.crewlink.platform.UpgradeTas
 			}
 			for (PermissionDefinition permission : patch.permissions()) {
 				if (!codes.add(permission.code())) throw new IllegalArgumentException("Duplicate permission: " + permission.code());
-				for (String role : permission.roles()) {
+				Set<String> roles = new HashSet<>(permission.roles());
+				roles.add(DEFAULT_ADMIN_ROLE);
+				for (String role : roles) {
 					if (jdbc.queryForObject("SELECT count(*) FROM roles WHERE code = ?", Integer.class, role) != 1) {
 						throw new IllegalArgumentException("Unknown role: " + role + " for " + permission.code());
 					}
@@ -53,7 +60,9 @@ public class PermissionUpgradeService implements vn.crewlink.platform.UpgradeTas
 					WHERE permissions.module_name IS NULL OR permissions.module_name = EXCLUDED.module_name
 					""", permission.code(), permission.name(), entry.module());
 			if (count != 1) throw new IllegalArgumentException("Permission belongs to another module: " + permission.code());
-			for (String role : permission.roles()) {
+			Set<String> roles = new HashSet<>(permission.roles());
+			roles.add(DEFAULT_ADMIN_ROLE);
+			for (String role : roles) {
 				jdbc.update("""
 						INSERT INTO role_permissions (role_id, permission_id)
 						SELECT r.id, p.id FROM roles r CROSS JOIN permissions p

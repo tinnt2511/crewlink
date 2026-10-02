@@ -1,0 +1,292 @@
+# CrewLink API reference
+
+Tài liệu này mô tả các REST API đang có trong backend CrewLink. Base URL local là
+`http://localhost:8088`. Các endpoint không nằm trong nhóm public đều yêu cầu
+JWT trong header:
+
+Swagger UI tương tác có sẵn tại [http://localhost:8088/swagger-ui.html](http://localhost:8088/swagger-ui.html),
+còn OpenAPI JSON tại [http://localhost:8088/v3/api-docs](http://localhost:8088/v3/api-docs).
+Trong Swagger UI, chọn **Authorize**, nhập `Bearer <accessToken>` rồi thử request.
+
+```http
+Authorization: Bearer <accessToken>
+```
+
+`{tenantId}` là UUID của công ty. Riêng các endpoint workflow dùng
+`{tenantRef}` và chấp nhận UUID hoặc mã công ty, ví dụ `CL-CORP`.
+
+## Đăng nhập và lỗi
+
+### Đăng nhập
+
+```http
+POST /api/auth/login
+Content-Type: application/json
+```
+
+```json
+{
+  "phone": "0900000001",
+  "password": "Admin@123456"
+}
+```
+
+Đăng nhập thành công trả `200` với `accessToken` và `refreshToken`. Nếu tài
+khoản bật MFA, trả `202` với thông tin challenge và gọi tiếp
+`POST /api/auth/2fa/verify`.
+
+### Refresh và logout
+
+```http
+POST /api/auth/refresh
+POST /api/auth/logout
+Content-Type: application/json
+```
+
+```json
+{ "refreshToken": "<refresh-token>" }
+```
+
+`refresh` trả cặp token mới; `logout` trả `204`.
+
+### Format lỗi
+
+Lỗi API dùng RFC 7807 `ProblemDetail`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "Access Denied",
+  "instance": "/api/employees"
+}
+```
+
+Các mã thường gặp: `400` dữ liệu không hợp lệ, `401` thiếu/sai JWT, `403` thiếu
+permission, `404` không tìm thấy tài nguyên, `409` xung đột nghiệp vụ.
+
+## IAM và cấu hình
+
+| Method | Endpoint | Quyền | Body / tham số |
+|---|---|---|---|
+| GET | `/api/auth/2fa/status` | Đã đăng nhập | — |
+| POST | `/api/auth/2fa/setup` | Đã đăng nhập | `MfaSetupRequest` |
+| POST | `/api/auth/2fa/confirm` | Đã đăng nhập | `MfaCodeRequest` |
+| POST | `/api/auth/2fa/verify` | Public sau challenge | `MfaVerifyRequest` |
+| POST | `/api/auth/2fa/disable` | Đã đăng nhập | `MfaDisableRequest` |
+| GET | `/api/auth/sso/config` | Public | — |
+| POST | `/api/auth/sso/links` | `IAM_SSO_LINK` | `SsoLinkRequest` |
+| POST | `/api/auth/sso/exchange` | Public sau callback | `SsoExchangeRequest` |
+| GET | `/api/iam/admin/scopes?permission=...` | Đã đăng nhập | — |
+| GET | `/api/iam/admin/users` | `IAM_ADMIN` | — |
+| POST | `/api/iam/admin/users` | `IAM_ADMIN` | `{employeeId, phone, password}` |
+| PUT | `/api/iam/admin/users/{id}/status` | `IAM_ADMIN` | `{status}` |
+| GET | `/api/iam/admin/roles` | `IAM_ADMIN` | — |
+| POST | `/api/iam/admin/roles` | `IAM_ADMIN` | `{code, name}` |
+| GET | `/api/iam/admin/permissions` | `IAM_ADMIN` | — |
+| GET | `/api/iam/admin/users/{userId}/assignments` | `IAM_ADMIN` | — |
+| POST | `/api/iam/admin/users/{userId}/assignments` | `IAM_ADMIN` | `{roleId, scopeType, scopeId, validFrom}` |
+| DELETE | `/api/iam/admin/users/{userId}/assignments/{assignmentId}` | `IAM_ADMIN` | — |
+| GET | `/api/settings/me?tenantId={uuid}` | Đã đăng nhập | — |
+| PUT | `/api/settings/me` | Đã đăng nhập | `{key, value}` |
+| GET | `/api/settings/tenant?tenantId={uuid}` | `ORG_UNIT_READ` hoặc `EMPLOYEE_READ` | — |
+| PUT | `/api/settings/tenant` | `ORG_UNIT_WRITE` hoặc `EMPLOYEE_ASSIGNMENT_WRITE` | `{tenantId, key, value}` |
+
+`scopeType` nhận `SELF`, `ORG_UNIT`, `WORK_SITE` hoặc `COMPANY`. Scope khác
+`COMPANY` bắt buộc có `scopeId`. Khi thêm permission mới, hệ thống luôn gán
+permission đó cho role `ADMIN` sau khi chạy `./crew upgrade`.
+
+## Organization
+
+| Method | Endpoint | Quyền | Body / tham số |
+|---|---|---|---|
+| GET | `/api/organizations/tenants` | `ORG_UNIT_READ` | — |
+| GET | `/api/organizations/tenants/{id}` | `ORG_UNIT_READ` | — |
+| POST | `/api/organizations/tenants` | `ORG_UNIT_WRITE` | `CreateTenantRequest` |
+| PUT | `/api/organizations/tenants/{id}` | `ORG_UNIT_WRITE` | `UpdateTenantRequest` |
+| GET | `/api/organizations/units?tenantId={uuid}` | `ORG_UNIT_READ` | — |
+| GET | `/api/organizations/units/tree?tenantId={uuid}&atDate=YYYY-MM-DD` | `ORG_UNIT_READ` | — |
+| GET | `/api/organizations/units/{id}/versions` | `ORG_UNIT_READ` | — |
+| POST | `/api/organizations/units` | `ORG_UNIT_WRITE` | `CreateOrgUnitRequest` |
+| POST | `/api/organizations/units/{id}/version` | `ORG_UNIT_WRITE` | `UpdateOrgUnitVersionRequest` |
+| GET | `/api/organizations/worksites?tenantId={uuid}` | `WORKSITE_READ` | — |
+| GET | `/api/organizations/worksites/{id}` | `WORKSITE_READ` | — |
+| POST | `/api/organizations/worksites` | `WORKSITE_WRITE` | `CreateWorkSiteRequest` |
+| PUT | `/api/organizations/worksites/{id}` | `WORKSITE_WRITE` | `UpdateWorkSiteRequest` |
+
+Các tham số ngày dùng định dạng ISO `YYYY-MM-DD`. Org unit version dùng
+effective dating; bản ghi đang hiệu lực không được chồng lấn thời gian.
+
+## Employee
+
+| Method | Endpoint | Quyền | Body / tham số |
+|---|---|---|---|
+| GET | `/api/employees?tenantId={uuid}&keyword=...&status=...` | `EMPLOYEE_READ` | — |
+| GET | `/api/employees/{id}` | `EMPLOYEE_READ` | — |
+| POST | `/api/employees` | `EMPLOYEE_WRITE` | `CreateEmployeeRequest` |
+| PUT | `/api/employees/{id}` | `EMPLOYEE_WRITE` | `UpdateEmployeeRequest` |
+| GET | `/api/employees/{id}/social-profile` | `EMPLOYEE_SOCIAL_READ` | — |
+| GET | `/api/employees/{id}/social-visibility` | `EMPLOYEE_WRITE` | — |
+| PUT | `/api/employees/{id}/social-visibility` | `EMPLOYEE_WRITE` | `SocialVisibilityRequest` |
+| GET | `/api/employees/positions?orgUnitId={uuid}` | `EMPLOYEE_READ` | — |
+| GET | `/api/employees/positions/{id}` | `EMPLOYEE_READ` | — |
+| POST | `/api/employees/positions` | `EMPLOYEE_WRITE` | `CreatePositionRequest` |
+| PUT | `/api/employees/positions/{id}` | `EMPLOYEE_WRITE` | `UpdatePositionRequest` |
+| DELETE | `/api/employees/positions/{id}` | `EMPLOYEE_WRITE` | — |
+| GET | `/api/employees/positions/{id}/staffing?atDate=...` | `EMPLOYEE_READ` | — |
+| GET | `/api/employees/positions/job-levels` | `EMPLOYEE_READ` | — |
+| POST | `/api/employees/positions/job-levels` | `EMPLOYEE_WRITE` | `JobLevelRequest` |
+| PUT | `/api/employees/positions/job-levels/{id}` | `EMPLOYEE_WRITE` | `JobLevelRequest` |
+| DELETE | `/api/employees/positions/job-levels/{id}` | `EMPLOYEE_WRITE` | — |
+| POST | `/api/employees/{employeeId}/assignments` | `EMPLOYEE_ASSIGNMENT_WRITE` | `ReassignEmployeeRequest` |
+| GET | `/api/employees/{employeeId}/assignments?from=...&to=...` | `EMPLOYEE_ASSIGNMENT_READ` | — |
+| GET | `/api/employees/{employeeId}/bank-accounts` | `EMPLOYEE_BANK_ACCOUNT_READ` | — |
+| GET | `/api/employees/{employeeId}/bank-accounts/{id}` | `EMPLOYEE_BANK_ACCOUNT_READ` | — |
+| POST | `/api/employees/{employeeId}/bank-accounts` | `EMPLOYEE_BANK_ACCOUNT_WRITE` | `CreateBankAccountRequest` |
+| PUT | `/api/employees/{employeeId}/bank-accounts/{id}` | `EMPLOYEE_BANK_ACCOUNT_WRITE` | `UpdateBankAccountRequest` |
+| PUT | `/api/employees/{employeeId}/bank-accounts/{id}/primary` | `EMPLOYEE_BANK_ACCOUNT_WRITE` | — |
+| DELETE | `/api/employees/{employeeId}/bank-accounts/{id}` | `EMPLOYEE_BANK_ACCOUNT_WRITE` | — |
+| GET | `/api/employees/{employeeId}/dependents?atDate=...` | `EMPLOYEE_READ` | — |
+| GET | `/api/employees/{employeeId}/dependents/{id}` | `EMPLOYEE_READ` | — |
+| POST | `/api/employees/{employeeId}/dependents` | `EMPLOYEE_WRITE` | `DependentRequest` |
+| PUT | `/api/employees/{employeeId}/dependents/{id}` | `EMPLOYEE_WRITE` | `DependentRequest` |
+| DELETE | `/api/employees/{employeeId}/dependents/{id}` | `EMPLOYEE_WRITE` | — |
+| GET | `/api/employees/{employeeId}/emergency-contacts` | `EMPLOYEE_EMERGENCY_CONTACT_READ` | — |
+| GET | `/api/employees/{employeeId}/emergency-contacts/{id}` | `EMPLOYEE_EMERGENCY_CONTACT_READ` | — |
+| POST | `/api/employees/{employeeId}/emergency-contacts` | `EMPLOYEE_EMERGENCY_CONTACT_WRITE` | `EmergencyContactRequest` |
+| PUT | `/api/employees/{employeeId}/emergency-contacts/{id}` | `EMPLOYEE_EMERGENCY_CONTACT_WRITE` | `EmergencyContactRequest` |
+| PUT | `/api/employees/{employeeId}/emergency-contacts/{id}/primary` | `EMPLOYEE_EMERGENCY_CONTACT_WRITE` | — |
+| DELETE | `/api/employees/{employeeId}/emergency-contacts/{id}` | `EMPLOYEE_EMERGENCY_CONTACT_WRITE` | — |
+
+Các API `DELETE` hiện archive dữ liệu thay vì xóa vật lý ở các aggregate có
+lịch sử. `POST /assignments` đóng assignment hiện tại rồi tạo assignment mới.
+
+## Attendance và leave
+
+| Method | Endpoint | Quyền | Body / tham số |
+|---|---|---|---|
+| POST | `/api/attendance/tenants/{tenantId}/shifts` | `ATTENDANCE_CONFIGURE` | `ShiftRequest` |
+| GET | `/api/attendance/tenants/{tenantId}/shifts` | `ATTENDANCE_READ` | — |
+| POST | `/api/attendance/tenants/{tenantId}/schedules` | `ATTENDANCE_CONFIGURE` | `ScheduleRequest` |
+| GET | `/api/attendance/tenants/{tenantId}/schedules?employeeId={uuid}&from=...&to=...` | `ATTENDANCE_READ` | — |
+| POST | `/api/attendance/tenants/{tenantId}/punches/gps` | `ATTENDANCE_PUNCH` | `GpsPunchRequest` |
+| GET | `/api/attendance/tenants/{tenantId}/punches?employeeId={uuid}&from=...&to=...` | `ATTENDANCE_READ` | — |
+| POST | `/api/attendance/tenants/{tenantId}/explanations` | `ATTENDANCE_PUNCH` | `ExplanationRequest` |
+| GET | `/api/attendance/tenants/{tenantId}/explanations?from=...&to=...` | `ATTENDANCE_READ` | — |
+| POST | `/api/attendance/tenants/{tenantId}/month-closures` | `ATTENDANCE_CLOSE` | `CloseMonthRequest` |
+| GET | `/api/attendance/tenants/{tenantId}/month-closures/{year}/{month}/lines` | `ATTENDANCE_READ` | — |
+| POST | `/api/leave/tenants/{tenantId}/requests` | `LEAVE_REQUEST` | `SubmitLeaveRequest` |
+| GET | `/api/leave/tenants/{tenantId}/employees/{employeeId}/requests?year=2026` | `LEAVE_READ` | — |
+| GET | `/api/leave/tenants/{tenantId}/employees/{employeeId}/balance?year=2026` | `LEAVE_READ` | — |
+
+`from` và `to` là ngày ISO, khoảng thời gian được xử lý theo timezone cấu hình
+của công ty khi API đi qua integration export.
+
+## Catalog, hợp đồng, lương và ký số
+
+| Method | Endpoint | Quyền | Body / tham số |
+|---|---|---|---|
+| GET | `/api/catalog/tenants/{tenantId}/items?kind=...` | `CATALOG_READ` | — |
+| GET | `/api/catalog/tenants/{tenantId}/items/{id}` | `CATALOG_READ` | — |
+| POST | `/api/catalog/tenants/{tenantId}/items` | `CATALOG_WRITE` | `CatalogItemRequest` |
+| PUT | `/api/catalog/tenants/{tenantId}/items/{id}` | `CATALOG_WRITE` | `CatalogItemRequest` |
+| GET | `/api/catalog/tenants/{tenantId}/legal-parameters?atDate=YYYY-MM-DD` | `LEGAL_PARAMETER_READ` | — |
+| GET | `/api/catalog/tenants/{tenantId}/legal-parameters/history` | `LEGAL_PARAMETER_READ` | — |
+| POST | `/api/catalog/tenants/{tenantId}/legal-parameters` | `LEGAL_PARAMETER_WRITE` | `LegalParameterRequest` |
+| GET | `/api/contracts/tenants/{tenantId}/templates` | `CONTRACT_READ` | — |
+| POST | `/api/contracts/tenants/{tenantId}/templates` | `CONTRACT_WRITE` | `TemplateRequest` |
+| POST | `/api/contracts/tenants/{tenantId}/documents` | `CONTRACT_WRITE` | `ContractRequest` |
+| GET | `/api/contracts/tenants/{tenantId}/documents/{id}` | `CONTRACT_READ` | — |
+| GET | `/api/contracts/tenants/{tenantId}/documents?employeeId={uuid}` | `CONTRACT_READ` | — |
+| POST | `/api/contracts/tenants/{tenantId}/documents/{id}/signature-requests` | `CONTRACT_WRITE` | `{signerUserId}` |
+| GET | `/api/contracts/tenants/{tenantId}/expiry-alerts` | `CONTRACT_READ` | — |
+| GET | `/api/salary/tenants/{tenantId}/employees/{employeeId}/history` | `SALARY_READ` | — |
+| POST | `/api/salary/tenants/{tenantId}/employees/{employeeId}/history` | `SALARY_WRITE` | `{baseSalary, allowance, currency, effectiveFrom, reason}` |
+| GET | `/api/signatures/tenants/{tenantId}/requests/{id}` | `SIGNATURE_READ` | — |
+| POST | `/api/signatures/tenants/{tenantId}/requests/{id}/poll` | `SIGNATURE_REQUEST` | — |
+
+Nhà cung cấp CA chưa được chốt. Module signature hiện cung cấp contract và
+polling adapter; không tự tạo chữ ký pháp lý khi chưa cấu hình provider.
+
+## Workflow phê duyệt
+
+| Method | Endpoint | Quyền | Body / tham số |
+|---|---|---|---|
+| GET | `/api/workflow/tenants/{tenantRef}/flows` | `WORKFLOW_READ` | — |
+| GET | `/api/workflow/tenants/{tenantRef}/flows/{id}` | `WORKFLOW_READ` | — |
+| POST | `/api/workflow/tenants/{tenantRef}/flows` | `WORKFLOW_CONFIGURE` | `FlowRequest` |
+| PUT | `/api/workflow/tenants/{tenantRef}/flows/{id}/activate` | `WORKFLOW_CONFIGURE` | `ActivateFlowRequest` |
+| GET | `/api/workflow/tenants/{tenantRef}/requests` | `WORKFLOW_READ` | — |
+| GET | `/api/workflow/tenants/{tenantRef}/requests/{id}` | `WORKFLOW_READ` | — |
+| GET | `/api/workflow/tenants/{tenantRef}/requests/{id}/history` | `WORKFLOW_READ` | — |
+| POST | `/api/workflow/tenants/{tenantRef}/requests` | `WORKFLOW_SUBMIT` | `{documentType, documentId}` |
+| POST | `/api/workflow/tenants/{tenantRef}/requests/{id}/decisions` | `WORKFLOW_APPROVE` | `DecisionRequest` |
+| GET | `/api/workflow/tenants/{tenantRef}/delegations` | `WORKFLOW_DELEGATE` | — |
+| POST | `/api/workflow/tenants/{tenantRef}/delegations` | `WORKFLOW_DELEGATE` | `DelegationRequest` |
+| DELETE | `/api/workflow/tenants/{tenantRef}/delegations/{id}` | `WORKFLOW_DELEGATE` | — |
+
+Ví dụ dùng mã tenant:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8088/api/workflow/tenants/CL-CORP/flows
+```
+
+## Storage và media
+
+| Method | Endpoint | Quyền | Body / tham số |
+|---|---|---|---|
+| POST | `/api/storage/files/upload` | `STORAGE_WRITE` | multipart `file`, `tenantId`, `category`, `accessType` |
+| POST | `/api/storage/files/{fileId}/binding` | `STORAGE_WRITE` | `{tenantId, ownerModule, ownerRecordId}` |
+| GET | `/api/storage/files/public/{fileId}` | Public nếu `PUBLIC_READ` | — |
+| GET | `/api/storage/files/public/{fileId}/thumbnail` | Public nếu `PUBLIC_READ` | — |
+| GET | `/api/storage/files/{fileId}` | `STORAGE_READ` | — |
+| GET | `/api/storage/files/signed/{fileId}?expires=...&signature=...` | Signed URL | — |
+| GET | `/api/storage/files/{fileId}/signed-url?ttlMinutes=60` | `STORAGE_READ` | — |
+| DELETE | `/api/storage/files/{fileId}` | `STORAGE_WRITE` | — |
+
+`accessType` nhận `PUBLIC_READ`, `PROTECTED` hoặc `PRIVATE_SIGNED`; `category`
+nhận các giá trị trong enum `FileCategory`. Signed URL có TTL tối đa 60 phút.
+Các endpoint trả file dùng `Content-Type` của file và `Content-Disposition`.
+
+Upload ví dụ:
+
+```bash
+curl -X POST http://localhost:8088/api/storage/files/upload \
+  -H "Authorization: Bearer $TOKEN" \
+  -F tenantId="$TENANT_ID" \
+  -F category=DOCUMENT \
+  -F accessType=PRIVATE_SIGNED \
+  -F file=@./contract.pdf
+```
+
+## Integration, webhook và audit
+
+| Method | Endpoint | Quyền | Body / tham số |
+|---|---|---|---|
+| POST | `/api/integrations/tenants/{tenantId}/attendance/events` | `INTEGRATION_INGEST` | `{employeeId, workSiteId, source, direction, externalEventId, occurredAt, latitude, longitude}` |
+| POST | `/api/integrations/tenants/{tenantId}/attendance/import` | `INTEGRATION_INGEST` | multipart `file` Excel |
+| GET | `/api/integrations/tenants/{tenantId}/attendance/export?from=...&to=...` | `INTEGRATION_EXPORT` | — |
+| POST | `/api/integrations/tenants/{tenantId}/webhooks` | `INTEGRATION_MANAGE` | `RegisterWebhook` |
+| GET | `/api/integrations/tenants/{tenantId}/webhooks` | `INTEGRATION_MANAGE` | — |
+| PUT | `/api/integrations/tenants/{tenantId}/webhooks/{id}/disable` | `INTEGRATION_MANAGE` | — |
+| GET | `/api/integrations/tenants/{tenantId}/webhooks/{id}/deliveries` | `INTEGRATION_MANAGE` | — |
+| GET | `/api/audit/tenants/{tenantId}/records/{type}/{id}` | `AUDIT_READ` | — |
+| GET | `/api/audit/tenants/{tenantId}/records` | `AUDIT_READ` | `type`, `action`, `actorUserId`, `from`, `to`, `page`, `size` |
+
+Audit mặc định `page=0`, `size=50`, giới hạn `size` tối đa 200. Response tìm kiếm
+gồm `items`, `totalElements`, `page`, `size`.
+
+## Health và tài liệu liên quan
+
+```http
+GET /actuator/health
+```
+
+Endpoint health dùng để kiểm tra backend đang chạy. Chi tiết invariant và DTO
+theo module nằm ở các README: [IAM](../src/main/java/vn/crewlink/iam/README.md),
+[Employee](../src/main/java/vn/crewlink/employee/README.md),
+[Organization](../src/main/java/vn/crewlink/organization/README.md),
+[Storage](../src/main/java/vn/crewlink/storage/README.md),
+[Workflow](../src/main/java/vn/crewlink/workflow/README.md).

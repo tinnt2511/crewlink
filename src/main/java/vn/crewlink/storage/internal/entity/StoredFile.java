@@ -50,6 +50,12 @@ public class StoredFile extends BaseEntity {
 	@Column(name = "created_by")
 	private UUID createdBy;
 
+	@Column(name = "owner_module", length = 80)
+	private String ownerModule;
+
+	@Column(name = "owner_record_id")
+	private UUID ownerRecordId;
+
 	protected StoredFile() {
 	}
 
@@ -128,5 +134,12 @@ public class StoredFile extends BaseEntity {
 
 	public UUID getCreatedBy() {
 		return createdBy;
+	}
+
+	public String getOwnerModule() { return ownerModule; }
+	public UUID getOwnerRecordId() { return ownerRecordId; }
+	public void bind(String module, UUID recordId) {
+		if (ownerModule != null || ownerRecordId != null) throw new IllegalStateException("Tệp đã được liên kết");
+		this.ownerModule = module; this.ownerRecordId = recordId;
 	}
 }

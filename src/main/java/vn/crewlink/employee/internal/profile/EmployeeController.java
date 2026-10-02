@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.UUID;
 
 import jakarta.validation.Valid;
+import vn.crewlink.employee.SocialEmployeeProfile;
+import vn.crewlink.employee.SocialEmployeeQuery;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,9 +24,11 @@ import org.springframework.web.bind.annotation.RestController;
 class EmployeeController {
 
 	private final EmployeeService employeeService;
+	private final SocialEmployeeQuery socialQuery;
 
-	EmployeeController(EmployeeService employeeService) {
+	EmployeeController(EmployeeService employeeService, SocialEmployeeQuery socialQuery) {
 		this.employeeService = employeeService;
+		this.socialQuery = socialQuery;
 	}
 
 	@GetMapping
@@ -40,6 +44,21 @@ class EmployeeController {
 	@PreAuthorize("hasAuthority('EMPLOYEE_READ')")
 	EmployeeResponse getEmployee(@PathVariable UUID id) {
 		return employeeService.getEmployee(id);
+	}
+
+	@GetMapping("/{id}/social-profile")
+	@PreAuthorize("hasAuthority('EMPLOYEE_SOCIAL_READ')")
+	SocialEmployeeProfile getSocialProfile(@PathVariable UUID id) { return socialQuery.get(id); }
+
+	@GetMapping("/{id}/social-visibility")
+	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	SocialVisibilityResponse getSocialVisibility(@PathVariable UUID id) { return employeeService.getSocialVisibility(id); }
+
+	@PutMapping("/{id}/social-visibility")
+	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	SocialVisibilityResponse updateSocialVisibility(@PathVariable UUID id,
+			@Valid @RequestBody SocialVisibilityRequest request) {
+		return employeeService.updateSocialVisibility(id, request);
 	}
 
 	@PostMapping

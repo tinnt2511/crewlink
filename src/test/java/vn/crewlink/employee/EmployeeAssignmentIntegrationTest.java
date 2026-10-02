@@ -201,4 +201,14 @@ class EmployeeAssignmentIntegrationTest extends AbstractIntegrationTest {
 
 		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 	}
+
+	@Test
+	void assignmentHistoryCanBeFilteredByEffectiveDate() {
+		ResponseEntity<List> response = rest.exchange(
+				"/api/employees/{employeeId}/assignments?from={from}&to={to}",
+				org.springframework.http.HttpMethod.GET, authorized(null), List.class, employeeId,
+				LocalDate.now().minusDays(1), LocalDate.now().plusDays(1));
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(response.getBody()).hasSize(1);
+	}
 }

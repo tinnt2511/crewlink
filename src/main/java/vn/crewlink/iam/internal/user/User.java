@@ -57,4 +57,9 @@ public class User extends BaseEntity {
 	public boolean isActive() {
 		return "ACTIVE".equals(status);
 	}
+
+	public void changeStatus(String status) {
+		if (!"ACTIVE".equals(status) && !"DISABLED".equals(status)) throw new IllegalArgumentException("Trạng thái user không hợp lệ");
+		this.status = status;
+	}
 }

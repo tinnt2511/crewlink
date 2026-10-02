@@ -3,7 +3,7 @@
 ## I. Giới Thiệu & Bối Cảnh Nghiệp Vụ
 Module **IAM** (Identity & Access Management) chịu trách nhiệm xác thực và phân quyền cho toàn bộ hệ thống CrewLink:
 - **Đăng nhập số điện thoại + Argon2id**: Sử dụng số điện thoại định danh trên bảng `users` (tách biệt với contact phone của hồ sơ nhân viên).
-- **JWT Authentication**: Access Token (HS256, hạn 15 phút) tự phát hành qua Nimbus, không phụ thuộc Identity Provider ngoài (ADR-002: single-tenant).
+- **JWT Authentication**: Access Token (HS256, hạn 15 phút) tự phát hành qua Nimbus; có thể xác thực người dùng bằng OIDC nhưng API vẫn nhận JWT CrewLink.
 - **Refresh Token Xoay Vòng (Rotation)**: Refresh Token được lưu trong DB, tự động hủy và cấp mới khi gọi refresh; tự động phát hiện và thu hồi toàn bộ phiên nếu phát hiện tái sử dụng token cũ (*Reuse Guard*).
 - **RBAC (Role-Based Access Control)**: Phân quyền theo mã quyền (*Permissions*) qua `@PreAuthorize("hasAuthority('...')")`.
 
@@ -94,7 +94,9 @@ luồng được cấp quyền; chạy `./mvnw clean verify` trước khi hoàn 
 
 Nguồn khai báo mới: các class `*Permissions` trong module sở hữu.
 V5/V6/V9 là dữ liệu tham chiếu legacy.
-Role mới không tự có quyền; permission mới cũng không tự thuộc ADMIN.
+Role mới không tự có quyền. Permission mới luôn được gán cho `ADMIN` mặc định,
+ngoài các role nghiệp vụ khai báo trong `PermissionDefinition`, để admin luôn
+nhìn thấy permission và có thể phân quyền tiếp.
 `scope_type`/`scope_id` được thực thi cho hồ sơ/điều động nhân viên và danh mục vị trí; xem phạm vi cụ thể bên dưới.
 
 Quyền cho settings hiện dùng ORG_UNIT/EMPLOYEE tại `SettingController`;
@@ -140,3 +142,59 @@ không được suy diễn rằng mọi API đã trở thành multi-tenant isola
 `CoreIssuesIntegrationTest` kiểm tra COMPANY/ORG_UNIT/WORK_SITE/SELF, hậu duệ,
 role bị thu hồi/chưa hiệu lực, assignment hết hạn/tương lai, scope khác permission
 và ghi ngoài scope. Chạy `./mvnw clean verify` kèm `ModularityTests`.
+
+## CO-17 — SSO OIDC và xác thực hai lớp TOTP
+
+`V22__add_sso_and_mfa.sql` tạo `external_identities` (duy nhất theo
+issuer/subject), `sso_exchange_codes` (mã băm, dùng một lần, 60 giây),
+`mfa_credentials` (bí mật AES-GCM gắn với user, thời hạn thiết lập, bước TOTP
+cuối cùng) và `mfa_challenges` (mã băm, dùng một lần, 5 phút, tối đa 5 lần
+sai). Các entity kế thừa `BaseEntity`. Không có tài khoản SSO tự động tạo:
+ADMIN có `IAM_SSO_LINK` với grant COMPANY toàn hệ thống phải liên kết trước
+issuer, subject và user ID. Điều này ngăn ánh xạ theo email dễ bị giả mạo.
+
+| Method | Path | Quyền | Hành vi |
+|---|---|---|---|
+| POST | `/api/auth/login` | Public | Token pair 200 hoặc MFA challenge 202. |
+| POST | `/api/auth/2fa/verify` | Public | Challenge + TOTP, cấp token pair. |
+| GET | `/api/auth/2fa/status` | Authenticated | Trạng thái bật/tắt. |
+| POST | `/api/auth/2fa/setup` | Authenticated | Xác nhận password, trả secret và otpauth URI trong 10 phút. |
+| POST | `/api/auth/2fa/confirm` | Authenticated | TOTP đầu tiên, bật MFA, thu hồi refresh token cũ. |
+| POST | `/api/auth/2fa/disable` | Authenticated | Password + TOTP mới, tắt MFA, thu hồi refresh token cũ. |
+| GET | `/api/auth/sso/config` | Public | Báo SSO được cấu hình và URL bắt đầu. |
+| POST | `/api/auth/sso/exchange` | Public | Mã một lần từ OIDC callback thành token pair hoặc MFA challenge. |
+| POST | `/api/auth/sso/links` | `IAM_SSO_LINK` + COMPANY toàn hệ thống | Liên kết issuer/subject/userId. |
+
+TOTP dùng HMAC-SHA1, chu kỳ 30 giây, 6 chữ số, cửa sổ ±1 và chặn dùng lại
+bước đã chấp nhận. Bí mật MFA mã hóa bằng `CREWLINK_MFA_ENCRYPTION_KEY`
+(Base64 của khóa AES 256-bit); cần giữ ổn định qua các lần deploy. Khi chưa
+có khóa, setup MFA báo lỗi cấu hình, còn đăng nhập thường vẫn hoạt động.
+Không ghi bí mật hoặc mã TOTP vào log. Thao tác bật/tắt thu hồi refresh token
+hiện có; access JWT đã phát vẫn sống đến hết TTL 15 phút. Cần HTTPS ở môi
+trường thực để bảo vệ password, mã TOTP và token.
+
+Để bật OIDC, cấu hình Spring OAuth2 client registration tên `crewlink` với
+`client-id`, `client-secret`, `scope: openid` và provider `issuer-uri` của
+Identity Provider. Callback cần đăng ký là
+`https://<backend-host>/login/oauth2/code/crewlink`. Đặt
+`SSO_SUCCESS_REDIRECT_URI=https://<frontend-host>/login/sso`; callback chỉ
+cho HTTPS hoặc HTTP localhost. OIDC filter chain giữ session tạm cho vòng
+redirect; REST API còn lại dùng JWT. Frontend nhận exchange code qua URL
+fragment và xóa fragment trước khi đổi token. SSO chưa được bật nếu thiếu
+client registration. Không có provider cụ thể được hardcode.
+
+`MfaTotpTest` kiểm tra vector RFC 6238 và replay; `MfaSsoIntegrationTest`
+kiểm tra setup/confirm/challenge/disable, 401, OTP sai, SSO link và mã dùng
+một lần qua PostgreSQL với JWT thật. Test không kết nối IdP bên ngoài; thử
+vòng OIDC redirect thực tế cần cấu hình IdP tại môi trường tích hợp.
+
+## Quản trị IAM
+
+Các endpoint `/api/iam/admin/**` cho phép quản trị viên có quyền
+`IAM_ADMIN` xem và tạo user, bật/tắt trạng thái tài khoản, xem role và
+permission, cũng như cấp/thu hồi role assignment theo scope `COMPANY`,
+`ORG_UNIT`, `WORK_SITE` hoặc `SELF`. Endpoint `/api/iam/admin/scopes` trả về
+các grant hiện tại để frontend quyết định phạm vi dữ liệu của người dùng.
+Mật khẩu luôn được mã hóa qua `PasswordEncoder`; API không bao giờ trả về
+password hash. Assignment có `validFrom`/`validTo` để giữ lịch sử thay đổi
+quyền theo thời gian.

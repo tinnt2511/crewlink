@@ -39,6 +39,15 @@ public class Employee extends BaseEntity {
 	@Column(name = "avatar_url")
 	private String avatarUrl;
 
+	@Column(name = "social_phone_visible", nullable = false)
+	private boolean socialPhoneVisible;
+
+	@Column(name = "social_email_visible", nullable = false)
+	private boolean socialEmailVisible;
+
+	@Column(name = "social_birth_date_visible", nullable = false)
+	private boolean socialBirthDateVisible;
+
 	@Column(name = "hired_at")
 	private LocalDate hiredAt;
 
@@ -99,6 +108,16 @@ public class Employee extends BaseEntity {
 
 	public String getAvatarUrl() {
 		return avatarUrl;
+	}
+
+	public boolean isSocialPhoneVisible() { return socialPhoneVisible; }
+	public boolean isSocialEmailVisible() { return socialEmailVisible; }
+	public boolean isSocialBirthDateVisible() { return socialBirthDateVisible; }
+
+	void updateSocialVisibility(boolean phone, boolean email, boolean birthDate) {
+		socialPhoneVisible = phone;
+		socialEmailVisible = email;
+		socialBirthDateVisible = birthDate;
 	}
 
 	public LocalDate getHiredAt() {

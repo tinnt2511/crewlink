@@ -86,6 +86,90 @@ class OrgUnitIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void treeAndHistoryPreserveParentHeadAndExclusiveDateBoundary() {
+		UUID oldHead = UUID.randomUUID();
+		UUID newHead = UUID.randomUUID();
+		for (UUID head : List.of(oldHead, newHead)) {
+			jdbc.update("INSERT INTO employees (id, tenant_id, code, full_name) VALUES (?, ?, ?, ?)",
+					head, tenantId, head.toString(), "Trưởng đơn vị");
+		}
+		String parentId = createUnit("HQ", "Trụ sở", null, null);
+		String childId = createUnit("DEP", "Tên cũ", parentId, oldHead);
+		LocalDate boundary = LocalDate.now().plusDays(10);
+		var updated = rest.postForEntity("/api/organizations/units/" + childId + "/version",
+				authorized(Map.of("name", "Tên mới", "headEmployeeId", newHead,
+						"effectiveFrom", boundary.toString())), Map.class);
+		assertThat(updated.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+		List<Map> past = treeAt(boundary.minusDays(1));
+		assertThat(past).hasSize(1);
+		Map child = ((List<Map>) past.getFirst().get("children")).getFirst();
+		assertThat(child).containsEntry("name", "Tên cũ").containsEntry("parentId", parentId)
+				.containsEntry("headEmployeeId", oldHead.toString());
+		List<Map> future = treeAt(boundary);
+		assertThat(future).hasSize(2);
+		assertThat(future.getFirst()).containsEntry("id", childId).containsEntry("name", "Tên mới")
+				.containsEntry("parentId", null).containsEntry("headEmployeeId", newHead.toString());
+		assertThat(treeAt(LocalDate.of(1999, 1, 1))).isEmpty();
+
+		var history = rest.exchange("/api/organizations/units/" + childId + "/versions",
+				org.springframework.http.HttpMethod.GET, authorized(null), List.class);
+		assertThat(history.getStatusCode()).isEqualTo(HttpStatus.OK);
+		List<Map> versions = history.getBody();
+		assertThat(versions).hasSize(2);
+		assertThat(versions.getFirst()).containsEntry("name", "Tên mới")
+				.containsEntry("headEmployeeId", newHead.toString());
+		assertThat(versions.get(1)).containsEntry("effectiveTo", boundary.toString())
+				.containsEntry("parentId", parentId).containsEntry("headEmployeeId", oldHead.toString());
+		assertThat(jdbc.queryForObject("SELECT effective_to FROM org_unit_versions WHERE org_unit_id = ? AND name = ?",
+				LocalDate.class, UUID.fromString(childId), "Tên cũ")).isEqualTo(boundary);
+	}
+
+	@Test
+	void chartReadEndpointsRejectInvalidUnauthenticatedAndForbiddenRequests() {
+		String tree = "/api/organizations/units/tree";
+		assertThat(rest.getForEntity(tree, Map.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+		assertThat(rest.exchange(tree + "?atDate=invalid", org.springframework.http.HttpMethod.GET,
+				authorized(null), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+		assertThat(rest.exchange("/api/organizations/units/" + UUID.randomUUID() + "/versions",
+				org.springframework.http.HttpMethod.GET, authorized(null), Map.class).getStatusCode())
+				.isEqualTo(HttpStatus.NOT_FOUND);
+
+		UUID user = UUID.randomUUID();
+		String phone = "no-role-" + user;
+		jdbc.update("INSERT INTO users (id, phone, password_hash, status) VALUES (?, ?, ?, 'ACTIVE')",
+				user, phone.substring(0, 30), passwordEncoder.encode("NoRole@123"));
+		var login = rest.postForEntity("/api/auth/login",
+				Map.of("phone", phone.substring(0, 30), "password", "NoRole@123"), Map.class);
+		assertThat(login.getStatusCode()).isEqualTo(HttpStatus.OK);
+		accessToken = (String) login.getBody().get("accessToken");
+		for (String path : List.of(tree, "/api/organizations/units/" + UUID.randomUUID() + "/versions")) {
+			assertThat(rest.exchange(path, org.springframework.http.HttpMethod.GET, authorized(null), Map.class)
+					.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+		}
+	}
+
+	private String createUnit(String code, String name, String parentId, UUID head) {
+		Map<String, Object> body = new java.util.HashMap<>();
+		body.put("tenantId", tenantId);
+		body.put("code", code);
+		body.put("name", name);
+		body.put("parentId", parentId);
+		body.put("headEmployeeId", head);
+		body.put("effectiveFrom", "2000-01-01");
+		var response = rest.postForEntity("/api/organizations/units", authorized(body), Map.class);
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+		return (String) response.getBody().get("id");
+	}
+
+	private List<Map> treeAt(LocalDate date) {
+		var response = rest.exchange("/api/organizations/units/tree?tenantId=" + tenantId + "&atDate=" + date,
+				org.springframework.http.HttpMethod.GET, authorized(null), List.class);
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+		return response.getBody();
+	}
+
+	@Test
 	void createOrgUnitAndReorganizeVersionProjectsToNeo4j() {
 		// 1. Tạo OrgUnit gốc
 		Map<String, Object> createReq = Map.of(

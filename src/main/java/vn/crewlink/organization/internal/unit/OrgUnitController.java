@@ -44,7 +44,7 @@ class OrgUnitController {
 
 	@GetMapping("/{id}/versions")
 	@PreAuthorize("hasAuthority('ORG_UNIT_READ')")
-	List<OrgUnitVersion> listVersions(@PathVariable UUID id) {
+	List<OrgUnitVersionResponse> listVersions(@PathVariable UUID id) {
 		return orgUnitService.listVersions(id);
 	}
 

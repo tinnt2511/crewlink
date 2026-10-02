@@ -57,6 +57,10 @@ class StorageIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	private String seedUserAndLogin(UUID roleId) {
+		return seedUserAndLogin(roleId, null);
+	}
+
+	private String seedUserAndLogin(UUID roleId, UUID scopeId) {
 		UUID userId = UUID.randomUUID();
 		String phone = "09" + (10000000L + Math.abs(userId.getLeastSignificantBits() % 90000000L));
 		String rawPassword = "StoragePass@" + userId;
@@ -64,14 +68,31 @@ class StorageIntegrationTest extends AbstractIntegrationTest {
 		jdbc.update("INSERT INTO users (id, phone, password_hash, status) VALUES (?, ?, ?, 'ACTIVE')",
 				userId, phone, passwordEncoder.encode(rawPassword));
 		jdbc.update("""
-				INSERT INTO role_assignments (id, user_id, role_id, scope_type, valid_from)
-				VALUES (?, ?, ?, 'COMPANY', ?)
-				""", UUID.randomUUID(), userId, roleId, LocalDate.now().minusDays(1));
+				INSERT INTO role_assignments (id, user_id, role_id, scope_type, scope_id, valid_from)
+				VALUES (?, ?, ?, 'COMPANY', ?, ?)
+				""", UUID.randomUUID(), userId, roleId, scopeId, LocalDate.now().minusDays(1));
 
 		Map<String, Object> loginReq = Map.of("phone", phone, "password", rawPassword);
 		ResponseEntity<Map> resp = rest.postForEntity("/api/auth/login", loginReq, Map.class);
 		assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
 		return (String) resp.getBody().get("accessToken");
+	}
+
+	@Test
+	void tenantScopedStorageWriterCannotUploadIntoAnotherTenant() {
+		UUID other = UUID.randomUUID();
+		jdbc.update("INSERT INTO tenants (id, code, name) VALUES (?, ?, ?)", other, "OTHER-" + other, "Công ty khác");
+		String restricted = seedUserAndLogin(HR_ROLE_ID, other);
+		ByteArrayResource file = new ByteArrayResource("%PDF-1.4 Test".getBytes()) {
+			@Override public String getFilename() { return "test.pdf"; }
+		};
+		MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+		body.add("file", file); body.add("tenantId", tenantId.toString());
+		body.add("category", "DOCUMENT"); body.add("accessType", "PRIVATE_SIGNED");
+		HttpHeaders headers = new HttpHeaders(); headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+		headers.setBearerAuth(restricted);
+		var response = rest.postForEntity("/api/storage/files/upload", new HttpEntity<>(body, headers), Map.class);
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
 	}
 
 	@Test
@@ -152,7 +173,12 @@ class StorageIntegrationTest extends AbstractIntegrationTest {
 		ResponseEntity<Map> uploadResp = rest.postForEntity("/api/storage/files/upload", requestEntity, Map.class);
 		assertThat(uploadResp.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 		String fileIdStr = (String) uploadResp.getBody().get("id");
-		String signedUrl = (String) uploadResp.getBody().get("url");
+		assertThat(uploadResp.getBody().get("url")).isNull();
+		HttpHeaders readHeaders = new HttpHeaders(); readHeaders.setBearerAuth(hrAccessToken);
+		ResponseEntity<Map> signedLink = rest.exchange("/api/storage/files/" + fileIdStr + "/signed-url?ttlMinutes=15",
+				HttpMethod.GET, new HttpEntity<>(readHeaders), Map.class);
+		assertThat(signedLink.getStatusCode()).isEqualTo(HttpStatus.OK);
+		String signedUrl = (String) signedLink.getBody().get("signedUrl");
 		assertThat(signedUrl).contains("signature=");
 
 		// 1. Thử xem qua public endpoint -> Bị chặn 403 Forbidden
