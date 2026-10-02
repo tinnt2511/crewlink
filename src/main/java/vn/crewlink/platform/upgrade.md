@@ -24,7 +24,9 @@ new PermissionDefinition("EMPLOYEE_EXPORT", "Xuất danh sách nhân viên", Set
 
 `PermissionDefinition(code, name, roles)` yêu cầu mã in hoa dạng
 `RESOURCE_ACTION` (tối đa 100 ký tự), tên không rỗng (tối đa 255 ký tự), và tập
-role code đã có trong DB. Quyền không tự thuộc ADMIN; khai báo rõ role cần cấp.
+role code đã có trong DB. Mọi permission mới luôn được tự động gán cho `ADMIN`
+để quản trị viên có thể nhìn thấy và tiếp tục phân quyền; các role nghiệp vụ
+khác vẫn khai báo rõ trong `PermissionDefinition`.
 
 Class của module mới có cấu trúc:
 

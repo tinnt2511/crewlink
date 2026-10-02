@@ -17,6 +17,21 @@ public class OrganizationQuery {
 
 	public UUID tenantOfUnit(UUID id) { return tenant("org_units", id); }
 	public UUID tenantOfWorkSite(UUID id) { return tenant("work_sites", id); }
+	public String tenantName(UUID id) {
+		return jdbc.query("SELECT name FROM tenants WHERE id = ?", (rs, n) -> rs.getString(1), id)
+				.stream().findFirst().orElseThrow(() -> new NoSuchElementException("Không tìm thấy công ty: " + id));
+	}
+	public UUID tenantIdOfCode(String code) {
+		return jdbc.query("SELECT id FROM tenants WHERE code = ?", (rs, n) -> rs.getObject(1, UUID.class), code)
+				.stream().findFirst().orElseThrow(() -> new NoSuchElementException("Không tìm thấy công ty: " + code));
+	}
+	public record WorkSiteFence(UUID tenantId, java.math.BigDecimal lat, java.math.BigDecimal lng, Integer radiusM, String status) {}
+	public WorkSiteFence workSiteFence(UUID id) {
+		return jdbc.query("SELECT tenant_id, lat, lng, radius_m, status FROM work_sites WHERE id = ?",
+				(rs, n) -> new WorkSiteFence(rs.getObject(1, UUID.class), rs.getBigDecimal(2), rs.getBigDecimal(3),
+						rs.getObject(4, Integer.class), rs.getString(5)), id).stream().findFirst()
+				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy công trình: " + id));
+	}
 	private UUID tenant(String table, UUID id) {
 		return jdbc.query("SELECT tenant_id FROM " + table + " WHERE id = ?",
 				(rs, n) -> rs.getObject(1, UUID.class), id).stream().findFirst()

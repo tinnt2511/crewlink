@@ -76,6 +76,21 @@ class UpgradeIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void alwaysGrantsNewPermissionToAdminInAdditionToDeclaredRoles() {
+		new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+			var patch = permissions("test", new PermissionDefinition("TEST_ADMIN_DEFAULT", "Test admin default", Set.of("HR")));
+			new PermissionUpgradeService(jdbc, List.of(patch)).upgrade();
+			assertThat(jdbc.queryForObject("""
+					SELECT count(*) FROM role_permissions rp
+					JOIN permissions p ON p.id = rp.permission_id
+					JOIN roles r ON r.id = rp.role_id
+					WHERE p.code = 'TEST_ADMIN_DEFAULT' AND r.code IN ('ADMIN', 'HR')
+					""", Integer.class)).isEqualTo(2);
+			tx.setRollbackOnly();
+		});
+	}
+
+	@Test
 	void rejectsDuplicatePermissionAndMissingRole() {
 		var definition = new PermissionDefinition("TEST_UPGRADE_READ", "Test", Set.of("ADMIN"));
 		assertThatThrownBy(() -> new PermissionUpgradeService(jdbc, List.of(permissions("one", definition), permissions("two", definition))).upgrade())

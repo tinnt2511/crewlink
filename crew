@@ -20,7 +20,7 @@ RESOURCES_DIR="${REPO_DIR}/src/main/resources"
 MODULE_BASE_DIR="${RESOURCES_DIR}/vn/crewlink"
 EXPORTS_DIR="${REPO_DIR}/exports"
 
-VALID_MODULES=("organization" "employee" "iam" "platform" "graph" "storage")
+VALID_MODULES=("organization" "employee" "iam" "platform" "graph" "storage" "catalog" "workflow" "audit" "integration" "contract" "attendance" "leave" "signature")
 
 function check_java_env() {
     if [[ -z "$JAVA_HOME" && -d "/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home" ]]; then
@@ -48,7 +48,7 @@ function print_help() {
     echo "                                   (hoặc: crew migrate-create / crew make:migration)"
     echo "  crew migrate                     Chạy Flyway migration"
     echo "  crew upgrade                     Chạy migration và đồng bộ permissions/settings các module"
-    echo "  crew seed                        Nạp dữ liệu mẫu dev (seed-dev-data.sql) vào PostgreSQL"
+    echo "  crew seed                        Nạp dữ liệu mẫu dev theo thứ tự module vào PostgreSQL"
     echo "  crew reset                       Reset DB và nạp lại seed data"
     echo ""
     echo "📤 EXPORT MODULE & TÀI LIỆU:"
@@ -179,20 +179,32 @@ EOF
         ;;
 
     "seed"|"db:seed"|"db-seed")
-        SEED_FILE="${RESOURCES_DIR}/db/seed-dev-data.sql"
-        if [[ ! -f "$SEED_FILE" ]]; then
-            echo "❌ Không tìm thấy file seed tại: $SEED_FILE"
-            exit 1
-        fi
+        SEED_FILES=(
+            "${MODULE_BASE_DIR}/platform/db/seeder/seed_setting.sql"
+            "${MODULE_BASE_DIR}/organization/db/seeder/seed_organization.sql"
+            "${MODULE_BASE_DIR}/employee/db/seeder/seed_employee.sql"
+            "${MODULE_BASE_DIR}/iam/db/seeder/seed_iam.sql"
+            "${MODULE_BASE_DIR}/storage/db/seeder/seed_storage.sql"
+        )
+        for seed_file in "${SEED_FILES[@]}"; do
+            if [[ ! -f "$seed_file" ]]; then
+                echo "❌ Không tìm thấy file seed tại: $seed_file"
+                exit 1
+            fi
+        done
 
-        echo "🌱 Đang nạp dữ liệu mẫu vào PostgreSQL (localhost:5442)..."
+        echo "🌱 Đang nạp dữ liệu mẫu theo thứ tự module vào PostgreSQL (localhost:5442)..."
         if command -v docker &> /dev/null && docker ps --format '{{.Names}}' | grep -q "postgres"; then
             PG_CONTAINER=$(docker ps --filter "name=postgres" --format "{{.Names}}" | head -n 1)
-            docker exec -i "$PG_CONTAINER" psql -U crewlink -d crewlink < "$SEED_FILE"
-            echo "✅ Đã nạp seed-dev-data.sql thành công qua container '$PG_CONTAINER'!"
+            for seed_file in "${SEED_FILES[@]}"; do
+                docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U crewlink -d crewlink < "$seed_file"
+            done
+            echo "✅ Đã nạp dữ liệu mẫu thành công qua container '$PG_CONTAINER'!"
         elif command -v psql &> /dev/null; then
-            PGPASSWORD=crewlink psql -h localhost -p 5442 -U crewlink -d crewlink -f "$SEED_FILE"
-            echo "✅ Đã nạp seed-dev-data.sql thành công qua psql client!"
+            for seed_file in "${SEED_FILES[@]}"; do
+                PGPASSWORD=crewlink psql -v ON_ERROR_STOP=1 -h localhost -p 5442 -U crewlink -d crewlink -f "$seed_file"
+            done
+            echo "✅ Đã nạp dữ liệu mẫu thành công qua psql client!"
         else
             echo "❌ Không tìm thấy container Postgres đang chạy hoặc lệnh psql. Hãy chạy 'crew up' trước."
             exit 1

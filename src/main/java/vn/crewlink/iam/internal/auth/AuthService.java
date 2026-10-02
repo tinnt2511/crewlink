@@ -40,10 +40,12 @@ class AuthService {
 	private final PasswordEncoder passwordEncoder;
 	private final JwtService jwtService;
 	private final RefreshTokenReuseGuard refreshTokenReuseGuard;
+	private final MfaService mfaService;
 
 	AuthService(UserRepository userRepository, RoleRepository roleRepository,
 			RoleAssignmentRepository roleAssignmentRepository, RefreshTokenRepository refreshTokenRepository,
-			PasswordEncoder passwordEncoder, JwtService jwtService, RefreshTokenReuseGuard refreshTokenReuseGuard) {
+			PasswordEncoder passwordEncoder, JwtService jwtService, RefreshTokenReuseGuard refreshTokenReuseGuard,
+			MfaService mfaService) {
 		this.userRepository = userRepository;
 		this.roleRepository = roleRepository;
 		this.roleAssignmentRepository = roleAssignmentRepository;
@@ -51,10 +53,11 @@ class AuthService {
 		this.passwordEncoder = passwordEncoder;
 		this.jwtService = jwtService;
 		this.refreshTokenReuseGuard = refreshTokenReuseGuard;
+		this.mfaService = mfaService;
 	}
 
 	@Transactional
-	TokenPairResponse login(LoginRequest request) {
+	Object login(LoginRequest request) {
 		User user = userRepository.findByPhone(request.phone())
 				.orElseThrow(() -> new InvalidCredentialsException("Sai số điện thoại hoặc mật khẩu"));
 
@@ -62,7 +65,11 @@ class AuthService {
 			throw new InvalidCredentialsException("Sai số điện thoại hoặc mật khẩu");
 		}
 
-		return issueTokenPair(user);
+		return completePrimaryAuthentication(user);
+	}
+
+	Object completePrimaryAuthentication(User user) {
+		return mfaService.enabled(user.getId()) ? mfaService.issueChallenge(user) : issueTokenPair(user);
 	}
 
 	@Transactional
@@ -101,7 +108,7 @@ class AuthService {
 		refreshTokenRepository.findByTokenHash(hash(request.refreshToken())).ifPresent(RefreshToken::revoke);
 	}
 
-	private TokenPairResponse issueTokenPair(User user) {
+	TokenPairResponse issueTokenPair(User user) {
 		Set<String> permissions = resolvePermissions(user.getId());
 		String accessToken = jwtService.generateAccessToken(user, permissions);
 

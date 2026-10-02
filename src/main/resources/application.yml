@@ -22,6 +22,7 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+        format_sql: ${CREWLINK_SQL_FORMAT:false}
 
   flyway:
     enabled: true
@@ -43,6 +44,12 @@ spring:
       republish-outstanding-events-on-restart: true
 
 crewlink:
+  signature:
+    provider: ${SIGNATURE_PROVIDER:}
+  sso:
+    success-redirect-uri: ${SSO_SUCCESS_REDIRECT_URI:http://localhost:5173/login/sso}
+  mfa:
+    encryption-key: ${CREWLINK_MFA_ENCRYPTION_KEY:}
   employee:
     national-id-key: ${CREWLINK_EMPLOYEE_NATIONAL_ID_KEY:}
   jwt:
@@ -66,3 +73,10 @@ management:
     web:
       exposure:
         include: health,info
+
+# SQL chỉ được ghi ra log khi chủ động bật qua biến môi trường. Mặc định giữ
+# WARN/OFF để không làm nhiễu log và không làm lộ giá trị tham số.
+logging:
+  level:
+    org.hibernate.SQL: ${CREWLINK_SQL_LOG_LEVEL:WARN}
+    org.hibernate.orm.jdbc.bind: ${CREWLINK_SQL_BIND_LOG_LEVEL:OFF}

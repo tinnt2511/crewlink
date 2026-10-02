@@ -34,6 +34,7 @@ public abstract class AbstractIntegrationTest {
 	@DynamicPropertySource
 	static void configureDynamicProperties(DynamicPropertyRegistry registry) {
 		registry.add("crewlink.employee.national-id-key", () -> java.util.Base64.getEncoder().encodeToString(new byte[32]));
+		registry.add("crewlink.mfa.encryption-key", () -> java.util.Base64.getEncoder().encodeToString(new byte[32]));
 		registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
 		registry.add("spring.datasource.username", POSTGRES::getUsername);
 		registry.add("spring.datasource.password", POSTGRES::getPassword);

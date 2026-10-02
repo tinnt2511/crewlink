@@ -1,0 +1,19 @@
+# Leave — phép năm và đơn từ
+
+Module sở hữu đơn phép và các đơn tăng ca, công tác, đi muộn/về sớm. PostgreSQL là nguồn sự thật; `V29__leave_accounts_requests.sql` tạo bảng `leave_requests`, khóa ngoại tenant/employee và ràng buộc ngày, loại, số phút. Aggregate root `LeaveRequest` extends `BaseEntity`.
+
+## Chính sách quỹ phép
+
+`LeaveSettings` khai báo bốn setting cấp tenant: `leave.annual.days`, `leave.seniority.years_per_bonus`, `leave.carryover.max_days`, `leave.carryover.expiry_month`. Giá trị mặc định đều bằng 0 vì chính sách doanh nghiệp chưa chốt. Số ngày thâm niên tính theo số năm tròn từ ngày vào làm tại 1/1 của năm; phép chuyển không chuyển tiếp nhiều năm. Ngày nghỉ tính từ thứ Hai đến thứ Sáu; lịch lễ và ca đặc thù chưa được khấu trừ. Số dư được tính từ đơn APPROVED và giữ chỗ cho PENDING, khóa advisory transaction theo tenant/employee/năm trước khi gửi để ngăn oversubscribe. Đơn từ khác không trừ phép năm. Phép chuyển hết hạn sau tháng tenant cấu hình nếu khác 0.
+
+## API và workflow
+
+- `POST /api/leave/tenants/{tenantId}/requests`: `LEAVE_REQUEST`, scope SELF, nhận `kind`, `startDate`, `endDate`, `requestedMinutes` với OVERTIME/LATE/EARLY, `reason`. Các loại: ANNUAL, UNPAID, STATUTORY, OVERTIME, BUSINESS_TRIP, LATE, EARLY.
+- `GET /api/leave/tenants/{tenantId}/employees/{employeeId}/requests?year=...`: `LEAVE_READ`, scope SELF/COMPANY.
+- `GET /api/leave/tenants/{tenantId}/employees/{employeeId}/balance?year=...`: `LEAVE_READ`, scope SELF/COMPANY; trả ngày cơ bản, thâm niên, chuyển, đã duyệt, đang chờ, còn lại.
+
+Đơn mới được nộp qua `ApprovalGateway` với document type `LEAVE_REQUEST`; `@ApplicationModuleListener` nhận `ApprovalFinished` sau commit và cập nhật trạng thái. `AuditTrail` ghi dấu submit/approve/reject, không lưu nội dung lý do trong audit. Không có API tự duyệt. Không đưa dữ liệu payroll hay thiết bị vào module này.
+
+## Kiểm thử
+
+`JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home ./mvnw clean verify` chạy Testcontainers và ModularityTests. Kiểm tra setting tenant, khóa quỹ phép, workflow, lỗi quyền/đầu vào và dữ liệu PostgreSQL trong `LeaveIntegrationTest`.

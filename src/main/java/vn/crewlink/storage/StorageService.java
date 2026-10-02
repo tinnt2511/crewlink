@@ -41,6 +41,11 @@ public interface StorageService {
 	 */
 	Optional<StoredFileResponse> getFile(UUID fileId);
 
+	/** Liên kết một tệp riêng tư với hồ sơ; chỉ module sở hữu có thể xác thực hồ sơ. */
+	void bind(UUID fileId, UUID tenantId, String ownerModule, UUID ownerRecordId);
+	void requireRead(UUID fileId);
+	void requireWrite(UUID fileId);
+
 	/**
 	 * Sinh URL truy cập có chữ ký HMAC bảo mật kèm thời gian sống (TTL).
 	 */

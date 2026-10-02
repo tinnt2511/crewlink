@@ -19,10 +19,15 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -35,6 +40,7 @@ import vn.crewlink.storage.StoredFileResponse;
 @RequestMapping("/api/storage/files")
 @Tag(name = "Storage & Media", description = "Quản lý tệp tin, tải lên, xem và tải tài liệu có chữ ký bảo mật")
 public class StorageController {
+	record BindFileRequest(@NotNull UUID tenantId, @NotBlank String ownerModule, @NotNull UUID ownerRecordId) {}
 
 	private final StorageService storageService;
 
@@ -65,6 +71,15 @@ public class StorageController {
 				accessType,
 				userId
 		);
+	}
+
+	@PostMapping("/{fileId}/binding")
+	@ResponseStatus(HttpStatus.OK)
+	@PreAuthorize("hasAuthority('STORAGE_WRITE')")
+	@Operation(summary = "Liên kết tệp với hồ sơ/module sở hữu")
+	public StoredFileResponse bind(@PathVariable UUID fileId, @Valid @RequestBody BindFileRequest request) {
+		storageService.bind(fileId, request.tenantId(), request.ownerModule(), request.ownerRecordId());
+		return storageService.getFile(fileId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "File not found"));
 	}
 
 	@GetMapping("/public/{fileId}")
@@ -105,6 +120,7 @@ public class StorageController {
 	@PreAuthorize("hasAuthority('STORAGE_READ')")
 	@Operation(summary = "Xem tệp tin nội bộ / yêu cầu xác thực (PROTECTED)")
 	public ResponseEntity<Resource> viewProtected(@PathVariable UUID fileId) {
+		storageService.requireRead(fileId);
 		StoredFileResponse metadata = storageService.getFile(fileId)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "File not found"));
 

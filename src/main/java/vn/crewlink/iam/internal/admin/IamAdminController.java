@@ -1,0 +1,112 @@
+package vn.crewlink.iam.internal.admin;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import vn.crewlink.iam.internal.role.Permission;
+import vn.crewlink.iam.internal.role.Role;
+import vn.crewlink.iam.internal.role.RoleAssignment;
+import vn.crewlink.iam.internal.role.RoleAssignmentRepository;
+import vn.crewlink.iam.internal.role.RoleRepository;
+import vn.crewlink.iam.internal.user.User;
+import vn.crewlink.iam.internal.user.UserRepository;
+import vn.crewlink.iam.DataScopeService;
+
+@RestController
+@RequestMapping("/api/iam/admin")
+class IamAdminController {
+	private final UserRepository users;
+	private final RoleRepository roles;
+	private final RoleAssignmentRepository assignments;
+	private final PasswordEncoder passwordEncoder;
+	private final DataScopeService scopes;
+	IamAdminController(UserRepository users, RoleRepository roles, RoleAssignmentRepository assignments, PasswordEncoder passwordEncoder, DataScopeService scopes) {
+		this.users = users; this.roles = roles; this.assignments = assignments; this.passwordEncoder = passwordEncoder;
+		this.scopes = scopes;
+	}
+	record UserView(UUID id, UUID employeeId, String phone, String status) {}
+	record CreateUserRequest(UUID employeeId, @NotBlank @Pattern(regexp = "[0-9+() -]{8,30}") String phone,
+			@NotBlank @Size(min = 12, max = 200) String password) {}
+	record StatusRequest(@NotBlank String status) {}
+	record CreateRoleRequest(@NotBlank @Pattern(regexp = "[A-Z][A-Z0-9_]{1,49}") String code, @NotBlank @Size(max = 200) String name) {}
+	record AssignmentRequest(@NotNull UUID roleId, @NotBlank @Pattern(regexp = "SELF|ORG_UNIT|WORK_SITE|COMPANY") String scopeType,
+		UUID scopeId, @NotNull LocalDate validFrom) {}
+	record AssignmentView(UUID id, UUID userId, UUID roleId, String scopeType, UUID scopeId, LocalDate validFrom, LocalDate validTo) {}
+
+	@GetMapping("/scopes")
+	@PreAuthorize("isAuthenticated()")
+	List<DataScopeService.Grant> currentScopes(@org.springframework.web.bind.annotation.RequestParam String permission) {
+		if (permission == null || !permission.matches("[A-Z][A-Z0-9_]{1,99}")) throw new IllegalArgumentException("Permission không hợp lệ");
+		return scopes.grants(permission);
+	}
+
+	@GetMapping("/users")
+	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	List<UserView> users() { return users.findAll().stream().map(u -> new UserView(u.getId(), u.getEmployeeId(), u.getPhone(), u.getStatus())).toList(); }
+	@PostMapping("/users")
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	UserView create(@Valid @RequestBody CreateUserRequest request) {
+		User user = users.save(new User(request.employeeId(), request.phone(), passwordEncoder.encode(request.password())));
+		return new UserView(user.getId(), user.getEmployeeId(), user.getPhone(), user.getStatus());
+	}
+	@PutMapping("/users/{id}/status")
+	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	UserView status(@PathVariable UUID id, @Valid @RequestBody StatusRequest request) {
+		User user = users.findById(id).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy user"));
+		user.changeStatus(request.status()); return new UserView(user.getId(), user.getEmployeeId(), user.getPhone(), user.getStatus());
+	}
+	@GetMapping("/roles")
+	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	List<Role> roles() { return roles.findAll(); }
+	@PostMapping("/roles")
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	Role createRole(@Valid @RequestBody CreateRoleRequest request) {
+		if (roles.findByCode(request.code()).isPresent()) throw new IllegalArgumentException("Role code đã tồn tại");
+		return roles.save(new Role(request.code(), request.name()));
+	}
+	@GetMapping("/permissions")
+	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	List<Permission> permissions() { return roles.findAll().stream().flatMap(r -> r.getPermissions().stream()).distinct().toList(); }
+	@GetMapping("/users/{userId}/assignments")
+	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	List<AssignmentView> assignments(@PathVariable UUID userId) { return assignments.findByUserId(userId).stream().map(this::view).toList(); }
+	@PostMapping("/users/{userId}/assignments")
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	AssignmentView assign(@PathVariable UUID userId, @Valid @RequestBody AssignmentRequest request) {
+		users.findById(userId).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy user"));
+		roles.findById(request.roleId()).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy role"));
+		if (!"COMPANY".equals(request.scopeType()) && request.scopeId() == null) throw new IllegalArgumentException("Scope này cần scopeId");
+		return view(assignments.save(new RoleAssignment(userId, request.roleId(), request.scopeType(), request.scopeId(), request.validFrom())));
+	}
+	@DeleteMapping("/users/{userId}/assignments/{assignmentId}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	void revoke(@PathVariable UUID userId, @PathVariable UUID assignmentId) {
+		RoleAssignment assignment = assignments.findById(assignmentId).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy role assignment"));
+		if (!assignment.getUserId().equals(userId)) throw new org.springframework.security.access.AccessDeniedException("Assignment không thuộc user");
+		LocalDate today = LocalDate.now();
+		LocalDate revokeDate = today.isAfter(assignment.getValidFrom()) ? today : assignment.getValidFrom().plusDays(1);
+		assignment.revoke(revokeDate); assignments.save(assignment);
+	}
+	private AssignmentView view(RoleAssignment a) { return new AssignmentView(a.getId(), a.getUserId(), a.getRoleId(), a.getScopeType(), a.getScopeId(), a.getValidFrom(), a.getValidTo()); }
+}

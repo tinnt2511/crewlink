@@ -27,7 +27,12 @@ public class ModuleDependencyValidator {
 	// Khai báo ma trận phụ thuộc mặc định cho các module nghiệp vụ
 	private static final Map<String, Set<String>> DEFAULT_DEPENDENCIES = Map.of(
 			"employee", Set.of("organization"),
-			"graph", Set.of("organization", "employee"));
+			"graph", Set.of("organization", "employee"),
+			"contract", Set.of("employee", "organization", "storage", "signature"),
+			"signature", Set.of("storage"),
+			"attendance", Set.of("employee", "organization", "workflow", "audit"),
+			"integration", Set.of("attendance", "audit"),
+			"leave", Set.of("employee", "workflow", "audit"));
 
 	private final Map<String, Set<String>> dependencyRules = new HashMap<>(DEFAULT_DEPENDENCIES);
 
@@ -68,7 +73,8 @@ public class ModuleDependencyValidator {
 
 	public Set<String> discoverActiveModules() {
 		Set<String> modules = new HashSet<>();
-		String[] knownModules = {"platform", "organization", "employee", "iam", "graph", "storage"};
+		String[] knownModules = {"platform", "organization", "employee", "iam", "graph", "storage",
+				"catalog", "workflow", "audit", "contract", "signature", "attendance", "integration", "leave"};
 
 		for (String mod : knownModules) {
 			try {

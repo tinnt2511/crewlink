@@ -3,6 +3,8 @@ package vn.crewlink.employee.internal.assignment;
 import vn.crewlink.employee.internal.access.EmployeeAccess;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
@@ -79,5 +81,14 @@ class EmployeeAssignmentService {
 				Instant.now()));
 
 		return created;
+	}
+
+	@Transactional(readOnly = true)
+	List<EmployeeAssignmentResponse> history(UUID employeeId, LocalDate from, LocalDate to) {
+		access.requireEmployee("EMPLOYEE_ASSIGNMENT_READ", employeeId);
+		return assignmentRepository.findByEmployeeIdOrderByEffectiveFromDesc(employeeId).stream()
+				.filter(a -> from == null || a.getEffectiveTo() == null || !a.getEffectiveTo().isBefore(from))
+				.filter(a -> to == null || !a.getEffectiveFrom().isAfter(to))
+				.map(EmployeeAssignmentResponse::from).toList();
 	}
 }

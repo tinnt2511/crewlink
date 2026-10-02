@@ -13,6 +13,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 import javax.crypto.Mac;
@@ -23,12 +24,17 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.annotation.Transactional;
 
 import vn.crewlink.storage.FileAccessType;
 import vn.crewlink.storage.FileCategory;
 import vn.crewlink.storage.StorageService;
 import vn.crewlink.storage.StoredFileResponse;
+import vn.crewlink.storage.RecordFilePolicy;
+import vn.crewlink.storage.StoragePermissions;
+import vn.crewlink.iam.DataScopeService;
+import vn.crewlink.platform.BusinessConflictException;
 import vn.crewlink.storage.internal.entity.StoredFile;
 import vn.crewlink.storage.internal.entity.StoredFileRepository;
 import vn.crewlink.storage.internal.processor.ImageCompressor;
@@ -46,12 +52,16 @@ public class DefaultStorageService implements StorageService {
 	private final ImageCompressor imageCompressor;
 	private final String jwtSecret;
 	private final String baseUrl;
+	private final DataScopeService scopes;
+	private final List<RecordFilePolicy> recordPolicies;
 
 	public DefaultStorageService(
 			StorageProvider storageProvider,
 			StoredFileRepository storedFileRepository,
 			MagicByteValidator magicByteValidator,
 			ImageCompressor imageCompressor,
+			DataScopeService scopes,
+			List<RecordFilePolicy> recordPolicies,
 			@Value("${crewlink.jwt.secret:dev-only-change-me-0123456789abcdef0123456789abcdef}") String jwtSecret,
 			@Value("${crewlink.storage.local.base-url:http://localhost:8088/api/storage/files}") String baseUrl
 	) {
@@ -59,6 +69,8 @@ public class DefaultStorageService implements StorageService {
 		this.storedFileRepository = storedFileRepository;
 		this.magicByteValidator = magicByteValidator;
 		this.imageCompressor = imageCompressor;
+		this.scopes = scopes;
+		this.recordPolicies = recordPolicies;
 		this.jwtSecret = jwtSecret;
 		this.baseUrl = baseUrl;
 	}
@@ -75,6 +87,7 @@ public class DefaultStorageService implements StorageService {
 			FileAccessType accessType,
 			UUID uploadedBy
 	) {
+		scopes.requireCompany(StoragePermissions.STORAGE_WRITE, tenantId);
 		byte[] fileBytes;
 		try {
 			fileBytes = inputStream.readAllBytes();
@@ -152,7 +165,55 @@ public class DefaultStorageService implements StorageService {
 	}
 
 	@Override
+	@Transactional
+	public void bind(UUID fileId, UUID tenantId, String ownerModule, UUID ownerRecordId) {
+		if (ownerModule == null || !ownerModule.matches("[A-Z_]{2,80}") || ownerRecordId == null)
+			throw new IllegalArgumentException("Thông tin hồ sơ không hợp lệ");
+		StoredFile file = find(fileId);
+		if (!file.getTenantId().equals(tenantId)) throw new AccessDeniedException("Tệp thuộc tenant khác");
+		if (file.getAccessType() == FileAccessType.PUBLIC_READ)
+			throw new BusinessConflictException("Tệp gắn hồ sơ phải là tệp riêng tư");
+		if (!policy(ownerModule).canWrite(tenantId, ownerRecordId))
+			throw new AccessDeniedException("Không được gắn tệp vào hồ sơ");
+		if (file.getOwnerModule() != null) throw new BusinessConflictException("Tệp đã gắn hồ sơ");
+		scopes.requireCompany(StoragePermissions.STORAGE_WRITE, tenantId);
+		file.bind(ownerModule, ownerRecordId);
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public void requireRead(UUID fileId) { authorize(find(fileId), false); }
+
+	@Override
+	@Transactional(readOnly = true)
+	public void requireWrite(UUID fileId) { authorize(find(fileId), true); }
+
+	private void authorize(StoredFile file, boolean write) {
+		String permission = write ? StoragePermissions.STORAGE_WRITE : StoragePermissions.STORAGE_READ;
+		if (file.getOwnerModule() == null) {
+			scopes.requireCompany(permission, file.getTenantId());
+			return;
+		}
+		boolean allowed = write ? policy(file.getOwnerModule()).canWrite(file.getTenantId(), file.getOwnerRecordId())
+				: policy(file.getOwnerModule()).canRead(file.getTenantId(), file.getOwnerRecordId());
+		if (!allowed) throw new AccessDeniedException("Không được truy cập tệp của hồ sơ");
+	}
+
+	private RecordFilePolicy policy(String module) {
+		return recordPolicies.stream().filter(candidate -> candidate.module().equals(module)).findFirst()
+				.orElseThrow(() -> new AccessDeniedException("Module chưa khai báo chính sách tệp"));
+	}
+
+	private StoredFile find(UUID fileId) {
+		return storedFileRepository.findById(fileId)
+				.orElseThrow(() -> new NoSuchElementException("File not found: " + fileId));
+	}
+
+	@Override
 	public String generateSignedUrl(UUID fileId, Duration ttl) {
+		if (ttl == null || ttl.isNegative() || ttl.isZero() || ttl.compareTo(Duration.ofHours(1)) > 0)
+			throw new IllegalArgumentException("TTL phải trong khoảng 1–60 phút");
+		requireRead(fileId);
 		long expiresAt = Instant.now().plus(ttl).getEpochSecond();
 		String signature = calculateHmacSignature(fileId, expiresAt);
 		return String.format("%s/signed/%s?expires=%d&signature=%s", baseUrl, fileId, expiresAt, signature);
@@ -175,6 +236,8 @@ public class DefaultStorageService implements StorageService {
 	public void delete(UUID fileId) {
 		StoredFile file = storedFileRepository.findById(fileId)
 				.orElseThrow(() -> new NoSuchElementException("File not found: " + fileId));
+		authorize(file, true);
+		if (file.getOwnerModule() != null) throw new BusinessConflictException("Không thể xóa tệp đã gắn hồ sơ");
 
 		storageProvider.delete(file.getObjectKey());
 		if (file.getThumbnailKey() != null) {
@@ -209,7 +272,7 @@ public class DefaultStorageService implements StorageService {
 	private StoredFileResponse toResponse(StoredFile file) {
 		String publicUrl = (file.getAccessType() == FileAccessType.PUBLIC_READ)
 				? String.format("%s/public/%s", baseUrl, file.getId())
-				: generateSignedUrl(file.getId(), Duration.ofHours(1));
+				: null;
 
 		String thumbnailUrl = (file.getThumbnailKey() != null)
 				? String.format("%s/public/%s/thumbnail", baseUrl, file.getId())

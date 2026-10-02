@@ -172,3 +172,49 @@ Employee dùng API này kiểm tra scope và nơi điều động, không truy v
 Tests: `OrgUnitIntegrationTest`, `WorkSiteIntegrationTest`,
 `employee.CoreIssuesIntegrationTest` (pháp nhân, ngày hiệu lực, geofence,
 không cho scoped writer mở rộng quyền bằng sửa tổ chức). Chạy `./mvnw clean verify`.
+
+## CO-04 — Sơ đồ tổ chức và lịch sử cơ cấu
+
+`GET /api/organizations/units/tree?tenantId={uuid}&atDate=YYYY-MM-DD`
+trả danh sách gốc và `children` đệ quy, lấy trực tiếp PostgreSQL. `tenantId`
+không truyền thì lấy mọi công ty; `atDate` không truyền thì dùng hôm nay.
+Chỉ đưa phiên bản thỏa `effectiveFrom <= atDate < effectiveTo` vào cây
+(`effectiveTo = null` nghĩa là chưa có ngày kết thúc). Đơn vị chưa hiệu lực
+không xuất hiện; kết quả rỗng là `[]`. Gốc và các nhánh cùng cấp sắp xếp theo
+`code`, sau đó UUID, để giữ vị trí ổn định giữa các lần tải.
+
+Mỗi `OrgUnitTreeNode` gồm `id`, `tenantId`, `code`, `name`, `parentId`,
+`headEmployeeId`, `effectiveFrom`, `effectiveTo`, `children`. Trưởng đơn vị
+là người được gán trong phiên bản tại ngày xem, không phải phiên bản mới nhất.
+Tên hồ sơ nhân viên được FE giải từ API Employee theo quyền/scope hiện có;
+Organization không import Employee internal và không mở rộng quyền đọc hồ sơ.
+Nếu không đọc được hồ sơ, FE hiển thị UUID đã có trong cây; chỉ `null` mới
+được hiển thị là “Chưa bổ nhiệm”. Tên nhân viên là tên hồ sơ hiện tại, không
+phải lịch sử đổi tên cá nhân.
+
+`GET /api/organizations/units/{id}/versions` trả DTO `OrgUnitVersionResponse`
+qua MapStruct, không serialize entity trực tiếp. Payload giữ các trường `id`,
+`orgUnitId`, `parentId`, `name`, `headEmployeeId`, `effectiveFrom`, `effectiveTo`,
+`createdAt`, `updatedAt`; thứ tự ngày bắt đầu giảm dần. ID không tồn tại trả
+404 ProblemDetail. Cả hai API cần JWT và `ORG_UNIT_READ`; thiếu token trả 401,
+thiếu permission trả 403, ngày/UUID không hợp lệ trả 400. Quyền đọc tổ chức
+hiện kiểm tra permission; không suy diễn rằng đã lọc theo scope nhân viên.
+
+FE `/organizations/structure` dùng chính snapshot cây để hiển thị chi tiết,
+không dùng danh sách đơn vị hôm nay. Lịch sử hiển thị mã đơn vị cấp trên ổn
+định và trưởng đơn vị, có nút xem cây tại ngày bắt đầu phiên bản. Phiên bản
+mở trong tương lai được ghi “Chưa kết thúc”, không ghi nhầm “Hiện hành”.
+
+Không đổi schema, migration hoặc payload domain event. Ghi cơ cấu vẫn đóng
+phiên bản cũ bằng `saveAndFlush`, mở bản ghi mới và phát `OrgUnitChanged`;
+Neo4j tiếp tục là projection bất đồng bộ, không dùng dựng lịch sử cây.
+
+Kiểm thử: `OrgUnitIntegrationTest` dùng JWT thật, xác nhận đổi tên/cấp trên/
+trưởng đơn vị trước và đúng biên ngày hiệu lực, cây rỗng trước ngày thành lập,
+đóng phiên bản trong PostgreSQL, thứ tự lịch sử và lỗi 400/401/403/404.
+Test projector hiện có dùng Awaitility kiểm tra node và cạnh Neo4j.
+Chạy toàn bộ gate bằng JDK 25: `./mvnw clean verify`.
+
+## Public query cho module nghiệp vụ
+
+`OrganizationQuery` cho phép lấy tên tenant (`tenantName`) để sinh hợp đồng và geofence công trình (`workSiteFence`) để xác minh chấm công GPS. Bản ghi trả về chỉ gồm định danh, trạng thái, tọa độ và bán kính cần thiết; dữ liệu gốc vẫn trong PostgreSQL của organization. Module khác không import `organization.internal`.

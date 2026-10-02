@@ -79,3 +79,10 @@ Lỗi ràng buộc DB trả thông báo chung, không trả tên bảng/SQL ho�
 Các endpoint được kiểm thử qua JWT thật trong `CoreIssuesIntegrationTest`.
 Migration integration test so sánh checksum của V1–V11 theo version thay vì
 coi V12 luôn là migration cuối, cho phép thêm migration module mới mà vẫn bảo vệ lịch sử.
+
+### Lỗi xung đột quy tắc nghiệp vụ
+
+`BusinessConflictException` dùng khi dữ liệu đầu vào hợp lệ nhưng thao tác
+xung đột trạng thái hiện có (ví dụ không thể hủy tài khoản nhận lương chính
+khi còn tài khoản khác). `GlobalExceptionHandler` trả `ProblemDetail` HTTP
+409 với thông điệp nghiệp vụ, bên cạnh handler 409 cho ràng buộc DB.
