@@ -62,6 +62,17 @@ crewlink:
     uri: ${NEO4J_URI:bolt://localhost:7687}
     username: ${NEO4J_USERNAME:neo4j}
     password: ${NEO4J_PASSWORD:crewlink123}
+  firebase:
+    enabled: ${CREWLINK_FIREBASE_ENABLED:false}
+    credentials-json: ${CREWLINK_FIREBASE_CREDENTIALS_JSON:}
+    credentials-file: ${CREWLINK_FIREBASE_CREDENTIALS_FILE:}
+    firestore-database: ${CREWLINK_FIREBASE_FIRESTORE_DATABASE:(default)}
+    mail-collection: ${CREWLINK_MAIL_COLLECTION:mail}
+    tx-collection: ${CREWLINK_FIREBASE_TX_COLLECTION:notification_tx_logs}
+    token-collection: ${CREWLINK_FCM_TOKEN_COLLECTION:fcm_tokens}
+    web-origin: ${CREWLINK_WEB_ORIGIN:}
+  notification:
+    retry-delay-ms: ${CREWLINK_NOTIFICATION_RETRY_DELAY_MS:5000}
   object-storage:
     endpoint: ${OBJECT_STORAGE_ENDPOINT:http://localhost:9000}
     access-key: ${OBJECT_STORAGE_ACCESS_KEY:crewlink}

@@ -4,6 +4,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
@@ -16,6 +17,8 @@ import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.leave.LeavePermissions;
 import vn.crewlink.leave.LeaveSettings;
 import vn.crewlink.platform.BusinessConflictException;
+import vn.crewlink.platform.NotificationCommand;
+import vn.crewlink.platform.NotificationService;
 import vn.crewlink.platform.SettingService;
 import vn.crewlink.workflow.ApprovalFinished;
 import vn.crewlink.workflow.ApprovalGateway;
@@ -31,10 +34,13 @@ class LeaveService {
 	private final ApprovalGateway approvals;
 	private final AuditTrail audit;
 	private final JdbcTemplate jdbc;
+	private final NotificationService notifications;
 	LeaveService(LeaveRequestRepository requests, LeaveMapper mapper, LeaveAccess access, EmployeeQuery employees,
-			SettingService settings, ApprovalGateway approvals, AuditTrail audit, JdbcTemplate jdbc) {
+			SettingService settings, ApprovalGateway approvals, AuditTrail audit, JdbcTemplate jdbc,
+			NotificationService notifications) {
 		this.requests = requests; this.mapper = mapper; this.access = access; this.employees = employees;
 		this.settings = settings; this.approvals = approvals; this.audit = audit; this.jdbc = jdbc;
+		this.notifications = notifications;
 	}
 	@Transactional
 	LeaveView submit(UUID tenantId, SubmitLeaveRequest input) {
@@ -132,6 +138,21 @@ class LeaveService {
 		lock(event.tenantId(), request.getEmployeeId(), request.getStartDate().getYear());
 		request.finish(event.outcome());
 		audit.record(event.tenantId(), "LEAVE_REQUEST", request.getId(), event.outcome(), Set.of("status"));
+		if (event.requesterUserId() != null) {
+			notifications.notify(new NotificationCommand(
+					event.tenantId(),
+					event.requesterUserId(),
+					"LEAVE_DECISION",
+					Map.of(
+							"outcome", event.outcome(),
+							"kind", request.getKind(),
+							"startDate", request.getStartDate().toString(),
+							"endDate", request.getEndDate().toString()),
+					Map.of("path", "/leave"),
+					null,
+					"leave:decision:" + request.getId() + ":" + event.outcome(),
+					null));
+		}
 	}
 	private void lock(UUID tenantId, UUID employeeId, int year) {
 		jdbc.execute("SELECT pg_advisory_xact_lock(" + ((long) tenantId.hashCode() << 32 | (employeeId.hashCode() ^ year) & 0xffffffffL) + ")");

@@ -15,9 +15,9 @@ ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO employees (id, tenant_id, code, full_name, birth_date, phone, email, hired_at, status) VALUES
     ('60000000-0000-0000-0000-000000000001', '33333333-3333-3333-3333-333333333333', 'NV-ADMIN', 'Quản Trị Viên Hệ Thống', '1985-05-15', '0900000001', 'admin@crewlink.vn', '2020-01-01', 'ACTIVE'),
-    ('60000000-0000-0000-0000-000000000002', '33333333-3333-3333-3333-333333333333', 'NV-HR01', 'Nguyễn Thị Thu Hà', '1990-08-20', '0900000002', 'ha.nguyen@crewlink.vn', '2021-03-15', 'ACTIVE'),
+    ('60000000-0000-0000-0000-000000000002', '33333333-3333-3333-3333-333333333333', 'NV-HR01', 'Nguyễn Thị Thu Hà', '1990-08-20', '0900000002', 'than.gio.kid@gmail.com', '2021-03-15', 'ACTIVE'),
     ('60000000-0000-0000-0000-000000000003', '33333333-3333-3333-3333-333333333333', 'NV-CHT01', 'Trần Văn Mạnh', '1988-11-10', '0900000003', 'manh.tran@crewlink.vn', '2021-06-01', 'ACTIVE'),
-    ('60000000-0000-0000-0000-000000000004', '33333333-3333-3333-3333-333333333333', 'NV-KS01', 'Lê Hoàng Nam', '1995-02-28', '0900000004', 'nam.le@crewlink.vn', '2023-01-10', 'ACTIVE')
+    ('60000000-0000-0000-0000-000000000004', '33333333-3333-3333-3333-333333333333', 'NV-KS01', 'Lê Hoàng Nam', '1995-02-28', '0900000004', 'ninhvanphongfp@gmail.com', '2023-01-10', 'ACTIVE')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO employee_assignments (id, employee_id, org_unit_id, position_id, work_site_id, manager_id, assignment_type, effective_from, reason) VALUES

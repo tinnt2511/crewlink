@@ -30,8 +30,10 @@ class SettingKeyTest {
 				.isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> new SettingKey<>("test.value", String.class, "{}", SettingScope.USER, SettingType.JSON, "Test"))
 				.isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> PlatformSettings.NOTIFICATION_EMAIL_ENABLED.parse("yes"))
-				.isInstanceOf(IllegalArgumentException.class);
+		var flag = new SettingKey<>("test.flag", Boolean.class, true, SettingScope.USER, SettingType.BOOLEAN, "Test");
+		assertThatThrownBy(() -> flag.parse("yes")).isInstanceOf(IllegalArgumentException.class);
+		assertThat(new SettingRegistry(List.of(new PlatformSettings())).definitions().stream().map(SettingKey::code))
+				.doesNotContain("notification.email.enabled", "notification.push.enabled");
 		var decimal = new SettingKey<>("test.decimal", BigDecimal.class, BigDecimal.ONE, SettingScope.USER, SettingType.DECIMAL, "Test");
 		assertThat(decimal.parse("2.50")).isEqualByComparingTo("2.50");
 		assertThat(decimal.parse(null)).isEqualByComparingTo("1");
