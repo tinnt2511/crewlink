@@ -44,6 +44,9 @@ spring:
       republish-outstanding-events-on-restart: true
 
 crewlink:
+  organization:
+    # SINGLE: chỉ dùng công ty đầu tiên; MULTIPLE: nhiều công ty (tenants), ưu tiên công ty của nhân viên.
+    company-mode: ${CREWLINK_COMPANY_MODE:MULTIPLE}
   signature:
     provider: ${SIGNATURE_PROVIDER:}
   sso:
