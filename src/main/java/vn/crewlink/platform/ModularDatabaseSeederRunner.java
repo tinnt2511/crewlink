@@ -62,6 +62,10 @@ public class ModularDatabaseSeederRunner implements ApplicationRunner {
 
 		try (var connection = dataSource.getConnection()) {
 			for (Resource resource : seederFiles) {
+				if (isBlankScript(resource)) {
+					log.info("Skipping module seeder script with no statements: {}", resource.getFilename());
+					continue;
+				}
 				log.info("Executing module seeder script: {}", resource.getFilename());
 				ScriptUtils.executeSqlScript(connection, resource);
 			}
@@ -76,5 +80,14 @@ public class ModularDatabaseSeederRunner implements ApplicationRunner {
 	private static int orderOf(Resource resource) {
 		int index = SEED_ORDER.indexOf(resource.getFilename());
 		return index >= 0 ? index : SEED_ORDER.size();
+	}
+
+	// Spring ScriptUtils ném lỗi với script không có câu lệnh nào (chỉ comment), nên bỏ qua các file đó.
+	private static boolean isBlankScript(Resource resource) throws IOException {
+		try (Reader reader = new InputStreamReader(resource.getInputStream(), StandardCharsets.UTF_8)) {
+			return new java.io.BufferedReader(reader).lines()
+					.map(String::strip)
+					.noneMatch(line -> !line.isEmpty() && !line.startsWith("--"));
+		}
 	}
 }
