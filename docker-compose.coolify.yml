@@ -59,7 +59,7 @@ services:
     volumes:
       - object-storage-data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9000 || exit 1"]
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:9000 || nc -z localhost 9000"]
       interval: 10s
       timeout: 5s
       retries: 10
