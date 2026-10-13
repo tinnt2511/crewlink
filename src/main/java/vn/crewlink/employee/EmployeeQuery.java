@@ -21,6 +21,21 @@ public class EmployeeQuery {
 						rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6)), id).stream().findFirst()
 				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy nhân viên: " + id));
 	}
+	/** Danh sách nhân viên đang hoạt động của tenant, dùng cho tác vụ batch như chạy lương. */
+	public java.util.List<Summary> activeSummaries(UUID tenantId) {
+		return jdbc.query("SELECT id, tenant_id, code, full_name, hired_at, status FROM employees WHERE tenant_id = ? AND status = 'ACTIVE'",
+				(rs, n) -> new Summary(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+						rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6)), tenantId);
+	}
+	public java.util.List<Summary> summaries(java.util.Collection<UUID> ids) {
+		if (ids.isEmpty()) return java.util.List.of();
+		return jdbc.query(con -> {
+			var ps = con.prepareStatement("SELECT id, tenant_id, code, full_name, hired_at, status FROM employees WHERE id = ANY (?)");
+			ps.setArray(1, con.createArrayOf("uuid", ids.toArray()));
+			return ps;
+		}, (rs, n) -> new Summary(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+				rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6)));
+	}
 	public Assignment assignmentAt(UUID id, LocalDate date) {
 		return jdbc.query("SELECT org_unit_id, work_site_id, effective_from, effective_to FROM employee_assignments "
 				+ "WHERE employee_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)",

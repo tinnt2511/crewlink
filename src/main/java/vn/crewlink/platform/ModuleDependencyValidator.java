@@ -32,7 +32,8 @@ public class ModuleDependencyValidator {
 			"signature", Set.of("storage"),
 			"attendance", Set.of("employee", "organization", "workflow", "audit"),
 			"integration", Set.of("attendance", "audit"),
-			"leave", Set.of("employee", "workflow", "audit"));
+			"leave", Set.of("employee", "workflow", "audit"),
+			"payroll", Set.of("employee", "attendance", "salary", "catalog", "audit"));
 
 	private final Map<String, Set<String>> dependencyRules = new HashMap<>(DEFAULT_DEPENDENCIES);
 

@@ -203,6 +203,18 @@ của công ty khi API đi qua integration export.
 | GET | `/api/contracts/tenants/{tenantId}/expiry-alerts` | `CONTRACT_READ` | — |
 | GET | `/api/salary/tenants/{tenantId}/employees/{employeeId}/history` | `SALARY_READ` | — |
 | POST | `/api/salary/tenants/{tenantId}/employees/{employeeId}/history` | `SALARY_WRITE` | `{baseSalary, allowance, currency, effectiveFrom, reason}` |
+| GET | `/api/payroll/tenants/{tenantId}/variables` | `PAYROLL_READ` | — |
+| GET | `/api/payroll/tenants/{tenantId}/components` | `PAYROLL_READ` | — |
+| POST | `/api/payroll/tenants/{tenantId}/components` | `PAYROLL_CONFIGURE` | `{code, name, kind, sortOrder, formula, effectiveFrom}` |
+| POST | `/api/payroll/tenants/{tenantId}/components/{id}/versions` | `PAYROLL_CONFIGURE` | `{formula, effectiveFrom}` |
+| POST | `/api/payroll/tenants/{tenantId}/components/standard-template` | `PAYROLL_CONFIGURE` | `{effectiveFrom}` |
+| GET | `/api/payroll/tenants/{tenantId}/runs` | `PAYROLL_READ` | — |
+| POST | `/api/payroll/tenants/{tenantId}/runs` | `PAYROLL_RUN` | `{year, month, standardDays?, varianceThreshold?}` |
+| GET | `/api/payroll/tenants/{tenantId}/runs/{runId}` | `PAYROLL_READ` | — |
+| GET | `/api/payroll/tenants/{tenantId}/runs/{runId}/payslips` | `PAYROLL_READ` | — |
+| GET | `/api/payroll/tenants/{tenantId}/runs/{runId}/payslips/{employeeId}` | `PAYROLL_READ` | — |
+| POST | `/api/payroll/tenants/{tenantId}/runs/{runId}/lock` | `PAYROLL_LOCK` | — |
+| GET | `/api/payroll/tenants/{tenantId}/me/payslips?year=2026` | `PAYSLIP_VIEW` | — |
 | GET | `/api/signatures/tenants/{tenantId}/requests/{id}` | `SIGNATURE_READ` | — |
 | POST | `/api/signatures/tenants/{tenantId}/requests/{id}/poll` | `SIGNATURE_REQUEST` | — |
 
