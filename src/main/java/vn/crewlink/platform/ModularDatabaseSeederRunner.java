@@ -6,6 +6,7 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.List;
 
 import javax.sql.DataSource;
 
@@ -30,6 +31,13 @@ public class ModularDatabaseSeederRunner implements ApplicationRunner {
 
 	private static final Logger log = LoggerFactory.getLogger(ModularDatabaseSeederRunner.class);
 
+	private static final List<String> SEED_ORDER = List.of(
+			"seed_setting.sql",
+			"seed_organization.sql",
+			"seed_employee.sql",
+			"seed_iam.sql",
+			"seed_storage.sql");
+
 	private final DataSource dataSource;
 
 	public ModularDatabaseSeederRunner(DataSource dataSource) {
@@ -47,8 +55,10 @@ public class ModularDatabaseSeederRunner implements ApplicationRunner {
 			return;
 		}
 
-		// Sort seeder scripts by filename for deterministic execution order
-		Arrays.sort(seederFiles, Comparator.comparing(Resource::getFilename));
+		// Seeder phụ thuộc nhau qua khóa ngoại (positions -> org_units...), nên chạy theo thứ tự cố định
+		// (khớp `crew seed`); file không nằm trong danh sách chạy sau cùng, theo tên file.
+		Arrays.sort(seederFiles, Comparator.comparingInt(ModularDatabaseSeederRunner::orderOf)
+				.thenComparing(Resource::getFilename));
 
 		try (var connection = dataSource.getConnection()) {
 			for (Resource resource : seederFiles) {
@@ -61,5 +71,10 @@ public class ModularDatabaseSeederRunner implements ApplicationRunner {
 			log.error("Failed to execute database seeders", e);
 			throw e;
 		}
+	}
+
+	private static int orderOf(Resource resource) {
+		int index = SEED_ORDER.indexOf(resource.getFilename());
+		return index >= 0 ? index : SEED_ORDER.size();
 	}
 }
