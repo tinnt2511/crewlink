@@ -29,6 +29,8 @@ import vn.crewlink.iam.DataScopeService;
 import vn.crewlink.integration.IntegrationPermissions;
 import vn.crewlink.organization.OrganizationSettings;
 import vn.crewlink.platform.SettingService;
+import static vn.crewlink.integration.IntegrationPermissions.INTEGRATION_EXPORT;
+import static vn.crewlink.integration.IntegrationPermissions.INTEGRATION_INGEST;
 
 @RestController
 @RequestMapping("/api/integrations/tenants/{tenantId}")
@@ -47,7 +49,7 @@ class IntegrationController {
 	record PunchResult(UUID id) {}
 	@PostMapping("/attendance/events")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('INTEGRATION_INGEST')")
+	@PreAuthorize("hasAuthority('" + INTEGRATION_INGEST + "')")
 	PunchResult ingest(@PathVariable UUID tenantId, @Valid @RequestBody PunchInput input) {
 		scopes.requireCompany(IntegrationPermissions.INTEGRATION_INGEST, tenantId);
 		return new PunchResult(attendance.ingest(new AttendanceIngest.ExternalPunch(tenantId, input.employeeId(),
@@ -55,13 +57,13 @@ class IntegrationController {
 				input.latitude(), input.longitude())));
 	}
 	@PostMapping(value = "/attendance/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-	@PreAuthorize("hasAuthority('INTEGRATION_INGEST')")
+	@PreAuthorize("hasAuthority('" + INTEGRATION_INGEST + "')")
 	List<PunchResult> importExcel(@PathVariable UUID tenantId, @RequestPart("file") MultipartFile file) {
 		scopes.requireCompany(IntegrationPermissions.INTEGRATION_INGEST, tenantId);
 		return excel.importPunches(tenantId, file).stream().map(PunchResult::new).toList();
 	}
 	@GetMapping("/attendance/export")
-	@PreAuthorize("hasAuthority('INTEGRATION_EXPORT')")
+	@PreAuthorize("hasAuthority('" + INTEGRATION_EXPORT + "')")
 	ResponseEntity<byte[]> exportExcel(@PathVariable UUID tenantId, @RequestParam LocalDate from,
 			@RequestParam LocalDate to) {
 		scopes.requireCompany(IntegrationPermissions.INTEGRATION_EXPORT, tenantId);

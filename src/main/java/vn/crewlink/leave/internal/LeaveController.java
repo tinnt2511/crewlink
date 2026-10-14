@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import static vn.crewlink.leave.LeavePermissions.LEAVE_READ;
+import static vn.crewlink.leave.LeavePermissions.LEAVE_REQUEST;
 
 @RestController
 @RequestMapping("/api/leave/tenants/{tenantId}")
@@ -21,17 +23,17 @@ class LeaveController {
 	LeaveController(LeaveService service) { this.service = service; }
 	@PostMapping("/requests")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('LEAVE_REQUEST')")
+	@PreAuthorize("hasAuthority('" + LEAVE_REQUEST + "')")
 	LeaveView submit(@PathVariable UUID tenantId, @Valid @RequestBody SubmitLeaveRequest request) {
 		return service.submit(tenantId, request);
 	}
 	@GetMapping("/employees/{employeeId}/requests")
-	@PreAuthorize("hasAuthority('LEAVE_READ')")
+	@PreAuthorize("hasAuthority('" + LEAVE_READ + "')")
 	List<LeaveView> list(@PathVariable UUID tenantId, @PathVariable UUID employeeId, @RequestParam int year) {
 		return service.list(tenantId, employeeId, year);
 	}
 	@GetMapping("/employees/{employeeId}/balance")
-	@PreAuthorize("hasAuthority('LEAVE_READ')")
+	@PreAuthorize("hasAuthority('" + LEAVE_READ + "')")
 	LeaveBalanceView balance(@PathVariable UUID tenantId, @PathVariable UUID employeeId, @RequestParam int year) {
 		return service.balance(tenantId, employeeId, year);
 	}

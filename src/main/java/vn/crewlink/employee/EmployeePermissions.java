@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 import vn.crewlink.iam.PermissionDefinition;
+import vn.crewlink.iam.Roles;
 import vn.crewlink.iam.PermissionPatch;
 
 @Component
@@ -24,15 +25,15 @@ public class EmployeePermissions implements PermissionPatch {
 	@Override
 	public List<PermissionDefinition> permissions() {
 		return List.of(
-				new PermissionDefinition(EMPLOYEE_ASSIGNMENT_WRITE, "Điều động nhân viên", Set.of("ADMIN", "HR", "MANAGER")),
-				new PermissionDefinition(EMPLOYEE_ASSIGNMENT_READ, "Xem quá trình công tác nhân viên", Set.of("ADMIN", "HR", "MANAGER", "EMPLOYEE")),
-				new PermissionDefinition(EMPLOYEE_READ, "Xem danh sách / hồ sơ nhân viên", Set.of("ADMIN", "HR", "MANAGER", "EMPLOYEE")),
-				new PermissionDefinition(EMPLOYEE_WRITE, "Quản lý hồ sơ nhân viên", Set.of("ADMIN", "HR")),
-				new PermissionDefinition(EMPLOYEE_BANK_ACCOUNT_READ, "Xem tài khoản ngân hàng nhân viên", Set.of("ADMIN", "HR")),
-				new PermissionDefinition(EMPLOYEE_BANK_ACCOUNT_WRITE, "Quản lý tài khoản ngân hàng nhân viên", Set.of("ADMIN", "HR")),
-				new PermissionDefinition(EMPLOYEE_EMERGENCY_CONTACT_READ, "Xem liên hệ khẩn cấp nhân viên", Set.of("ADMIN", "HR", "MANAGER")),
-				new PermissionDefinition(EMPLOYEE_EMERGENCY_CONTACT_WRITE, "Quản lý liên hệ khẩn cấp nhân viên", Set.of("ADMIN", "HR")),
-				new PermissionDefinition(EMPLOYEE_SOCIAL_READ, "Xem hồ sơ Social nhân viên", Set.of("ADMIN", "HR", "MANAGER", "EMPLOYEE"))
+				new PermissionDefinition(EMPLOYEE_ASSIGNMENT_WRITE, "Điều động nhân viên", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER)),
+				new PermissionDefinition(EMPLOYEE_ASSIGNMENT_READ, "Xem quá trình công tác nhân viên", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER, Roles.EMPLOYEE)),
+				new PermissionDefinition(EMPLOYEE_READ, "Xem danh sách / hồ sơ nhân viên", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER, Roles.EMPLOYEE)),
+				new PermissionDefinition(EMPLOYEE_WRITE, "Quản lý hồ sơ nhân viên", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(EMPLOYEE_BANK_ACCOUNT_READ, "Xem tài khoản ngân hàng nhân viên", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(EMPLOYEE_BANK_ACCOUNT_WRITE, "Quản lý tài khoản ngân hàng nhân viên", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(EMPLOYEE_EMERGENCY_CONTACT_READ, "Xem liên hệ khẩn cấp nhân viên", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER)),
+				new PermissionDefinition(EMPLOYEE_EMERGENCY_CONTACT_WRITE, "Quản lý liên hệ khẩn cấp nhân viên", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(EMPLOYEE_SOCIAL_READ, "Xem hồ sơ Social nhân viên", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER, Roles.EMPLOYEE))
 		);
 	}
 }

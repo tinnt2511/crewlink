@@ -18,6 +18,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import static vn.crewlink.employee.EmployeePermissions.EMPLOYEE_READ;
+import static vn.crewlink.employee.EmployeePermissions.EMPLOYEE_SOCIAL_READ;
+import static vn.crewlink.employee.EmployeePermissions.EMPLOYEE_WRITE;
 
 @RestController
 @RequestMapping("/api/employees")
@@ -32,7 +35,7 @@ class EmployeeController {
 	}
 
 	@GetMapping
-	@PreAuthorize("hasAuthority('EMPLOYEE_READ')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_READ + "')")
 	List<EmployeeResponse> listEmployees(
 			@RequestParam(required = false) UUID tenantId,
 			@RequestParam(required = false) String keyword,
@@ -41,21 +44,21 @@ class EmployeeController {
 	}
 
 	@GetMapping("/{id}")
-	@PreAuthorize("hasAuthority('EMPLOYEE_READ')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_READ + "')")
 	EmployeeResponse getEmployee(@PathVariable UUID id) {
 		return employeeService.getEmployee(id);
 	}
 
 	@GetMapping("/{id}/social-profile")
-	@PreAuthorize("hasAuthority('EMPLOYEE_SOCIAL_READ')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_SOCIAL_READ + "')")
 	SocialEmployeeProfile getSocialProfile(@PathVariable UUID id) { return socialQuery.get(id); }
 
 	@GetMapping("/{id}/social-visibility")
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	SocialVisibilityResponse getSocialVisibility(@PathVariable UUID id) { return employeeService.getSocialVisibility(id); }
 
 	@PutMapping("/{id}/social-visibility")
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	SocialVisibilityResponse updateSocialVisibility(@PathVariable UUID id,
 			@Valid @RequestBody SocialVisibilityRequest request) {
 		return employeeService.updateSocialVisibility(id, request);
@@ -63,13 +66,13 @@ class EmployeeController {
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	EmployeeResponse createEmployee(@Valid @RequestBody CreateEmployeeRequest request) {
 		return employeeService.createEmployee(request);
 	}
 
 	@PutMapping("/{id}")
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	EmployeeResponse updateEmployee(@PathVariable UUID id, @Valid @RequestBody UpdateEmployeeRequest request) {
 		return employeeService.updateEmployee(id, request);
 	}

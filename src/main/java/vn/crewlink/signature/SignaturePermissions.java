@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 import vn.crewlink.iam.PermissionDefinition;
+import vn.crewlink.iam.Roles;
 import vn.crewlink.iam.PermissionPatch;
 
 @Component
@@ -13,7 +14,7 @@ public class SignaturePermissions implements PermissionPatch {
 	@Override public String module() { return "signature"; }
 	@Override public List<PermissionDefinition> permissions() {
 		return List.of(
-				new PermissionDefinition(SIGNATURE_READ, "Xem yêu cầu ký số", Set.of("ADMIN", "HR")),
-				new PermissionDefinition(SIGNATURE_REQUEST, "Yêu cầu và xác nhận ký số", Set.of("ADMIN", "HR")));
+				new PermissionDefinition(SIGNATURE_READ, "Xem yêu cầu ký số", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(SIGNATURE_REQUEST, "Yêu cầu và xác nhận ký số", Set.of(Roles.ADMIN, Roles.HR)));
 	}
 }

@@ -1,0 +1,19 @@
+# Thứ tự khởi tạo module (NGUỒN DUY NHẤT) — module đứng trước chạy trước.
+# Dùng cho: seeder (ModularDatabaseSeederRunner, `crew seed`) và kiểm tra thứ tự migration.
+# Quy tắc: module phụ thuộc phải đứng SAU module mà nó tham chiếu (khóa ngoại / dữ liệu seed).
+# Thêm module mới => thêm 1 dòng ở đúng vị trí, ModuleOrderTest sẽ báo nếu quên.
+platform
+organization
+employee
+iam
+storage
+catalog
+workflow
+audit
+signature
+contract
+attendance
+leave
+integration
+graph
+salary

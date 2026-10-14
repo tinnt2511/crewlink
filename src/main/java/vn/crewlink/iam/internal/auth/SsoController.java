@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import static vn.crewlink.iam.IamPermissions.IAM_SSO_LINK;
 
 @RestController
 @RequestMapping("/api/auth/sso")
@@ -27,7 +28,7 @@ class SsoController {
 	Map<String, Object> config() { return Map.of("enabled", enabled, "authorizationUrl", "/oauth2/authorization/crewlink"); }
 	@PostMapping("/links")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('IAM_SSO_LINK')")
+	@PreAuthorize("hasAuthority('" + IAM_SSO_LINK + "')")
 	SsoLinkResponse link(@Valid @RequestBody SsoLinkRequest request) { return service.link(request); }
 	@PostMapping("/exchange")
 	ResponseEntity<Object> exchange(@Valid @RequestBody SsoExchangeRequest request) {

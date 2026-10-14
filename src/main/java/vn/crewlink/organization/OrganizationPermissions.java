@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 import vn.crewlink.iam.PermissionDefinition;
+import vn.crewlink.iam.Roles;
 import vn.crewlink.iam.PermissionPatch;
 
 @Component
@@ -19,10 +20,10 @@ public class OrganizationPermissions implements PermissionPatch {
 	@Override
 	public List<PermissionDefinition> permissions() {
 		return List.of(
-				new PermissionDefinition(ORG_UNIT_READ, "Xem cơ cấu tổ chức", Set.of("ADMIN", "HR", "MANAGER", "EMPLOYEE")),
-				new PermissionDefinition(ORG_UNIT_WRITE, "Quản lý cơ cấu tổ chức", Set.of("ADMIN", "HR")),
-				new PermissionDefinition(WORKSITE_READ, "Xem địa điểm / công trình", Set.of("ADMIN", "HR", "MANAGER", "EMPLOYEE")),
-				new PermissionDefinition(WORKSITE_WRITE, "Quản lý địa điểm / công trình", Set.of("ADMIN", "HR"))
+				new PermissionDefinition(ORG_UNIT_READ, "Xem cơ cấu tổ chức", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER, Roles.EMPLOYEE)),
+				new PermissionDefinition(ORG_UNIT_WRITE, "Quản lý cơ cấu tổ chức", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(WORKSITE_READ, "Xem địa điểm / công trình", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER, Roles.EMPLOYEE)),
+				new PermissionDefinition(WORKSITE_WRITE, "Quản lý địa điểm / công trình", Set.of(Roles.ADMIN, Roles.HR))
 		);
 	}
 }

@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.crewlink.salary.SalaryRecordView;
+import static vn.crewlink.salary.SalaryPermissions.SALARY_READ;
+import static vn.crewlink.salary.SalaryPermissions.SALARY_WRITE;
 
 @RestController
 @RequestMapping("/api/salary/tenants/{tenantId}/employees/{employeeId}/history")
@@ -30,13 +32,13 @@ class SalaryController {
 		@NotNull @DecimalMin("0") BigDecimal allowance, @NotBlank @Pattern(regexp = "[A-Z]{3}") String currency,
 		@NotNull LocalDate effectiveFrom, @Size(max = 500) String reason) {}
 	@GetMapping
-	@PreAuthorize("hasAuthority('SALARY_READ')")
+	@PreAuthorize("hasAuthority('" + SALARY_READ + "')")
 	List<SalaryRecordView> history(@PathVariable UUID tenantId, @PathVariable UUID employeeId) {
 		return service.history(tenantId, employeeId);
 	}
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('SALARY_WRITE')")
+	@PreAuthorize("hasAuthority('" + SALARY_WRITE + "')")
 	SalaryRecordView add(@PathVariable UUID tenantId, @PathVariable UUID employeeId,
 			@Valid @RequestBody SalaryRequest request) {
 		return service.add(tenantId, employeeId, request);

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 import vn.crewlink.iam.PermissionDefinition;
+import vn.crewlink.iam.Roles;
 import vn.crewlink.iam.PermissionPatch;
 
 @Component
@@ -15,10 +16,10 @@ public class CatalogPermissions implements PermissionPatch {
 	@Override public String module() { return "catalog"; }
 	@Override public List<PermissionDefinition> permissions() {
 		return List.of(
-				new PermissionDefinition(CATALOG_READ, "Xem danh mục dùng chung", Set.of("ADMIN", "HR", "MANAGER", "EMPLOYEE")),
-				new PermissionDefinition(CATALOG_WRITE, "Quản lý danh mục dùng chung", Set.of("ADMIN", "HR")),
-				new PermissionDefinition(LEGAL_PARAMETER_READ, "Xem tham số pháp lý", Set.of("ADMIN", "HR")),
-				new PermissionDefinition(LEGAL_PARAMETER_WRITE, "Quản lý tham số pháp lý", Set.of("ADMIN", "HR"))
+				new PermissionDefinition(CATALOG_READ, "Xem danh mục dùng chung", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER, Roles.EMPLOYEE)),
+				new PermissionDefinition(CATALOG_WRITE, "Quản lý danh mục dùng chung", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(LEGAL_PARAMETER_READ, "Xem tham số pháp lý", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(LEGAL_PARAMETER_WRITE, "Quản lý tham số pháp lý", Set.of(Roles.ADMIN, Roles.HR))
 		);
 	}
 }
