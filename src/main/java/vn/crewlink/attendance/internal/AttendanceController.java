@@ -14,6 +14,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import static vn.crewlink.attendance.AttendancePermissions.ATTENDANCE_CLOSE;
+import static vn.crewlink.attendance.AttendancePermissions.ATTENDANCE_CONFIGURE;
+import static vn.crewlink.attendance.AttendancePermissions.ATTENDANCE_PUNCH;
+import static vn.crewlink.attendance.AttendancePermissions.ATTENDANCE_READ;
 
 @RestController
 @RequestMapping("/api/attendance/tenants/{tenantId}")
@@ -29,57 +33,57 @@ class AttendanceController {
 	}
 	@PostMapping("/shifts")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('ATTENDANCE_CONFIGURE')")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_CONFIGURE + "')")
 	ShiftView addShift(@PathVariable UUID tenantId, @Valid @RequestBody ShiftRequest request) {
 		return shifts.addShift(tenantId, request);
 	}
 	@GetMapping("/shifts")
-	@PreAuthorize("hasAuthority('ATTENDANCE_READ')")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_READ + "')")
 	List<ShiftView> shifts(@PathVariable UUID tenantId) { return shifts.shifts(tenantId); }
 	@PostMapping("/schedules")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('ATTENDANCE_CONFIGURE')")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_CONFIGURE + "')")
 	List<ScheduleView> schedule(@PathVariable UUID tenantId, @Valid @RequestBody ScheduleRequest request) {
 		return shifts.schedule(tenantId, request);
 	}
 	@GetMapping("/schedules")
-	@PreAuthorize("hasAuthority('ATTENDANCE_READ')")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_READ + "')")
 	List<ScheduleView> schedules(@PathVariable UUID tenantId, @RequestParam UUID employeeId,
 			@RequestParam LocalDate from, @RequestParam LocalDate to) {
 		return shifts.list(tenantId, employeeId, from, to);
 	}
 	@PostMapping("/punches/gps")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('ATTENDANCE_PUNCH')")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_PUNCH + "')")
 	PunchView gps(@PathVariable UUID tenantId, @Valid @RequestBody GpsPunchRequest request) {
 		return punches.gps(tenantId, request);
 	}
 	@GetMapping("/punches")
-	@PreAuthorize("hasAuthority('ATTENDANCE_READ')")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_READ + "')")
 	List<PunchView> punches(@PathVariable UUID tenantId, @RequestParam UUID employeeId,
 			@RequestParam LocalDate from, @RequestParam LocalDate to) {
 		return punches.list(tenantId, employeeId, from, to);
 	}
 	@PostMapping("/explanations")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('ATTENDANCE_PUNCH')")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_PUNCH + "')")
 	ExplanationView explain(@PathVariable UUID tenantId, @Valid @RequestBody ExplanationRequest request) {
 		return explanations.submit(tenantId, request);
 	}
 	@GetMapping("/explanations")
-	@PreAuthorize("hasAuthority('ATTENDANCE_READ')")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_READ + "')")
 	List<ExplanationView> explanations(@PathVariable UUID tenantId,
 			@RequestParam LocalDate from, @RequestParam LocalDate to) {
 		return explanations.list(tenantId, from, to);
 	}
 	@PostMapping("/month-closures")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('ATTENDANCE_CLOSE')")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_CLOSE + "')")
 	MonthClosureView close(@PathVariable UUID tenantId, @Valid @RequestBody CloseMonthRequest request) {
 		return closures.close(tenantId, request);
 	}
 	@GetMapping("/month-closures/{year}/{month}/lines")
-	@PreAuthorize("hasAuthority('ATTENDANCE_READ')")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_READ + "')")
 	List<MonthLineView> lines(@PathVariable UUID tenantId, @PathVariable int year, @PathVariable int month) {
 		return closures.lines(tenantId, year, month);
 	}

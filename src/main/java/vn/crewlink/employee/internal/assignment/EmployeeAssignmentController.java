@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
+import static vn.crewlink.employee.EmployeePermissions.EMPLOYEE_ASSIGNMENT_READ;
+import static vn.crewlink.employee.EmployeePermissions.EMPLOYEE_ASSIGNMENT_WRITE;
 
 @RestController
 @RequestMapping("/api/employees/{employeeId}/assignments")
@@ -29,7 +31,7 @@ class EmployeeAssignmentController {
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('EMPLOYEE_ASSIGNMENT_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_ASSIGNMENT_WRITE + "')")
 	EmployeeAssignmentResponse reassign(@PathVariable UUID employeeId,
 			@Valid @RequestBody ReassignEmployeeRequest request) {
 		EmployeeAssignment created = assignmentService.reassign(employeeId, request);
@@ -37,7 +39,7 @@ class EmployeeAssignmentController {
 	}
 
 	@GetMapping
-	@PreAuthorize("hasAuthority('EMPLOYEE_ASSIGNMENT_READ')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_ASSIGNMENT_READ + "')")
 	List<EmployeeAssignmentResponse> history(@PathVariable UUID employeeId,
 			@RequestParam(required = false) LocalDate from,
 			@RequestParam(required = false) LocalDate to) {

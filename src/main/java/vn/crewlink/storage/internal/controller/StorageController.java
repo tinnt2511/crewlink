@@ -35,6 +35,8 @@ import vn.crewlink.storage.FileAccessType;
 import vn.crewlink.storage.FileCategory;
 import vn.crewlink.storage.StorageService;
 import vn.crewlink.storage.StoredFileResponse;
+import static vn.crewlink.storage.StoragePermissions.STORAGE_READ;
+import static vn.crewlink.storage.StoragePermissions.STORAGE_WRITE;
 
 @RestController
 @RequestMapping("/api/storage/files")
@@ -50,7 +52,7 @@ public class StorageController {
 
 	@PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('STORAGE_WRITE')")
+	@PreAuthorize("hasAuthority('" + STORAGE_WRITE + "')")
 	@Operation(summary = "Tải lên tệp tin (Ảnh, Tài liệu, Video)")
 	public StoredFileResponse upload(
 			@RequestParam("file") MultipartFile file,
@@ -75,7 +77,7 @@ public class StorageController {
 
 	@PostMapping("/{fileId}/binding")
 	@ResponseStatus(HttpStatus.OK)
-	@PreAuthorize("hasAuthority('STORAGE_WRITE')")
+	@PreAuthorize("hasAuthority('" + STORAGE_WRITE + "')")
 	@Operation(summary = "Liên kết tệp với hồ sơ/module sở hữu")
 	public StoredFileResponse bind(@PathVariable UUID fileId, @Valid @RequestBody BindFileRequest request) {
 		storageService.bind(fileId, request.tenantId(), request.ownerModule(), request.ownerRecordId());
@@ -117,7 +119,7 @@ public class StorageController {
 	}
 
 	@GetMapping("/{fileId}")
-	@PreAuthorize("hasAuthority('STORAGE_READ')")
+	@PreAuthorize("hasAuthority('" + STORAGE_READ + "')")
 	@Operation(summary = "Xem tệp tin nội bộ / yêu cầu xác thực (PROTECTED)")
 	public ResponseEntity<Resource> viewProtected(@PathVariable UUID fileId) {
 		storageService.requireRead(fileId);
@@ -157,7 +159,7 @@ public class StorageController {
 	}
 
 	@GetMapping("/{fileId}/signed-url")
-	@PreAuthorize("hasAuthority('STORAGE_READ')")
+	@PreAuthorize("hasAuthority('" + STORAGE_READ + "')")
 	@Operation(summary = "Sinh link tải có chữ ký bảo mật cho tệp tin nhạy cảm")
 	public Map<String, Object> getSignedUrl(
 			@PathVariable UUID fileId,
@@ -169,7 +171,7 @@ public class StorageController {
 
 	@DeleteMapping("/{fileId}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	@PreAuthorize("hasAuthority('STORAGE_WRITE')")
+	@PreAuthorize("hasAuthority('" + STORAGE_WRITE + "')")
 	@Operation(summary = "Xóa tệp tin")
 	public void delete(@PathVariable UUID fileId) {
 		storageService.delete(fileId);

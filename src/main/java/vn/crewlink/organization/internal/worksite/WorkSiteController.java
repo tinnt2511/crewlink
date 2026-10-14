@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import static vn.crewlink.organization.OrganizationPermissions.WORKSITE_READ;
+import static vn.crewlink.organization.OrganizationPermissions.WORKSITE_WRITE;
 
 @RestController
 @RequestMapping("/api/organizations/worksites")
@@ -28,26 +30,26 @@ class WorkSiteController {
 	}
 
 	@GetMapping
-	@PreAuthorize("hasAuthority('WORKSITE_READ')")
+	@PreAuthorize("hasAuthority('" + WORKSITE_READ + "')")
 	List<WorkSiteResponse> listWorkSites(@RequestParam(required = false) UUID tenantId) {
 		return workSiteService.listWorkSites(tenantId);
 	}
 
 	@GetMapping("/{id}")
-	@PreAuthorize("hasAuthority('WORKSITE_READ')")
+	@PreAuthorize("hasAuthority('" + WORKSITE_READ + "')")
 	WorkSiteResponse getWorkSite(@PathVariable UUID id) {
 		return workSiteService.getWorkSite(id);
 	}
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('WORKSITE_WRITE')")
+	@PreAuthorize("hasAuthority('" + WORKSITE_WRITE + "')")
 	WorkSiteResponse createWorkSite(@Valid @RequestBody CreateWorkSiteRequest request) {
 		return workSiteService.createWorkSite(request);
 	}
 
 	@PutMapping("/{id}")
-	@PreAuthorize("hasAuthority('WORKSITE_WRITE')")
+	@PreAuthorize("hasAuthority('" + WORKSITE_WRITE + "')")
 	WorkSiteResponse updateWorkSite(@PathVariable UUID id, @Valid @RequestBody UpdateWorkSiteRequest request) {
 		return workSiteService.updateWorkSite(id, request);
 	}

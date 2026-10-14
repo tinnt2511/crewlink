@@ -28,6 +28,7 @@ import vn.crewlink.iam.internal.role.RoleRepository;
 import vn.crewlink.iam.internal.user.User;
 import vn.crewlink.iam.internal.user.UserRepository;
 import vn.crewlink.iam.DataScopeService;
+import static vn.crewlink.iam.IamPermissions.IAM_ADMIN;
 
 @RestController
 @RequestMapping("/api/iam/admin")
@@ -58,40 +59,40 @@ class IamAdminController {
 	}
 
 	@GetMapping("/users")
-	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
 	List<UserView> users() { return users.findAll().stream().map(u -> new UserView(u.getId(), u.getEmployeeId(), u.getPhone(), u.getStatus())).toList(); }
 	@PostMapping("/users")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
 	UserView create(@Valid @RequestBody CreateUserRequest request) {
 		User user = users.save(new User(request.employeeId(), request.phone(), passwordEncoder.encode(request.password())));
 		return new UserView(user.getId(), user.getEmployeeId(), user.getPhone(), user.getStatus());
 	}
 	@PutMapping("/users/{id}/status")
-	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
 	UserView status(@PathVariable UUID id, @Valid @RequestBody StatusRequest request) {
 		User user = users.findById(id).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy user"));
 		user.changeStatus(request.status()); return new UserView(user.getId(), user.getEmployeeId(), user.getPhone(), user.getStatus());
 	}
 	@GetMapping("/roles")
-	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
 	List<Role> roles() { return roles.findAll(); }
 	@PostMapping("/roles")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
 	Role createRole(@Valid @RequestBody CreateRoleRequest request) {
 		if (roles.findByCode(request.code()).isPresent()) throw new IllegalArgumentException("Role code đã tồn tại");
 		return roles.save(new Role(request.code(), request.name()));
 	}
 	@GetMapping("/permissions")
-	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
 	List<Permission> permissions() { return roles.findAll().stream().flatMap(r -> r.getPermissions().stream()).distinct().toList(); }
 	@GetMapping("/users/{userId}/assignments")
-	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
 	List<AssignmentView> assignments(@PathVariable UUID userId) { return assignments.findByUserId(userId).stream().map(this::view).toList(); }
 	@PostMapping("/users/{userId}/assignments")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
 	AssignmentView assign(@PathVariable UUID userId, @Valid @RequestBody AssignmentRequest request) {
 		users.findById(userId).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy user"));
 		roles.findById(request.roleId()).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy role"));
@@ -100,7 +101,7 @@ class IamAdminController {
 	}
 	@DeleteMapping("/users/{userId}/assignments/{assignmentId}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	@PreAuthorize("hasAuthority('IAM_ADMIN')")
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
 	void revoke(@PathVariable UUID userId, @PathVariable UUID assignmentId) {
 		RoleAssignment assignment = assignments.findById(assignmentId).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy role assignment"));
 		if (!assignment.getUserId().equals(userId)) throw new org.springframework.security.access.AccessDeniedException("Assignment không thuộc user");

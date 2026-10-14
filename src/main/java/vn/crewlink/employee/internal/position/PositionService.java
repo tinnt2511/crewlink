@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import vn.crewlink.employee.internal.access.EmployeeAccess;
+import static vn.crewlink.employee.EmployeePermissions.EMPLOYEE_READ;
+import static vn.crewlink.employee.EmployeePermissions.EMPLOYEE_WRITE;
 
 record CreatePositionRequest(@NotNull UUID orgUnitId, @NotNull UUID jobLevelId,
 		@NotBlank @Size(max = 255) String title, @Min(1) Integer headcount) {}
@@ -118,46 +120,46 @@ class PositionController {
 	PositionController(PositionService service) { this.service = service; }
 
 	@GetMapping
-	@PreAuthorize("hasAuthority('EMPLOYEE_READ')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_READ + "')")
 	List<PositionResponse> list(@RequestParam(required = false) UUID orgUnitId) { return service.listPositions(orgUnitId); }
 
 	@GetMapping("/{id}")
-	@PreAuthorize("hasAuthority('EMPLOYEE_READ')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_READ + "')")
 	PositionResponse get(@PathVariable UUID id) { return service.get(id); }
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	PositionResponse create(@Valid @RequestBody CreatePositionRequest request) { return service.createPosition(request); }
 
 	@PutMapping("/{id}")
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	PositionResponse update(@PathVariable UUID id, @Valid @RequestBody UpdatePositionRequest request) { return service.update(id, request); }
 
 	@DeleteMapping("/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	void delete(@PathVariable UUID id) { service.delete(id); }
 
 	@GetMapping("/{id}/staffing")
-	@PreAuthorize("hasAuthority('EMPLOYEE_READ')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_READ + "')")
 	StaffingResponse staffing(@PathVariable UUID id, @RequestParam(required = false) LocalDate atDate) { return service.staffing(id, atDate); }
 
 	@GetMapping("/job-levels")
-	@PreAuthorize("hasAuthority('EMPLOYEE_READ')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_READ + "')")
 	List<JobLevelResponse> levels() { return service.listJobLevels(); }
 
 	@PostMapping("/job-levels")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	JobLevelResponse createLevel(@Valid @RequestBody JobLevelRequest request) { return service.createLevel(request); }
 
 	@PutMapping("/job-levels/{id}")
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	JobLevelResponse updateLevel(@PathVariable UUID id, @Valid @RequestBody JobLevelRequest request) { return service.updateLevel(id, request); }
 
 	@DeleteMapping("/job-levels/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	void deleteLevel(@PathVariable UUID id) { service.deleteLevel(id); }
 }

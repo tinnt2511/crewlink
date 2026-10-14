@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import static vn.crewlink.employee.EmployeePermissions.EMPLOYEE_READ;
+import static vn.crewlink.employee.EmployeePermissions.EMPLOYEE_WRITE;
 
 @RestController
 @RequestMapping("/api/employees/{employeeId}/dependents")
@@ -26,27 +28,27 @@ class DependentController {
 	DependentController(DependentService service) { this.service = service; }
 
 	@GetMapping
-	@PreAuthorize("hasAuthority('EMPLOYEE_READ')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_READ + "')")
 	List<DependentResponse> list(@PathVariable UUID employeeId,
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate atDate) {
 		return service.list(employeeId, atDate);
 	}
 
 	@GetMapping("/{id}")
-	@PreAuthorize("hasAuthority('EMPLOYEE_READ')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_READ + "')")
 	DependentResponse get(@PathVariable UUID employeeId, @PathVariable UUID id) {
 		return service.get(employeeId, id);
 	}
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	DependentResponse create(@PathVariable UUID employeeId, @Valid @RequestBody DependentRequest request) {
 		return service.create(employeeId, request);
 	}
 
 	@PutMapping("/{id}")
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	DependentResponse update(@PathVariable UUID employeeId, @PathVariable UUID id,
 			@Valid @RequestBody DependentRequest request) {
 		return service.update(employeeId, id, request);
@@ -54,7 +56,7 @@ class DependentController {
 
 	@DeleteMapping("/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	@PreAuthorize("hasAuthority('EMPLOYEE_WRITE')")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	void archive(@PathVariable UUID employeeId, @PathVariable UUID id) {
 		service.archive(employeeId, id);
 	}

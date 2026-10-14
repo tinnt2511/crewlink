@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PermissionUpgradeService implements vn.crewlink.platform.UpgradeTask {
 	/** ADMIN luôn được cấp permission để có thể quản trị và phân quyền tiếp. */
-	private static final String DEFAULT_ADMIN_ROLE = "ADMIN";
+	private static final String DEFAULT_ADMIN_ROLE = Roles.ADMIN;
 	@Override
 	public String name() { return "permissions"; }
 	private record Entry(String module, PermissionDefinition permission) {}

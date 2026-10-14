@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import vn.crewlink.audit.AuditPermissions;
 import vn.crewlink.iam.DataScopeService;
+import static vn.crewlink.audit.AuditPermissions.AUDIT_READ;
 
 @RestController
 @RequestMapping("/api/audit/tenants/{tenantId}/records")
@@ -23,7 +24,7 @@ class AuditController {
 		this.entries = entries; this.mapper = mapper; this.scopes = scopes;
 	}
 	@GetMapping("/{type}/{id}")
-	@PreAuthorize("hasAuthority('AUDIT_READ')")
+	@PreAuthorize("hasAuthority('" + AUDIT_READ + "')")
 	List<AuditEntryView> history(@PathVariable UUID tenantId, @PathVariable String type, @PathVariable UUID id) {
 		scopes.requireCompany(AuditPermissions.AUDIT_READ, tenantId);
 		return entries.findByTenantIdAndAggregateTypeAndAggregateIdOrderByOccurredAtDesc(tenantId, type, id)
@@ -31,7 +32,7 @@ class AuditController {
 	}
 
 	@GetMapping
-	@PreAuthorize("hasAuthority('AUDIT_READ')")
+	@PreAuthorize("hasAuthority('" + AUDIT_READ + "')")
 	AuditSearchResponse search(@PathVariable UUID tenantId,
 			@org.springframework.web.bind.annotation.RequestParam(required = false) String type,
 			@org.springframework.web.bind.annotation.RequestParam(required = false) String action,

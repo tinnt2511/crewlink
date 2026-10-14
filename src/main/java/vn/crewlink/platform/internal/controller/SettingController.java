@@ -23,6 +23,10 @@ import vn.crewlink.platform.SettingKey;
 import vn.crewlink.platform.SettingRegistry;
 import vn.crewlink.platform.SettingResponse;
 import vn.crewlink.platform.SettingService;
+import static vn.crewlink.employee.EmployeePermissions.EMPLOYEE_ASSIGNMENT_WRITE;
+import static vn.crewlink.employee.EmployeePermissions.EMPLOYEE_READ;
+import static vn.crewlink.organization.OrganizationPermissions.ORG_UNIT_READ;
+import static vn.crewlink.organization.OrganizationPermissions.ORG_UNIT_WRITE;
 
 @RestController
 @RequestMapping("/api/settings")
@@ -72,14 +76,14 @@ public class SettingController {
 	}
 
 	@GetMapping("/tenant")
-	@PreAuthorize("hasAuthority('ORG_UNIT_READ') or hasAuthority('EMPLOYEE_READ')")
+	@PreAuthorize("hasAuthority('" + ORG_UNIT_READ + "') or hasAuthority('" + EMPLOYEE_READ + "')")
 	@Operation(summary = "Lấy danh sách cấu hình của công ty / doanh nghiệp")
 	public List<SettingResponse> getTenantSettings(@RequestParam("tenantId") UUID tenantId) {
 		return settingService.getTenantSettings(tenantId);
 	}
 
 	@PutMapping("/tenant")
-	@PreAuthorize("hasAuthority('ORG_UNIT_WRITE') or hasAuthority('EMPLOYEE_ASSIGNMENT_WRITE')")
+	@PreAuthorize("hasAuthority('" + ORG_UNIT_WRITE + "') or hasAuthority('" + EMPLOYEE_ASSIGNMENT_WRITE + "')")
 	@ResponseStatus(HttpStatus.OK)
 	@Operation(summary = "Cập nhật cấu hình công ty (Yêu cầu quyền Admin / HR)")
 	public Map<String, String> updateTenantSetting(@RequestBody Map<String, Object> request) {

@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import static vn.crewlink.contract.ContractPermissions.CONTRACT_READ;
+import static vn.crewlink.contract.ContractPermissions.CONTRACT_WRITE;
 
 @RestController
 @RequestMapping("/api/contracts/tenants/{tenantId}")
@@ -20,35 +22,35 @@ class ContractController {
 	private final ContractService service;
 	ContractController(ContractService service) { this.service = service; }
 	@GetMapping("/templates")
-	@PreAuthorize("hasAuthority('CONTRACT_READ')")
+	@PreAuthorize("hasAuthority('" + CONTRACT_READ + "')")
 	List<TemplateView> templates(@PathVariable UUID tenantId) { return service.templates(tenantId); }
 	@PostMapping("/templates")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('CONTRACT_WRITE')")
+	@PreAuthorize("hasAuthority('" + CONTRACT_WRITE + "')")
 	TemplateView addTemplate(@PathVariable UUID tenantId, @Valid @RequestBody TemplateRequest request) {
 		return service.addTemplate(tenantId, request);
 	}
 	@PostMapping("/documents")
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('CONTRACT_WRITE')")
+	@PreAuthorize("hasAuthority('" + CONTRACT_WRITE + "')")
 	ContractView create(@PathVariable UUID tenantId, @Valid @RequestBody ContractRequest request) {
 		return service.create(tenantId, request);
 	}
 	@GetMapping("/documents/{id}")
-	@PreAuthorize("hasAuthority('CONTRACT_READ')")
+	@PreAuthorize("hasAuthority('" + CONTRACT_READ + "')")
 	ContractView get(@PathVariable UUID tenantId, @PathVariable UUID id) { return service.get(tenantId, id); }
 	@PostMapping("/documents/{id}/signature-requests")
-	@PreAuthorize("hasAuthority('CONTRACT_WRITE')")
+	@PreAuthorize("hasAuthority('" + CONTRACT_WRITE + "')")
 	ContractView requestSignature(@PathVariable UUID tenantId, @PathVariable UUID id,
 			@Valid @RequestBody SignerRequest request) {
 		return service.requestSignature(tenantId, id, request.signerUserId());
 	}
 	@GetMapping("/documents")
-	@PreAuthorize("hasAuthority('CONTRACT_READ')")
+	@PreAuthorize("hasAuthority('" + CONTRACT_READ + "')")
 	List<ContractView> byEmployee(@PathVariable UUID tenantId, @RequestParam UUID employeeId) {
 		return service.byEmployee(tenantId, employeeId);
 	}
 	@GetMapping("/expiry-alerts")
-	@PreAuthorize("hasAuthority('CONTRACT_READ')")
+	@PreAuthorize("hasAuthority('" + CONTRACT_READ + "')")
 	List<AlertView> alerts(@PathVariable UUID tenantId) { return service.alerts(tenantId); }
 }
