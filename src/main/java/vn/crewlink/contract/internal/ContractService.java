@@ -13,6 +13,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.modulith.events.ApplicationModuleListener;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.contract.ContractPermissions;
 import vn.crewlink.contract.ContractSettings;
@@ -62,7 +64,7 @@ class ContractService {
 				.map(template -> template.getVersion() + 1).orElse(1);
 		ContractTemplate saved = templates.save(new ContractTemplate(tenantId, request.code(), next,
 				request.name(), request.body()));
-		audit.record(tenantId, "CONTRACT_TEMPLATE", saved.getId(), "CREATED", Set.of("code", "version", "name", "body"));
+		audit.record(tenantId, AuditEntityTypes.CONTRACT_TEMPLATE, saved.getId(), AuditActions.CREATED, Set.of("code", "version", "name", "body"));
 		return mapper.toView(saved);
 	}
 	@Transactional(readOnly = true)
@@ -99,7 +101,7 @@ class ContractService {
 		ContractDocument saved = documents.save(new ContractDocument(tenantId, employee.id(), template.getId(),
 				request.parentContractId(), kind, request.effectiveFrom(), request.effectiveTo(), file.id()));
 		storage.bind(file.id(), tenantId, "CONTRACT", saved.getId());
-		audit.record(tenantId, "CONTRACT", saved.getId(), "CREATED",
+		audit.record(tenantId, AuditEntityTypes.CONTRACT, saved.getId(), AuditActions.CREATED,
 				Set.of("employeeId", "templateId", "kind", "effectiveFrom", "effectiveTo", "generatedFileId"));
 		return mapper.toView(saved);
 	}
@@ -116,7 +118,7 @@ class ContractService {
 		if (!document.getStatus().equals("DRAFT")) throw new BusinessConflictException("Hợp đồng không ở trạng thái bản nháp");
 		UUID requestId = signatures.request(tenantId, "CONTRACT", id, document.getGeneratedFileId(), signerUserId);
 		document.pendingSignature(requestId);
-		audit.record(tenantId, "CONTRACT", id, "SIGNATURE_REQUESTED", Set.of("signatureRequestId", "status"));
+		audit.record(tenantId, AuditEntityTypes.CONTRACT, id, AuditActions.SIGNATURE_REQUESTED, Set.of("signatureRequestId", "status"));
 		return mapper.toView(document);
 	}
 	@ApplicationModuleListener
@@ -128,7 +130,7 @@ class ContractService {
 				|| !event.requestId().equals(document.getSignatureRequestId()))
 			throw new BusinessConflictException("Kết quả ký không khớp yêu cầu hiện tại");
 		document.signed(event.signedFileId());
-		audit.record(event.tenantId(), "CONTRACT", document.getId(), "SIGNED", Set.of("status", "signedFileId"));
+		audit.record(event.tenantId(), AuditEntityTypes.CONTRACT, document.getId(), AuditActions.SIGNED, Set.of("status", "signedFileId"));
 	}
 	@Transactional(readOnly = true)
 	ContractView get(UUID tenantId, UUID id) {

@@ -11,6 +11,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.leave.LeavePermissions;
@@ -63,7 +65,7 @@ class LeaveService {
 		LeaveRequest saved = requests.save(new LeaveRequest(tenantId, employeeId, input.kind(), input.startDate(),
 				input.endDate(), input.requestedMinutes(), input.reason()));
 		saved.submitted(approvals.submit(tenantId, "LEAVE_REQUEST", saved.getId()));
-		audit.record(tenantId, "LEAVE_REQUEST", saved.getId(), "SUBMITTED", Set.of("kind", "startDate", "endDate", "requestedMinutes"));
+		audit.record(tenantId, AuditEntityTypes.LEAVE_REQUEST, saved.getId(), AuditActions.SUBMITTED, Set.of("kind", "startDate", "endDate", "requestedMinutes"));
 		return mapper.toView(saved);
 	}
 	@Transactional(readOnly = true)
@@ -131,7 +133,7 @@ class LeaveService {
 			throw new BusinessConflictException("Kết quả duyệt đơn không hợp lệ");
 		lock(event.tenantId(), request.getEmployeeId(), request.getStartDate().getYear());
 		request.finish(event.outcome());
-		audit.record(event.tenantId(), "LEAVE_REQUEST", request.getId(), event.outcome(), Set.of("status"));
+		audit.record(event.tenantId(), AuditEntityTypes.LEAVE_REQUEST, request.getId(), event.outcome(), Set.of("status"));
 	}
 	private void lock(UUID tenantId, UUID employeeId, int year) {
 		jdbc.execute("SELECT pg_advisory_xact_lock(" + ((long) tenantId.hashCode() << 32 | (employeeId.hashCode() ^ year) & 0xffffffffL) + ")");

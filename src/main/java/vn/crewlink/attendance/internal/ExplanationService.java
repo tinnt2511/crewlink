@@ -10,6 +10,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendancePermissions;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.platform.BusinessConflictException;
@@ -46,7 +48,7 @@ class ExplanationService {
 		AttendanceExplanation saved = explanations.save(new AttendanceExplanation(tenantId, employeeId,
 				request.workDate(), request.reason()));
 		saved.submitted(approvals.submit(tenantId, "ATTENDANCE_EXPLANATION", saved.getId()));
-		audit.record(tenantId, "ATTENDANCE_EXPLANATION", saved.getId(), "SUBMITTED",
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_EXPLANATION, saved.getId(), AuditActions.SUBMITTED,
 				Set.of("workDate", "reason", "approvalRequestId"));
 		return mapper.toView(saved);
 	}
@@ -63,6 +65,6 @@ class ExplanationService {
 		if (!event.requestId().equals(explanation.getApprovalRequestId()) || !explanation.getStatus().equals("PENDING"))
 			throw new BusinessConflictException("Kết quả duyệt giải trình không khớp");
 		explanation.finished(event.outcome());
-		audit.record(event.tenantId(), "ATTENDANCE_EXPLANATION", explanation.getId(), event.outcome(), Set.of("status"));
+		audit.record(event.tenantId(), AuditEntityTypes.ATTENDANCE_EXPLANATION, explanation.getId(), event.outcome(), Set.of("status"));
 	}
 }
