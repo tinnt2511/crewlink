@@ -150,6 +150,7 @@ crewlink/
 ├── crew                      # CLI script chính
 ├── Makefile                  # Lệnh phát triển chuẩn POSIX
 ├── src/main/java/vn/crewlink/ # Backend Modular Monolith
+│   └── notification/         # Chuông, mail, push — SPI NotificationService
 ├── src/main/resources/vn/crewlink/{module}/db/migration/
 └── docs/                     # Tài liệu thiết kế & sơ đồ kiến trúc
 
