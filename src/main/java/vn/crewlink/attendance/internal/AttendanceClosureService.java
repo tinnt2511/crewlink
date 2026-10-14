@@ -16,6 +16,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendancePermissions;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.organization.OrganizationSettings;
 import vn.crewlink.platform.BusinessConflictException;
@@ -108,7 +110,7 @@ class AttendanceClosureService {
 			if (t != null) line.aggregate(t);
 			lines.save(line);
 		}
-		audit.record(tenantId, "ATTENDANCE_MONTH", closure.getId(), "CLOSED",
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_MONTH, closure.getId(), AuditActions.CLOSED,
 				Set.of("year", "month", "closedBy", "punchCount"));
 		return mapper.toView(closure);
 	}

@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import static vn.crewlink.organization.OrganizationPermissions.ORG_UNIT_READ;
+import static vn.crewlink.organization.OrganizationPermissions.ORG_UNIT_WRITE;
 
 @RestController
 @RequestMapping("/api/organizations/tenants")
@@ -28,26 +30,26 @@ class TenantController {
 	}
 
 	@GetMapping
-	@PreAuthorize("hasAuthority('ORG_UNIT_READ')")
+	@PreAuthorize("hasAuthority('" + ORG_UNIT_READ + "')")
 	List<TenantResponse> listTenants() {
 		return tenantService.listTenants();
 	}
 
 	@GetMapping("/{id}")
-	@PreAuthorize("hasAuthority('ORG_UNIT_READ')")
+	@PreAuthorize("hasAuthority('" + ORG_UNIT_READ + "')")
 	TenantResponse getTenant(@PathVariable UUID id) {
 		return tenantService.getTenant(id);
 	}
 
 	@PutMapping("/{id}")
-	@PreAuthorize("hasAuthority('ORG_UNIT_WRITE')")
+	@PreAuthorize("hasAuthority('" + ORG_UNIT_WRITE + "')")
 	TenantResponse updateTenant(@PathVariable UUID id, @Valid @RequestBody UpdateTenantRequest request) {
 		return tenantService.updateTenant(id, request);
 	}
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('ORG_UNIT_WRITE')")
+	@PreAuthorize("hasAuthority('" + ORG_UNIT_WRITE + "')")
 	TenantResponse createTenant(@Valid @RequestBody CreateTenantRequest request) {
 		return tenantService.createTenant(request);
 	}

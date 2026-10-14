@@ -1,4 +1,4 @@
--- Migration: V37__create_manual_punch_adjustments.sql
+-- Migration: V43__create_manual_punch_adjustments.sql
 -- Module: attendance
 
 -- Log thô là bất biến: nhập tay là bản ghi MỚI (nguồn MANUAL) và "sửa/xóa" là bản ghi hủy riêng, không đụng vào log gốc.

@@ -1,4 +1,4 @@
--- Migration: V32__create_payroll.sql
+-- Migration: V39__create_payroll.sql
 -- Module: payroll
 
 CREATE TABLE payroll_components (

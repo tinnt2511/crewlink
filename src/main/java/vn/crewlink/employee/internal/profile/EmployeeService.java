@@ -1,6 +1,8 @@
 package vn.crewlink.employee.internal.profile;
 
 import vn.crewlink.employee.internal.access.EmployeeAccess;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 
 import java.util.List;
@@ -48,7 +50,7 @@ class EmployeeService {
 				request.avatarUrl(),
 				request.hiredAt()));
 		employee.updateIdentity(request.address(), cipher.encrypt(request.nationalId(), employee.getId()), true);
-		audit.record(employee.getTenantId(), "EMPLOYEE", employee.getId(), "CREATED",
+		audit.record(employee.getTenantId(), AuditEntityTypes.EMPLOYEE, employee.getId(), AuditActions.CREATED,
 				Set.of("code", "fullName", "birthDate", "phone", "email", "avatarUrl", "hiredAt", "address", "nationalId"));
 
 		return mapper.toResponse(employee, cipher.decrypt(employee.getNationalIdEnc(), employee.getId()));
@@ -79,7 +81,7 @@ class EmployeeService {
 				request.status());
 
 		employee.updateIdentity(request.address(), cipher.encrypt(request.nationalId(), employee.getId()), request.nationalId() != null);
-		if (!changed.isEmpty()) audit.record(employee.getTenantId(), "EMPLOYEE", id, "UPDATED", changed);
+		if (!changed.isEmpty()) audit.record(employee.getTenantId(), AuditEntityTypes.EMPLOYEE, id, AuditActions.UPDATED, changed);
 		return mapper.toResponse(employee, cipher.decrypt(employee.getNationalIdEnc(), employee.getId()));
 	}
 
@@ -119,7 +121,7 @@ class EmployeeService {
 		if (employee.isSocialEmailVisible() != request.email()) changed.add("socialEmailVisible");
 		if (employee.isSocialBirthDateVisible() != request.birthDate()) changed.add("socialBirthDateVisible");
 		employee.updateSocialVisibility(request.phone(), request.email(), request.birthDate());
-		if (!changed.isEmpty()) audit.record(employee.getTenantId(), "EMPLOYEE", id, "UPDATED", changed);
+		if (!changed.isEmpty()) audit.record(employee.getTenantId(), AuditEntityTypes.EMPLOYEE, id, AuditActions.UPDATED, changed);
 		return new SocialVisibilityResponse(employee.isSocialPhoneVisible(), employee.isSocialEmailVisible(),
 				employee.isSocialBirthDateVisible());
 	}

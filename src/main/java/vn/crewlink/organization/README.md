@@ -218,3 +218,17 @@ Chạy toàn bộ gate bằng JDK 25: `./mvnw clean verify`.
 ## Public query cho module nghiệp vụ
 
 `OrganizationQuery` cho phép lấy tên tenant (`tenantName`) để sinh hợp đồng và geofence công trình (`workSiteFence`) để xác minh chấm công GPS. Bản ghi trả về chỉ gồm định danh, trạng thái, tọa độ và bán kính cần thiết; dữ liệu gốc vẫn trong PostgreSQL của organization. Module khác không import `organization.internal`.
+
+## Chế độ công ty (một công ty / nhiều công ty)
+
+Cấu hình triển khai `crewlink.organization.company-mode` (env `CREWLINK_COMPANY_MODE`),
+enum `CompanyMode`, mặc định `MULTIPLE`:
+
+- `SINGLE`: chỉ một công ty — công ty mặc định luôn là công ty tạo sớm nhất (`created_at, id`).
+- `MULTIPLE`: nhiều công ty (tenants) — công ty mặc định là công ty của nhân viên đăng nhập;
+  chưa có nhân viên/công ty thì dùng công ty đầu tiên.
+
+Dùng cấu hình triển khai (không phải `SettingKey`) vì đây là thuộc tính toàn hệ thống,
+không thuộc về một tenant hay user. `OrganizationQuery` thêm `companyMode()`,
+`firstCompany()` và `company(UUID)`. Endpoint tổng hợp nằm ở module employee
+(`GET /api/me/company-context`, xem README employee) vì cần tenant của nhân viên.

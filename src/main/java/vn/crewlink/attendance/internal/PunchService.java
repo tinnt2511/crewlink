@@ -13,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendanceIngest;
 import vn.crewlink.attendance.AttendancePunchAccepted;
 import vn.crewlink.attendance.AttendancePermissions;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.organization.OrganizationQuery;
@@ -106,7 +108,7 @@ class PunchService implements AttendanceIngest {
 		AttendancePunch saved = punches.save(new AttendancePunch(input.tenantId(), input.employeeId(), input.workSiteId(),
 				input.source(), input.direction(), input.externalEventId(), input.occurredAt(),
 				input.latitude(), input.longitude(), actor));
-		audit.record(input.tenantId(), "ATTENDANCE_PUNCH", saved.getId(), "CREATED",
+		audit.record(input.tenantId(), AuditEntityTypes.ATTENDANCE_PUNCH, saved.getId(), AuditActions.CREATED,
 				Set.of("employeeId", "workSiteId", "source", "direction", "occurredAt"));
 		events.publishEvent(new AttendancePunchAccepted(input.tenantId(), saved.getId(), input.employeeId(), input.occurredAt()));
 		return saved;

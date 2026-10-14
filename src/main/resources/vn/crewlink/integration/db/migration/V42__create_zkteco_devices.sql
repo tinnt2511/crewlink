@@ -1,4 +1,4 @@
--- Migration: V36__create_zkteco_devices.sql
+-- Migration: V42__create_zkteco_devices.sql
 -- Module: integration
 
 CREATE TABLE integration_zk_devices (

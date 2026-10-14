@@ -3,7 +3,9 @@ package vn.crewlink.organization;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,7 +15,29 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class OrganizationQuery {
 	private final JdbcTemplate jdbc;
-	public OrganizationQuery(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+	private final CompanyMode companyMode;
+	public OrganizationQuery(JdbcTemplate jdbc,
+			@Value("${crewlink.organization.company-mode:MULTIPLE}") CompanyMode companyMode) {
+		this.jdbc = jdbc;
+		this.companyMode = companyMode;
+	}
+
+	public record Company(UUID id, String code, String name) {}
+
+	/** Chế độ triển khai: một công ty duy nhất hay nhiều công ty (tenants). */
+	public CompanyMode companyMode() { return companyMode; }
+
+	/** Công ty tạo sớm nhất — công ty mặc định khi hệ thống chỉ có một công ty hoặc nhân viên chưa thuộc công ty nào. */
+	public Optional<Company> firstCompany() {
+		return jdbc.query("SELECT id, code, name FROM tenants ORDER BY created_at, id LIMIT 1", COMPANY).stream().findFirst();
+	}
+
+	public Optional<Company> company(UUID id) {
+		return jdbc.query("SELECT id, code, name FROM tenants WHERE id = ?", COMPANY, id).stream().findFirst();
+	}
+
+	private static final org.springframework.jdbc.core.RowMapper<Company> COMPANY = (rs, n) ->
+			new Company(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3));
 
 	public UUID tenantOfUnit(UUID id) { return tenant("org_units", id); }
 	public UUID tenantOfWorkSite(UUID id) { return tenant("work_sites", id); }

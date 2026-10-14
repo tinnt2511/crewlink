@@ -53,7 +53,7 @@ PostgreSQL Testcontainers và Awaitility cho event giải trình. Chạy
 
 ## Engine công ngày (TS-01, TS-02, TS-03)
 
-`V33__create_attendance_daily.sql` thêm `break_minutes`/`tolerance_minutes` cho mẫu ca, bảng `attendance_daily` (unique `employee_id, work_date`) và các cột tổng hợp OT/đêm/đi muộn/nghỉ phép vào `attendance_month_lines`.
+`V40__create_attendance_daily.sql` thêm `break_minutes`/`tolerance_minutes` cho mẫu ca, bảng `attendance_daily` (unique `employee_id, work_date`) và các cột tổng hợp OT/đêm/đi muộn/nghỉ phép vào `attendance_month_lines`.
 
 **Công ngày là dữ liệu dẫn xuất**: `DailyCalculator` là hàm thuần (không DB, không trạng thái) từ ca + log + đơn đã duyệt + ngày lễ ra kết quả; `DailyAttendanceService` nạp dữ liệu rồi upsert. Không có API sửa trực tiếp — sửa nguyên nhân (log/đơn/lịch) rồi tính lại.
 
@@ -82,7 +82,7 @@ Test: `DailyCalculatorTest` (thuần, không cần Docker) và `DailyAttendanceI
 
 ## Xác nhận bảng công: tổ trưởng → quản lý → HR chốt (TS-05)
 
-`V34__create_timesheet_reviews.sql` thêm `attendance_timesheet_reviews` (mỗi **đơn vị tổ chức × tháng**, unique) và `attendance_disputes`. Quyền mới `ATTENDANCE_CONFIRM` chỉ là cổng vào; **người được xác nhận quyết định theo cây tổ chức**, không theo role cố định:
+`V41__create_timesheet_reviews.sql` thêm `attendance_timesheet_reviews` (mỗi **đơn vị tổ chức × tháng**, unique) và `attendance_disputes`. Quyền mới `ATTENDANCE_CONFIRM` chỉ là cổng vào; **người được xác nhận quyết định theo cây tổ chức**, không theo role cố định:
 - Cấp 1 (tổ trưởng): `employee_id` của tài khoản là `head_employee_id` của đơn vị tại cuối kỳ.
 - Cấp 2 (quản lý): là trưởng của một đơn vị **cấp trên** (đi ngược `parent_id`, tối đa 20 cấp) tại cuối kỳ.
 - HR (`ATTENDANCE_CONFIGURE` COMPANY) xác nhận thay ở cả hai cấp **bắt buộc có lý do** (lưu `*_on_behalf_reason`, có audit) — dùng khi đơn vị chưa có trưởng.
@@ -109,7 +109,7 @@ Chưa làm: thông báo đẩy/Zalo cho tổ trưởng và nhân viên (ES-04), 
 
 ## Nhập/sửa log tay (AT-08)
 
-Tuân thủ nguyên tắc "log thô bất biến": **không UPDATE/DELETE log gốc**. `V37__create_manual_punch_adjustments.sql` thêm nguồn `MANUAL` cho `attendance_punches` và hai bảng append-only: `attendance_manual_entries` (log nào là nhập tay, lý do, ai nhập, thay thế log nào) và `attendance_punch_voids` (log nào bị hủy, lý do, ai hủy; unique theo log).
+Tuân thủ nguyên tắc "log thô bất biến": **không UPDATE/DELETE log gốc**. `V43__create_manual_punch_adjustments.sql` thêm nguồn `MANUAL` cho `attendance_punches` và hai bảng append-only: `attendance_manual_entries` (log nào là nhập tay, lý do, ai nhập, thay thế log nào) và `attendance_punch_voids` (log nào bị hủy, lý do, ai hủy; unique theo log).
 - **Nhập tay** (`POST /punches/manual`): log mới nguồn `MANUAL` do HR nhập; bỏ qua kiểm geofence/công trình và giới hạn 7 ngày của cổng ingest, nhưng vẫn kiểm: nhân viên đang hoạt động trong tenant, không ở tương lai (quá 5 phút), không trước ngày vào làm, không lùi quá 366 ngày, **tháng chưa chốt** (khóa advisory cùng cách PunchService). Công trình lấy từ điều động hiệu lực tại ngày đó (có thể trống). Nguồn `MANUAL` không đi qua `AttendanceIngest` nên không thể giả mạo từ adapter/thiết bị.
 - **Hủy** (`POST /punches/{id}/void`) tạo bản ghi hủy; log gốc còn nguyên. Mọi truy vấn tính công (công ngày, chốt tháng, danh sách, xuất báo cáo, tính chiều AUTO_TOGGLE của máy chấm công) **loại log đã hủy**. Log bị hủy không thể hủy lại; máy gửi lại log cũ vẫn trùng id nên không "sống lại".
 - **Sửa** (`POST /punches/{id}/correct`) = hủy log gốc + tạo log MANUAL thay thế trong một transaction (chiều giữ nguyên nếu không gửi).
@@ -129,7 +129,7 @@ Test: `ManualPunchIntegrationTest` (quyền, lý do, giờ tương lai, nhập t
 
 ## Chấm công Wifi nội bộ và QR động (AT-03)
 
-`V38__create_wifi_and_qr_kiosks.sql`: `attendance_site_wifi` (BSSID chuẩn hóa chữ thường `aa:bb:..`, unique theo tenant nên suy ra được công trình từ BSSID) và `attendance_kiosks`. Cả hai kênh chỉ là **bằng chứng "đang ở công trình"**, việc ghi log vẫn đi qua `PunchService.selfService` (nguồn `WIFI`/`QR`, nhân viên lấy từ JWT, thời điểm lấy từ server, id sự kiện idempotent do client gửi) nên luật điều động, tháng đã chốt và 7 ngày giống GPS.
+`V44__create_wifi_and_qr_kiosks.sql`: `attendance_site_wifi` (BSSID chuẩn hóa chữ thường `aa:bb:..`, unique theo tenant nên suy ra được công trình từ BSSID) và `attendance_kiosks`. Cả hai kênh chỉ là **bằng chứng "đang ở công trình"**, việc ghi log vẫn đi qua `PunchService.selfService` (nguồn `WIFI`/`QR`, nhân viên lấy từ JWT, thời điểm lấy từ server, id sự kiện idempotent do client gửi) nên luật điều động, tháng đã chốt và 7 ngày giống GPS.
 - **Wifi** (`POST /punches/wifi {eventId, direction, bssid}`): BSSID phải được HR đăng ký cho một công trình và công trình đó phải là nơi nhân viên đang được điều động. **BSSID do ứng dụng khai báo nên có thể bị giả mạo** (trình duyệt web không đọc được BSSID; cần app di động); chỉ coi là bằng chứng yếu, nên kết hợp GPS/camera khi cần chống gian lận. BSSID lạ nhận cùng thông điệp lỗi để không dò được danh sách.
 - **QR động**: màn hình kiosk gọi `GET /api/kiosk/qr` (header `X-Kiosk-Key`, không JWT) mỗi vài giây để lấy mã `v1.<kioskId>.<cửa sổ>.<mac>` đổi mỗi **30 giây**; máy chủ nhận cửa sổ hiện tại và liền trước (tối đa ~60 giây). Nhân viên quét bằng app rồi gọi `POST /punches/qr {token, eventId, direction}`. MAC = HMAC-SHA256 với khóa dẫn xuất từ khóa gốc (`crewlink.attendance.qr-key`, mặc định dùng `crewlink.jwt.secret` — **nên đặt khóa riêng**) + id kiosk + `key_version`, nên không lưu bí mật ký. Key kiosk chỉ lưu dạng băm SHA-256 và chỉ hiện một lần khi tạo/xoay; xoay key tăng version làm key cũ và mọi mã đã phát hết hiệu lực. Kiosk bị tắt hoặc thuộc tenant khác bị từ chối như mã sai.
 - **Giới hạn đã biết**: QR không gắn với người quét — ai chụp màn hình gửi đồng nghiệp trong ≤60 giây vẫn dùng được (giảm thiểu bằng thời hạn ngắn, ràng buộc công trình điều động, báo cáo bất thường; nên bật kèm GPS/camera ở công trình rủi ro). Chưa có app quét QR/đọc BSSID, chưa có kiosk chấm công cho người không có smartphone (AT-07), chưa có giới hạn tần suất cho `/api/kiosk/qr`.

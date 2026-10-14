@@ -31,12 +31,7 @@ public class ModularDatabaseSeederRunner implements ApplicationRunner {
 
 	private static final Logger log = LoggerFactory.getLogger(ModularDatabaseSeederRunner.class);
 
-	private static final List<String> SEED_ORDER = List.of(
-			"seed_setting.sql",
-			"seed_organization.sql",
-			"seed_employee.sql",
-			"seed_iam.sql",
-			"seed_storage.sql");
+	private final List<String> moduleOrder = ModuleOrder.load();
 
 	private final DataSource dataSource;
 
@@ -55,10 +50,9 @@ public class ModularDatabaseSeederRunner implements ApplicationRunner {
 			return;
 		}
 
-		// Seeder phụ thuộc nhau qua khóa ngoại (positions -> org_units...), nên chạy theo thứ tự cố định
-		// (khớp `crew seed`); file không nằm trong danh sách chạy sau cùng, theo tên file.
-		Arrays.sort(seederFiles, Comparator.comparingInt(ModularDatabaseSeederRunner::orderOf)
-				.thenComparing(Resource::getFilename));
+		// Seeder phụ thuộc nhau qua khóa ngoại (positions -> org_units...), nên chạy theo thứ tự module
+		// khai báo trong module-order.txt (khớp `crew seed`); cùng module thì theo tên file.
+		Arrays.sort(seederFiles, Comparator.comparingInt(this::orderOf).thenComparing(Resource::getFilename));
 
 		try (var connection = dataSource.getConnection()) {
 			for (Resource resource : seederFiles) {
@@ -77,9 +71,13 @@ public class ModularDatabaseSeederRunner implements ApplicationRunner {
 		}
 	}
 
-	private static int orderOf(Resource resource) {
-		int index = SEED_ORDER.indexOf(resource.getFilename());
-		return index >= 0 ? index : SEED_ORDER.size();
+	private int orderOf(Resource resource) {
+		try {
+			return ModuleOrder.indexOf(moduleOrder, ModuleOrder.moduleOf(resource.getURI().toString()));
+		}
+		catch (IOException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	// Spring ScriptUtils ném lỗi với script không có câu lệnh nào (chỉ comment), nên bỏ qua các file đó.

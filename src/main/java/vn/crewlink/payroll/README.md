@@ -33,7 +33,7 @@ Bộ mẫu chuẩn gồm lương theo công (cộng ngày nghỉ hưởng lươn
 
 ## III. Triển khai nội bộ
 
-- Migration `V32__create_payroll.sql`: `payroll_components`, `payroll_component_versions`, `payroll_runs` (unique tenant+năm+tháng), `payroll_payslips` (unique run+employee), `payroll_payslip_lines` (`inputs` JSONB).
+- Migration `V39__create_payroll.sql`: `payroll_components`, `payroll_component_versions`, `payroll_runs` (unique tenant+năm+tháng), `payroll_payslips` (unique run+employee), `payroll_payslip_lines` (`inputs` JSONB).
 - Aggregate: `PayComponent`, `PayComponentVersion`, `PayrollRun`, `Payslip`, `PayslipLine` đều extend `BaseEntity`.
 - `ComponentService` (cấu hình/validate công thức, bộ mẫu chuẩn), `PayrollRunService` (tính, khóa, truy vấn), `Formula` (parser/evaluator/topo sort, thuần Java, test độc lập).
 

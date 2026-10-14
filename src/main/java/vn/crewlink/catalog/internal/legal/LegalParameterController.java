@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.crewlink.catalog.LegalParameterView;
+import static vn.crewlink.catalog.CatalogPermissions.LEGAL_PARAMETER_READ;
+import static vn.crewlink.catalog.CatalogPermissions.LEGAL_PARAMETER_WRITE;
 
 @RestController
 @RequestMapping("/api/catalog/tenants/{tenantId}/legal-parameters")
@@ -23,17 +25,17 @@ class LegalParameterController {
 	private final LegalParameterService service;
 	LegalParameterController(LegalParameterService service) { this.service = service; }
 	@GetMapping
-	@PreAuthorize("hasAuthority('LEGAL_PARAMETER_READ')")
+	@PreAuthorize("hasAuthority('" + LEGAL_PARAMETER_READ + "')")
 	List<LegalParameterView> at(@PathVariable UUID tenantId,
 			@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate atDate) {
 		return service.at(tenantId, atDate);
 	}
 	@GetMapping("/history")
-	@PreAuthorize("hasAuthority('LEGAL_PARAMETER_READ')")
+	@PreAuthorize("hasAuthority('" + LEGAL_PARAMETER_READ + "')")
 	List<LegalParameterView> history(@PathVariable UUID tenantId) { return service.history(tenantId); }
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	@PreAuthorize("hasAuthority('LEGAL_PARAMETER_WRITE')")
+	@PreAuthorize("hasAuthority('" + LEGAL_PARAMETER_WRITE + "')")
 	LegalParameterView create(@PathVariable UUID tenantId, @Valid @RequestBody LegalParameterRequest request) {
 		return service.create(tenantId, request);
 	}

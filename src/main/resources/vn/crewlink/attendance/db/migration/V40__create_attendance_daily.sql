@@ -1,4 +1,4 @@
--- Migration: V33__create_attendance_daily.sql
+-- Migration: V40__create_attendance_daily.sql
 -- Module: attendance
 
 ALTER TABLE attendance_shift_patterns

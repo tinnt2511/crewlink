@@ -1,4 +1,4 @@
--- Migration: V38__create_wifi_and_qr_kiosks.sql
+-- Migration: V44__create_wifi_and_qr_kiosks.sql
 -- Module: attendance
 
 -- Wifi nội bộ của công trình: nhân viên chấm bằng BSSID của điểm truy cập đang kết nối.

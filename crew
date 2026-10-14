@@ -20,11 +20,18 @@ RESOURCES_DIR="${REPO_DIR}/src/main/resources"
 MODULE_BASE_DIR="${RESOURCES_DIR}/vn/crewlink"
 EXPORTS_DIR="${REPO_DIR}/exports"
 
-VALID_MODULES=("organization" "employee" "iam" "platform" "graph" "storage" "catalog" "workflow" "audit" "integration" "contract" "attendance" "leave" "signature")
+# Danh sách module (theo thứ tự khởi tạo) lấy từ module-order.txt — nguồn duy nhất
+VALID_MODULES=()
+while IFS= read -r _m; do
+    [[ -z "$_m" || "$_m" == \#* ]] || VALID_MODULES+=("$_m")
+done < "${MODULE_BASE_DIR}/platform/module-order.txt"
 
 function check_java_env() {
     if [[ -z "$JAVA_HOME" && -d "/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home" ]]; then
         export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
+    fi
+    if [[ -n "$JAVA_HOME" ]]; then
+        export PATH="$JAVA_HOME/bin:$PATH"
     fi
 }
 
@@ -41,6 +48,7 @@ function print_help() {
     echo "  crew up                          Bật hạ tầng Docker (Postgres, Redis, Neo4j, SeaweedFS)"
     echo "  crew down                        Tắt hạ tầng Docker"
     echo "  crew run                         Khởi chạy ứng dụng Spring Boot (port 8088)"
+    echo "  crew fe                          Khởi chạy ứng dụng Frontend React/Vite (port 5173)"
     echo "  crew test                        Chạy toàn bộ test suites (Testcontainers)"
     echo ""
     echo "🗄️ DATABASE & MIGRATION (Flyway):"
@@ -116,6 +124,11 @@ case "$1" in
         ./mvnw spring-boot:run
         ;;
 
+    "fe"|"frontend"|"dev:fe")
+        cd "${REPO_DIR}/../crewlink-web"
+        npm run dev
+        ;;
+
     "test")
         cd "${REPO_DIR}"
         check_java_env
@@ -179,13 +192,15 @@ EOF
         ;;
 
     "seed"|"db:seed"|"db-seed")
-        SEED_FILES=(
-            "${MODULE_BASE_DIR}/platform/db/seeder/seed_setting.sql"
-            "${MODULE_BASE_DIR}/organization/db/seeder/seed_organization.sql"
-            "${MODULE_BASE_DIR}/employee/db/seeder/seed_employee.sql"
-            "${MODULE_BASE_DIR}/iam/db/seeder/seed_iam.sql"
-            "${MODULE_BASE_DIR}/storage/db/seeder/seed_storage.sql"
-        )
+        # Thứ tự module lấy từ module-order.txt (nguồn duy nhất, dùng chung với seeder Java)
+        ORDER_FILE="${MODULE_BASE_DIR}/platform/module-order.txt"
+        SEED_FILES=()
+        while IFS= read -r mod; do
+            [[ -z "$mod" || "$mod" == \#* ]] && continue
+            for f in "${MODULE_BASE_DIR}/${mod}/db/seeder/"*.sql; do
+                [[ -f "$f" ]] && SEED_FILES+=("$f")
+            done
+        done < "$ORDER_FILE"
         for seed_file in "${SEED_FILES[@]}"; do
             if [[ ! -f "$seed_file" ]]; then
                 echo "❌ Không tìm thấy file seed tại: $seed_file"

@@ -366,3 +366,13 @@ thay đổi, không chứa CCCD/số điện thoại/giá trị PII. Nếu audit
 `GET /api/employees/{employeeId}/assignments` trả timeline điều động theo
 `effectiveFrom` giảm dần, nhận tùy chọn `from`/`to` và áp dụng
 `EMPLOYEE_ASSIGNMENT_READ` cùng data scope. Bản ghi đã đóng vẫn được giữ nguyên.
+
+## Công ty mặc định cho phiên làm việc
+
+`GET /api/me/company-context` (chỉ cần đăng nhập) trả
+`{mode, source, companyId, companyCode, companyName}` để frontend luôn có một công ty mặc định.
+`mode` lấy từ `crewlink.organization.company-mode` (xem README organization).
+`SINGLE` → công ty đầu tiên (`source=FIRST`). `MULTIPLE` → tenant của nhân viên gắn với
+tài khoản (`source=EMPLOYEE`), không có thì công ty đầu tiên; hệ thống chưa có công ty
+nào thì `companyId=null`. Test: `CompanyContextIntegrationTest`,
+`CompanyContextSingleModeIntegrationTest`.
