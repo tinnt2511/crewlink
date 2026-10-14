@@ -18,4 +18,3 @@ integration
 graph
 salary
 payroll
-notification

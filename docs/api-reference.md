@@ -199,12 +199,6 @@ lịch sử. `POST /assignments` đóng assignment hiện tại rồi tạo assi
 | POST | `/api/attendance/tenants/{tenantId}/disputes` | `ATTENDANCE_PUNCH` | `{workDate, reason}` |
 | GET | `/api/attendance/tenants/{tenantId}/disputes?year=&month=` | `ATTENDANCE_PUNCH` hoặc `ATTENDANCE_READ` | — |
 | POST | `/api/attendance/tenants/{tenantId}/disputes/{id}/resolve` | `ATTENDANCE_CONFIRM` | `{outcome: ACCEPTED|REJECTED, note}` |
-| GET | `/api/notifications/me?tenantId=&status=&page=&size=` | JWT | — |
-| GET | `/api/notifications/me/unread-count?tenantId=` | JWT | — |
-| POST | `/api/notifications/me/{historyId}/read?tenantId=` | JWT | — |
-| POST | `/api/notifications/me/read-all?tenantId=` | JWT | — |
-| GET / PUT | `/api/notifications/me/preferences?tenantId=` | JWT | `{inAppEnabled?, mailEnabled, pushEnabled}` |
-| POST / DELETE | `/api/notifications/me/push-tokens` | JWT | `PushTokenRequest` |
 | POST | `/api/leave/tenants/{tenantId}/requests` | `LEAVE_REQUEST` | `SubmitLeaveRequest` |
 | GET | `/api/leave/tenants/{tenantId}/employees/{employeeId}/requests?year=2026` | `LEAVE_READ` | — |
 | GET | `/api/leave/tenants/{tenantId}/employees/{employeeId}/balance?year=2026` | `LEAVE_READ` | — |

@@ -7,7 +7,6 @@ import java.io.ByteArrayOutputStream;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -77,9 +76,8 @@ class IntegrationApiTest extends AbstractIntegrationTest {
 		assertThat(rest.postForEntity(base() + "/webhooks", auth(Map.of("eventType", "attendance.punch.accepted",
 				"targetUrl", "http://localhost/events")), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 		String event = UUID.randomUUID().toString();
-		// Postgres timestamptz giữ microsecond; nanos của Instant.now() trên Windows làm replay lệch equals.
 		var body = Map.of("employeeId", employee, "workSiteId", site, "source", "DEVICE", "direction", "IN",
-				"externalEventId", event, "occurredAt", Instant.now().truncatedTo(ChronoUnit.MICROS).toString());
+				"externalEventId", event, "occurredAt", Instant.now().toString());
 		var response = rest.postForEntity(base() + "/attendance/events", auth(body), Map.class);
 		assertThat(response.getStatusCode()).as("%s", response.getBody()).isEqualTo(HttpStatus.CREATED);
 		assertThat(rest.postForEntity(base() + "/attendance/events", auth(body), Map.class).getBody().get("id"))

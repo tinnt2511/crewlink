@@ -3,7 +3,6 @@ package vn.crewlink.workflow.internal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
@@ -11,8 +10,6 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.platform.BusinessConflictException;
-import vn.crewlink.platform.NotificationCommand;
-import vn.crewlink.platform.NotificationService;
 import vn.crewlink.workflow.ApprovalFinished;
 import vn.crewlink.workflow.ApprovalGateway;
 import vn.crewlink.workflow.WorkflowPermissions;
@@ -27,13 +24,11 @@ class ApprovalService implements ApprovalGateway {
 	private final WorkflowMapper mapper;
 	private final WorkflowAccess access;
 	private final ApplicationEventPublisher events;
-	private final NotificationService notifications;
 	ApprovalService(FlowRepository flows, StepRepository steps, RequestRepository requests,
 			DecisionRepository decisions, DelegationRepository delegations, WorkflowMapper mapper,
-			WorkflowAccess access, ApplicationEventPublisher events, NotificationService notifications) {
+			WorkflowAccess access, ApplicationEventPublisher events) {
 		this.flows = flows; this.steps = steps; this.requests = requests; this.decisions = decisions;
 		this.delegations = delegations; this.mapper = mapper; this.access = access; this.events = events;
-		this.notifications = notifications;
 	}
 
 	@Override
@@ -49,10 +44,8 @@ class ApprovalService implements ApprovalGateway {
 			throw new IllegalArgumentException("Loại tài liệu hoặc ID không hợp lệ");
 		ApprovalFlow flow = flows.effective(tenantId, documentType, LocalDate.now())
 				.orElseThrow(() -> new BusinessConflictException("Chưa có luồng duyệt hiệu lực cho loại tài liệu"));
-		ApprovalRequest saved = requests.save(new ApprovalRequest(tenantId, flow.getId(),
-				documentType, documentId, access.userId()));
-		notifyCurrentAssignee(saved);
-		return mapper.toResponse(saved);
+		return mapper.toResponse(requests.save(new ApprovalRequest(tenantId, flow.getId(),
+				documentType, documentId, access.userId())));
 	}
 
 	@Transactional(readOnly = true)
@@ -102,31 +95,12 @@ class ApprovalService implements ApprovalGateway {
 			request.finish("APPROVED", now);
 		} else {
 			request.advance();
-			notifyCurrentAssignee(request);
 		}
 		if (!request.getStatus().equals("PENDING")) {
 			events.publishEvent(new ApprovalFinished(id, tenantId, request.getDocumentType(),
-					request.getDocumentId(), request.getStatus(), request.getRequesterUserId(), now));
+					request.getDocumentId(), request.getStatus(), now));
 		}
 		return mapper.toResponse(request);
-	}
-
-	private void notifyCurrentAssignee(ApprovalRequest request) {
-		ApprovalStep step = steps.findByFlowIdAndStepOrder(request.getFlowId(), request.getCurrentStep()).orElse(null);
-		if (step == null) {
-			return;
-		}
-		notifications.notify(new NotificationCommand(
-				request.getTenantId(),
-				step.getApproverUserId(),
-				"TASK_ASSIGNED",
-				Map.of(
-						"documentType", request.getDocumentType(),
-						"currentStep", String.valueOf(request.getCurrentStep())),
-				Map.of("path", "/workflow"),
-				null,
-				"workflow:task:" + request.getId() + ":step:" + request.getCurrentStep(),
-				null));
 	}
 
 	private ApprovalRequest find(UUID tenantId, UUID id) {

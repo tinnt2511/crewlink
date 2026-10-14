@@ -124,13 +124,6 @@
 			<version>${mapstruct.version}</version>
 		</dependency>
 
-		<!-- MAIL/PUSH/IN_APP signal. Test dùng double, không gọi SDK khi flag tắt. -->
-		<dependency>
-			<groupId>com.google.firebase</groupId>
-			<artifactId>firebase-admin</artifactId>
-			<version>9.4.3</version>
-		</dependency>
-
 		<!-- Argon2id password hashing -->
 		<dependency>
 			<groupId>org.bouncycastle</groupId>

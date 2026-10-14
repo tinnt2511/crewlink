@@ -4,7 +4,6 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
@@ -19,8 +18,6 @@ import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.leave.LeavePermissions;
 import vn.crewlink.leave.LeaveSettings;
 import vn.crewlink.platform.BusinessConflictException;
-import vn.crewlink.platform.NotificationCommand;
-import vn.crewlink.platform.NotificationService;
 import vn.crewlink.platform.SettingService;
 import vn.crewlink.workflow.ApprovalFinished;
 import vn.crewlink.workflow.ApprovalGateway;
@@ -37,13 +34,12 @@ class LeaveService {
 	private final AuditTrail audit;
 	private final JdbcTemplate jdbc;
 	private final org.springframework.context.ApplicationEventPublisher events;
-	private final NotificationService notifications;
 	LeaveService(LeaveRequestRepository requests, LeaveMapper mapper, LeaveAccess access, EmployeeQuery employees,
 			SettingService settings, ApprovalGateway approvals, AuditTrail audit, JdbcTemplate jdbc,
-			org.springframework.context.ApplicationEventPublisher events, NotificationService notifications) {
+			org.springframework.context.ApplicationEventPublisher events) {
 		this.requests = requests; this.mapper = mapper; this.access = access; this.employees = employees;
 		this.settings = settings; this.approvals = approvals; this.audit = audit; this.jdbc = jdbc;
-		this.events = events; this.notifications = notifications;
+		this.events = events;
 	}
 	@Transactional
 	LeaveView submit(UUID tenantId, SubmitLeaveRequest input) {
@@ -144,21 +140,6 @@ class LeaveService {
 		// Công ngày của các ngày trong đơn phải tính lại theo kết quả duyệt.
 		events.publishEvent(new vn.crewlink.leave.LeaveDecided(event.tenantId(), request.getEmployeeId(), request.getKind(),
 				request.getStartDate(), request.getEndDate(), event.outcome()));
-		if (event.requesterUserId() != null) {
-			notifications.notify(new NotificationCommand(
-					event.tenantId(),
-					event.requesterUserId(),
-					"LEAVE_DECISION",
-					Map.of(
-							"outcome", event.outcome(),
-							"kind", request.getKind(),
-							"startDate", request.getStartDate().toString(),
-							"endDate", request.getEndDate().toString()),
-					Map.of("path", "/leave"),
-					null,
-					"leave:decision:" + request.getId() + ":" + event.outcome(),
-					null));
-		}
 	}
 	private void lock(UUID tenantId, UUID employeeId, int year) {
 		jdbc.execute("SELECT pg_advisory_xact_lock(" + ((long) tenantId.hashCode() << 32 | (employeeId.hashCode() ^ year) & 0xffffffffL) + ")");
