@@ -24,7 +24,7 @@ EXPORTS_DIR="${REPO_DIR}/exports"
 VALID_MODULES=()
 while IFS= read -r _m; do
     [[ -z "$_m" || "$_m" == \#* ]] || VALID_MODULES+=("$_m")
-done < "${MODULE_BASE_DIR}/platform/module-order.txt"
+done < <(cat "${MODULE_BASE_DIR}/platform/module-order.txt" 2>/dev/null || true)
 
 function check_java_env() {
     if [[ -z "$JAVA_HOME" && -d "/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home" ]]; then
@@ -136,6 +136,12 @@ case "$1" in
         ;;
 
     "upgrade")
+        CREW_JAR="${CREW_JAR:-/app/app.jar}"
+        if [[ ! -f "${REPO_DIR}/mvnw" && -f "$CREW_JAR" ]]; then
+            # Chạy trong Docker image: không có source/mvnw, chạy thẳng từ jar đã build
+            exec java -cp "$CREW_JAR" -Dloader.main=vn.crewlink.platform.UpgradeApplication \
+                org.springframework.boot.loader.launch.PropertiesLauncher "${@:2}"
+        fi
         cd "${REPO_DIR}"
         check_java_env
         ./mvnw spring-boot:run -Dstart-class=vn.crewlink.platform.UpgradeApplication
