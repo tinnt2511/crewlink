@@ -40,3 +40,12 @@ interface DailyAttendanceRepository extends JpaRepository<DailyAttendance, UUID>
 	List<DailyAttendance> findByTenantIdAndWorkDateBetween(UUID tenantId, LocalDate from, LocalDate to);
 	List<DailyAttendance> findByTenantIdAndEmployeeIdAndWorkDateBetweenOrderByWorkDate(UUID tenantId, UUID employeeId, LocalDate from, LocalDate to);
 }
+interface TimesheetReviewRepository extends JpaRepository<TimesheetReview, UUID> {
+	Optional<TimesheetReview> findByTenantIdAndOrgUnitIdAndYearAndMonth(UUID tenantId, UUID orgUnitId, int year, int month);
+	List<TimesheetReview> findByTenantIdAndYearAndMonth(UUID tenantId, int year, int month);
+}
+interface TimesheetDisputeRepository extends JpaRepository<TimesheetDispute, UUID> {
+	Optional<TimesheetDispute> findByIdAndTenantId(UUID id, UUID tenantId);
+	List<TimesheetDispute> findByTenantIdAndWorkDateBetweenOrderByWorkDate(UUID tenantId, LocalDate from, LocalDate to);
+	boolean existsByTenantIdAndOrgUnitIdAndWorkDateBetweenAndStatus(UUID tenantId, UUID orgUnitId, LocalDate from, LocalDate to, String status);
+}

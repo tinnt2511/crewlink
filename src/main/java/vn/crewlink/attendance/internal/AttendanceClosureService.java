@@ -33,14 +33,15 @@ class AttendanceClosureService {
 	private final SettingService settings;
 	private final AuditTrail audit;
 	private final DailyAttendanceService daily;
+	private final TimesheetReviewService reviewService;
 	AttendanceClosureService(AttendanceMonthClosureRepository closures, AttendanceMonthLineRepository lines,
 			AttendancePunchRepository punches, AttendanceExplanationRepository explanations,
 			AttendanceMapper mapper, AttendanceAccess access, AttendanceMonthGuard guard,
-			SettingService settings, AuditTrail audit, DailyAttendanceService daily) {
+			SettingService settings, AuditTrail audit, DailyAttendanceService daily, TimesheetReviewService reviewService) {
 		this.closures = closures; this.lines = lines; this.punches = punches;
 		this.explanations = explanations; this.mapper = mapper; this.access = access;
 		this.guard = guard; this.settings = settings; this.audit = audit;
-		this.daily = daily;
+		this.daily = daily; this.reviewService = reviewService;
 	}
 	@Transactional
 	MonthClosureView close(UUID tenantId, CloseMonthRequest request) {
@@ -68,6 +69,7 @@ class AttendanceClosureService {
 			byEmployee.computeIfAbsent(punch.getEmployeeId(), ignored -> new ArrayList<>()).add(punch);
 		// Công ngày tính lần cuối ngay trước khi đóng băng để OT/đi muộn/nghỉ phép trong bảng công khớp đơn đã duyệt.
 		daily.recalculate(tenantId, null, first, last, true);
+		reviewService.requireConfirmedForClosure(tenantId, month);
 		Map<UUID, DailyAttendanceService.Totals> totals = daily.totals(tenantId, first, last);
 		Set<UUID> employeeIds = new HashSet<>(byEmployee.keySet()); employeeIds.addAll(excused.keySet()); employeeIds.addAll(totals.keySet());
 		AttendanceMonthClosure closure = closures.save(new AttendanceMonthClosure(tenantId, request.year(),

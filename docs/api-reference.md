@@ -179,6 +179,14 @@ lịch sử. `POST /assignments` đóng assignment hiện tại rồi tạo assi
 | GET | `/api/attendance/tenants/{tenantId}/daily?employeeId={uuid}&from=...&to=...` | `ATTENDANCE_READ` | — |
 | GET | `/api/attendance/tenants/{tenantId}/anomalies?from=...&to=...` | `ATTENDANCE_READ` | — |
 | POST | `/api/attendance/tenants/{tenantId}/daily/recalculate` | `ATTENDANCE_CONFIGURE` | `RecalculateRequest {from, to, employeeId?}` |
+| GET | `/api/attendance/tenants/{tenantId}/reviews?year=&month=` | `ATTENDANCE_CONFIRM` hoặc `ATTENDANCE_READ` | — |
+| GET | `/api/attendance/tenants/{tenantId}/reviews/{orgUnitId}/{year}/{month}/timesheet` | `ATTENDANCE_CONFIRM` hoặc `ATTENDANCE_READ` | — |
+| POST | `/api/attendance/tenants/{tenantId}/reviews/{orgUnitId}/{year}/{month}/team-confirm` | `ATTENDANCE_CONFIRM` (trưởng đơn vị) | `{onBehalfReason?}` |
+| POST | `/api/attendance/tenants/{tenantId}/reviews/{orgUnitId}/{year}/{month}/manager-confirm` | `ATTENDANCE_CONFIRM` (quản lý cấp trên) | `{onBehalfReason?}` |
+| POST | `/api/attendance/tenants/{tenantId}/reviews/{orgUnitId}/{year}/{month}/return` | `ATTENDANCE_CONFIRM` | `{reason}` |
+| POST | `/api/attendance/tenants/{tenantId}/disputes` | `ATTENDANCE_PUNCH` | `{workDate, reason}` |
+| GET | `/api/attendance/tenants/{tenantId}/disputes?year=&month=` | `ATTENDANCE_PUNCH` hoặc `ATTENDANCE_READ` | — |
+| POST | `/api/attendance/tenants/{tenantId}/disputes/{id}/resolve` | `ATTENDANCE_CONFIRM` | `{outcome: ACCEPTED|REJECTED, note}` |
 | POST | `/api/leave/tenants/{tenantId}/requests` | `LEAVE_REQUEST` | `SubmitLeaveRequest` |
 | GET | `/api/leave/tenants/{tenantId}/employees/{employeeId}/requests?year=2026` | `LEAVE_READ` | — |
 | GET | `/api/leave/tenants/{tenantId}/employees/{employeeId}/balance?year=2026` | `LEAVE_READ` | — |

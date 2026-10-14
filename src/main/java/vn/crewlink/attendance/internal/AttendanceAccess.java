@@ -29,4 +29,11 @@ class AttendanceAccess {
 				.filter(id -> id != null).findFirst()
 				.orElseThrow(() -> new AccessDeniedException("Tài khoản chưa liên kết nhân viên"));
 	}
+	boolean isCompany(String permission, UUID tenantId) {
+		return scopes.grants(permission).stream().anyMatch(g -> g.type().equals("COMPANY")
+				&& (g.scopeId() == null || tenantId.equals(g.scopeId())));
+	}
+	java.util.Optional<UUID> optionalEmployeeId(String permission) {
+		return scopes.grants(permission).stream().map(DataScopeService.Grant::employeeId).filter(id -> id != null).findFirst();
+	}
 }

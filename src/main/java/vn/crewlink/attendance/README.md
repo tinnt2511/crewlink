@@ -79,3 +79,30 @@ Quy tắc chính (hằng số trong `DailyCalculator`, tăng `VERSION` khi đổ
 **Giới hạn đã biết**: nghỉ nửa ngày chưa được mô hình hóa (đơn nghỉ tính theo ngày); giờ nghỉ giữa ca đặt cố định ở giữa ca; làm đêm tính theo thời gian có mặt, chưa tách phần OT không được duyệt; chốt tháng vẫn giữ kiểm tra cũ (thiếu log phải có giải trình) trước khi đóng băng.
 
 Test: `DailyCalculatorTest` (thuần, không cần Docker) và `DailyAttendanceIntegrationTest` (sự kiện log bất đồng bộ, OT cần đơn, nghỉ phép/giải trình, chốt tháng đóng băng tổng hợp).
+
+## Xác nhận bảng công: tổ trưởng → quản lý → HR chốt (TS-05)
+
+`V34__create_timesheet_reviews.sql` thêm `attendance_timesheet_reviews` (mỗi **đơn vị tổ chức × tháng**, unique) và `attendance_disputes`. Quyền mới `ATTENDANCE_CONFIRM` chỉ là cổng vào; **người được xác nhận quyết định theo cây tổ chức**, không theo role cố định:
+- Cấp 1 (tổ trưởng): `employee_id` của tài khoản là `head_employee_id` của đơn vị tại cuối kỳ.
+- Cấp 2 (quản lý): là trưởng của một đơn vị **cấp trên** (đi ngược `parent_id`, tối đa 20 cấp) tại cuối kỳ.
+- HR (`ATTENDANCE_CONFIGURE` COMPANY) xác nhận thay ở cả hai cấp **bắt buộc có lý do** (lưu `*_on_behalf_reason`, có audit) — dùng khi đơn vị chưa có trưởng.
+- Tách nhiệm vụ: người xác nhận cấp 2 không được trùng người đã xác nhận cấp 1 (so theo user).
+
+Trạng thái: `PENDING_TEAM` → (tổ trưởng) `TEAM_CONFIRMED` → (quản lý) `MANAGER_CONFIRMED`; quản lý/tổ trưởng/HR có thể **trả về** (kèm lý do) để về `PENDING_TEAM`. Chỉ thao tác với tháng đã kết thúc và chưa chốt.
+- Tổ trưởng chỉ xác nhận khi đơn vị **không còn ngày công bất thường** và không còn khiếu nại mở.
+- Xác nhận cấp 1 mở **thời hạn khiếu nại** `attendance.confirmation.dispute_hours` (mặc định 24h, 0 = không chờ); cấp 2 bị chặn trong thời hạn và khi còn khiếu nại mở.
+- Mỗi xác nhận lưu **hash SHA-256** của công ngày các thành viên đơn vị; dữ liệu đổi sau xác nhận (log, đơn, lịch…) làm xác nhận cấp 2 bị từ chối (409) và buộc trả về xác nhận lại. Thành viên đơn vị = người có điều động giao tháng, tính công theo đúng khoảng điều động.
+- **Khiếu nại** (`POST /disputes`): nhân viên khiếu nại ngày công của mình khi bảng công chưa được quản lý xác nhận và chưa quá thời hạn; một khiếu nại mở/ngày. Trưởng đơn vị, quản lý cấp trên hoặc HR xử lý `ACCEPTED`/`REJECTED` kèm ghi chú; `ACCEPTED` hủy xác nhận hiện có để làm lại sau khi HR chỉnh nguyên nhân (log/giải trình/lịch). Hệ thống **không tự sửa công**.
+- **HR chốt tháng** (`POST /month-closures`): khi `attendance.confirmation.required = true` mọi đơn vị có công ngày phải ở `MANAGER_CONFIRMED` và hash khớp dữ liệu sau lần tính lại cuối, nếu không 409. Mặc định `false` nên tenant chưa dùng luồng này không bị ảnh hưởng.
+
+| Method | Path (`/api/attendance/tenants/{tenantId}`) | Ai |
+|---|---|---|
+| GET | `/reviews?year&month` | HR/đọc công ty thấy tất cả; trưởng đơn vị/quản lý chỉ thấy đơn vị mình (kèm cờ `canTeamConfirm`, `canManagerConfirm`) |
+| GET | `/reviews/{orgUnitId}/{year}/{month}/timesheet` | Trưởng đơn vị, quản lý cấp trên, HR đọc |
+| POST | `/reviews/{orgUnitId}/{year}/{month}/team-confirm` `{onBehalfReason?}` | Tổ trưởng; HR thay |
+| POST | `/reviews/{orgUnitId}/{year}/{month}/manager-confirm` `{onBehalfReason?}` | Quản lý; HR thay |
+| POST | `/reviews/{orgUnitId}/{year}/{month}/return` `{reason}` | Trưởng đơn vị, quản lý, HR |
+| POST / GET | `/disputes` ; `/disputes?year&month` | Nhân viên (`ATTENDANCE_PUNCH`); xem: bản thân, đơn vị phụ trách hoặc HR |
+| POST | `/disputes/{id}/resolve` `{outcome, note}` | Trưởng đơn vị, quản lý, HR |
+
+Chưa làm: thông báo đẩy/Zalo cho tổ trưởng và nhân viên (ES-04), tự động leo thang khi quá hạn, xác nhận theo cụm nhiều đơn vị, chế độ ca/đơn vị có nhiều cấp quản lý trung gian bắt buộc. Test: `TimesheetReviewIntegrationTest` (phạm vi theo cây tổ chức, bất thường chặn xác nhận, khiếu nại, tách nhiệm vụ, hash đổi dữ liệu, bắt buộc xác nhận khi chốt).

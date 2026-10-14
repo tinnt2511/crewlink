@@ -36,6 +36,14 @@ public class EmployeeQuery {
 		}, (rs, n) -> new Summary(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
 				rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6)));
 	}
+	public record Placement(UUID employeeId, UUID orgUnitId, LocalDate effectiveFrom, LocalDate effectiveTo) {}
+	/** Điều động của nhân viên tenant giao với khoảng [from, to]; dùng để biết ai thuộc đơn vị nào trong kỳ. */
+	public java.util.List<Placement> placements(UUID tenantId, LocalDate from, LocalDate to) {
+		return jdbc.query("SELECT a.employee_id, a.org_unit_id, a.effective_from, a.effective_to FROM employee_assignments a "
+				+ "JOIN employees e ON e.id = a.employee_id WHERE e.tenant_id = ? AND a.effective_from <= ? "
+				+ "AND (a.effective_to IS NULL OR a.effective_to > ?)", (rs, n) -> new Placement(rs.getObject(1, UUID.class),
+				rs.getObject(2, UUID.class), rs.getObject(3, LocalDate.class), rs.getObject(4, LocalDate.class)), tenantId, to, from);
+	}
 	public Assignment assignmentAt(UUID id, LocalDate date) {
 		return jdbc.query("SELECT org_unit_id, work_site_id, effective_from, effective_to FROM employee_assignments "
 				+ "WHERE employee_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)",
