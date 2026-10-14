@@ -12,8 +12,9 @@ workflow
 audit
 signature
 contract
-attendance
 leave
+attendance
 integration
 graph
 salary
+payroll

@@ -15,6 +15,15 @@ public final class AuditEntityTypes {
 	public static final String WEBHOOK_SUBSCRIPTION = "WEBHOOK_SUBSCRIPTION";
 	public static final String EMPLOYEE = "EMPLOYEE";
 	public static final String LEAVE_REQUEST = "LEAVE_REQUEST";
+	public static final String ATTENDANCE_DAILY = "ATTENDANCE_DAILY";
+	public static final String ATTENDANCE_DISPUTE = "ATTENDANCE_DISPUTE";
+	public static final String ATTENDANCE_KIOSK = "ATTENDANCE_KIOSK";
+	public static final String ATTENDANCE_REVIEW = "ATTENDANCE_REVIEW";
+	public static final String ATTENDANCE_SITE_WIFI = "ATTENDANCE_SITE_WIFI";
+	public static final String PAYROLL_COMPONENT = "PAYROLL_COMPONENT";
+	public static final String PAYROLL_RUN = "PAYROLL_RUN";
+	public static final String ZK_DEVICE = "ZK_DEVICE";
+	public static final String ZK_PIN = "ZK_PIN";
 
 	private AuditEntityTypes() {
 	}

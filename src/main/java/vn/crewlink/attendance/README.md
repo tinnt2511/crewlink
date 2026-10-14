@@ -50,3 +50,95 @@ PostgreSQL Testcontainers và Awaitility cho event giải trình. Chạy
 ## Domain event và báo cáo tích hợp
 
 `AttendancePunchAccepted` được phát trong cùng transaction khi ghi punch mới; Spring Modulith chuyển tới subscriber sau commit. Bản ghi idempotent không phát lại event, tránh webhook trùng do client retry. `AttendanceReportQuery` là public API đọc các cột phi nhạy cảm để module integration xuất XLSX; kết quả giới hạn 100000 dòng. `AttendanceIngest` là contract cho adapter thiết bị xác thực từ module integration, không phải public unauthenticated HTTP endpoint.
+
+## Engine công ngày (TS-01, TS-02, TS-03)
+
+`V40__create_attendance_daily.sql` thêm `break_minutes`/`tolerance_minutes` cho mẫu ca, bảng `attendance_daily` (unique `employee_id, work_date`) và các cột tổng hợp OT/đêm/đi muộn/nghỉ phép vào `attendance_month_lines`.
+
+**Công ngày là dữ liệu dẫn xuất**: `DailyCalculator` là hàm thuần (không DB, không trạng thái) từ ca + log + đơn đã duyệt + ngày lễ ra kết quả; `DailyAttendanceService` nạp dữ liệu rồi upsert. Không có API sửa trực tiếp — sửa nguyên nhân (log/đơn/lịch) rồi tính lại.
+
+Quy tắc chính (hằng số trong `DailyCalculator`, tăng `VERSION` khi đổi luật):
+- **Gán log vào ngày**: mỗi ngày có cửa sổ `[bắt đầu ca − 4h, kết thúc ca + 6h)`; hai ca kề nhau chia ranh giới tại điểm giữa, ngày nghỉ lấy phần còn lại trong ngày dương lịch nhưng không lấn vào cửa sổ ca kề. Ca qua đêm tính về ngày bắt đầu ca. Log nằm ngoài mọi cửa sổ không được tính (cần HR nhập/giải trình).
+- **Giờ làm** = giao của `[vào, ra]` với ca, trừ giờ nghỉ đặt ở giữa ca (chỉ trừ phần có mặt). Vào/ra trong ngưỡng `tolerance_minutes` coi như đúng giờ; quá ngưỡng thì tính **toàn bộ** số phút muộn/sớm. Đơn LATE/EARLY đã duyệt hoàn lại số phút tương ứng.
+- **Ký hiệu công**: ≥90% giờ ca → `X` (1 công); ≥50% → `X/2` (0,5); thấp hơn → `V` + bất thường `LOW_HOURS`. Nghỉ đã duyệt: `P` (phép năm), `CĐ` (chế độ), `CT` (công tác) tính 1 công nếu là ngày làm việc theo lịch; `KL` không lương; ngày lễ `L` (1 công); ngày nghỉ tuần `OFF`.
+- **OT**: chỉ tính phần làm thêm (trước/sau ca, hoặc toàn bộ thời gian có mặt vào ngày nghỉ/lễ) **tối đa bằng số phút trong đơn OVERTIME đã duyệt**; xếp vào nhóm ngày thường/ngày nghỉ/ngày lễ. Làm thêm không đơn từ 30 phút trở lên → bất thường `OT_WITHOUT_REQUEST` (không tính tiền).
+- **Làm đêm**: số phút có mặt trong 22:00–06:00 (kể cả trong giờ ca chính), dùng cho phụ cấp đêm.
+- **Bất thường** (`anomalies`): `MISSING_IN`, `MISSING_OUT`, `ABSENT_NO_LEAVE`, `OT_WITHOUT_REQUEST`, `LOW_HOURS`. Ca đang diễn ra (chưa quá giờ kết thúc + 2h) có trạng thái `PENDING`, không báo bất thường. Giải trình quên chấm đã duyệt ghi nhận đủ công. Bất thường tự biến mất khi nguyên nhân được xử lý và công tính lại; hệ thống **chưa** có bước giao người xử lý.
+- Chỉ lưu dòng khi có ca được xếp, có log hoặc có đơn nghỉ; ngày nghỉ trống không tạo bản ghi.
+
+**Tính lại theo sự kiện (TS-02)**: `AttendancePunchAccepted` → tính lại nhân viên đó ngày D−1..D+1; `LeaveDecided` (module leave) → các ngày của đơn; duyệt giải trình và tạo lịch ca tính lại ngay ngày liên quan. Tháng đã chốt thì bị bỏ qua. Khi chốt tháng, engine tính lại cả tháng (bỏ qua kiểm tra chốt) rồi đóng băng tổng hợp vào `attendance_month_lines` (`late/early/night/ot_*_minutes`, `paid_leave_days`, `absent_days`) — payroll đọc các cột này qua `AttendanceMonthQuery`. Đổi ngày lễ trong catalog **không** tự tính lại; gọi endpoint tính lại.
+
+| Method | Path (`/api/attendance/tenants/{tenantId}`) | Quyền |
+|---|---|---|
+| GET | `/daily?employeeId&from&to` | `ATTENDANCE_READ` (SELF hoặc COMPANY) |
+| GET | `/anomalies?from&to` | `ATTENDANCE_READ` + COMPANY |
+| POST | `/daily/recalculate` `{from,to,employeeId?}` (tối đa 62 ngày) | `ATTENDANCE_CONFIGURE` + COMPANY |
+
+`POST /shifts` nhận thêm `breakMinutes` (0–240) và `toleranceMinutes` (0–120), mặc định 0. Public API mới: `AttendanceMonthQuery` (snapshot tháng đã chốt gồm cột mới). Phụ thuộc mới: `leave` (`LeaveQuery`, event `LeaveDecided`) và `catalog` (`HolidayQuery`).
+
+**Giới hạn đã biết**: nghỉ nửa ngày chưa được mô hình hóa (đơn nghỉ tính theo ngày); giờ nghỉ giữa ca đặt cố định ở giữa ca; làm đêm tính theo thời gian có mặt, chưa tách phần OT không được duyệt; chốt tháng vẫn giữ kiểm tra cũ (thiếu log phải có giải trình) trước khi đóng băng.
+
+Test: `DailyCalculatorTest` (thuần, không cần Docker) và `DailyAttendanceIntegrationTest` (sự kiện log bất đồng bộ, OT cần đơn, nghỉ phép/giải trình, chốt tháng đóng băng tổng hợp).
+
+## Xác nhận bảng công: tổ trưởng → quản lý → HR chốt (TS-05)
+
+`V41__create_timesheet_reviews.sql` thêm `attendance_timesheet_reviews` (mỗi **đơn vị tổ chức × tháng**, unique) và `attendance_disputes`. Quyền mới `ATTENDANCE_CONFIRM` chỉ là cổng vào; **người được xác nhận quyết định theo cây tổ chức**, không theo role cố định:
+- Cấp 1 (tổ trưởng): `employee_id` của tài khoản là `head_employee_id` của đơn vị tại cuối kỳ.
+- Cấp 2 (quản lý): là trưởng của một đơn vị **cấp trên** (đi ngược `parent_id`, tối đa 20 cấp) tại cuối kỳ.
+- HR (`ATTENDANCE_CONFIGURE` COMPANY) xác nhận thay ở cả hai cấp **bắt buộc có lý do** (lưu `*_on_behalf_reason`, có audit) — dùng khi đơn vị chưa có trưởng.
+- Tách nhiệm vụ: người xác nhận cấp 2 không được trùng người đã xác nhận cấp 1 (so theo user).
+
+Trạng thái: `PENDING_TEAM` → (tổ trưởng) `TEAM_CONFIRMED` → (quản lý) `MANAGER_CONFIRMED`; quản lý/tổ trưởng/HR có thể **trả về** (kèm lý do) để về `PENDING_TEAM`. Chỉ thao tác với tháng đã kết thúc và chưa chốt.
+- Tổ trưởng chỉ xác nhận khi đơn vị **không còn ngày công bất thường** và không còn khiếu nại mở.
+- Xác nhận cấp 1 mở **thời hạn khiếu nại** `attendance.confirmation.dispute_hours` (mặc định 24h, 0 = không chờ); cấp 2 bị chặn trong thời hạn và khi còn khiếu nại mở.
+- Mỗi xác nhận lưu **hash SHA-256** của công ngày các thành viên đơn vị; dữ liệu đổi sau xác nhận (log, đơn, lịch…) làm xác nhận cấp 2 bị từ chối (409) và buộc trả về xác nhận lại. Thành viên đơn vị = người có điều động giao tháng, tính công theo đúng khoảng điều động.
+- **Khiếu nại** (`POST /disputes`): nhân viên khiếu nại ngày công của mình khi bảng công chưa được quản lý xác nhận và chưa quá thời hạn; một khiếu nại mở/ngày. Trưởng đơn vị, quản lý cấp trên hoặc HR xử lý `ACCEPTED`/`REJECTED` kèm ghi chú; `ACCEPTED` hủy xác nhận hiện có để làm lại sau khi HR chỉnh nguyên nhân (log/giải trình/lịch). Hệ thống **không tự sửa công**.
+- **HR chốt tháng** (`POST /month-closures`): khi `attendance.confirmation.required = true` mọi đơn vị có công ngày phải ở `MANAGER_CONFIRMED` và hash khớp dữ liệu sau lần tính lại cuối, nếu không 409. Mặc định `false` nên tenant chưa dùng luồng này không bị ảnh hưởng.
+
+| Method | Path (`/api/attendance/tenants/{tenantId}`) | Ai |
+|---|---|---|
+| GET | `/reviews?year&month` | HR/đọc công ty thấy tất cả; trưởng đơn vị/quản lý chỉ thấy đơn vị mình (kèm cờ `canTeamConfirm`, `canManagerConfirm`) |
+| GET | `/reviews/{orgUnitId}/{year}/{month}/timesheet` | Trưởng đơn vị, quản lý cấp trên, HR đọc |
+| POST | `/reviews/{orgUnitId}/{year}/{month}/team-confirm` `{onBehalfReason?}` | Tổ trưởng; HR thay |
+| POST | `/reviews/{orgUnitId}/{year}/{month}/manager-confirm` `{onBehalfReason?}` | Quản lý; HR thay |
+| POST | `/reviews/{orgUnitId}/{year}/{month}/return` `{reason}` | Trưởng đơn vị, quản lý, HR |
+| POST / GET | `/disputes` ; `/disputes?year&month` | Nhân viên (`ATTENDANCE_PUNCH`); xem: bản thân, đơn vị phụ trách hoặc HR |
+| POST | `/disputes/{id}/resolve` `{outcome, note}` | Trưởng đơn vị, quản lý, HR |
+
+Chưa làm: thông báo đẩy/Zalo cho tổ trưởng và nhân viên (ES-04), tự động leo thang khi quá hạn, xác nhận theo cụm nhiều đơn vị, chế độ ca/đơn vị có nhiều cấp quản lý trung gian bắt buộc. Test: `TimesheetReviewIntegrationTest` (phạm vi theo cây tổ chức, bất thường chặn xác nhận, khiếu nại, tách nhiệm vụ, hash đổi dữ liệu, bắt buộc xác nhận khi chốt).
+
+## Nhập/sửa log tay (AT-08)
+
+Tuân thủ nguyên tắc "log thô bất biến": **không UPDATE/DELETE log gốc**. `V43__create_manual_punch_adjustments.sql` thêm nguồn `MANUAL` cho `attendance_punches` và hai bảng append-only: `attendance_manual_entries` (log nào là nhập tay, lý do, ai nhập, thay thế log nào) và `attendance_punch_voids` (log nào bị hủy, lý do, ai hủy; unique theo log).
+- **Nhập tay** (`POST /punches/manual`): log mới nguồn `MANUAL` do HR nhập; bỏ qua kiểm geofence/công trình và giới hạn 7 ngày của cổng ingest, nhưng vẫn kiểm: nhân viên đang hoạt động trong tenant, không ở tương lai (quá 5 phút), không trước ngày vào làm, không lùi quá 366 ngày, **tháng chưa chốt** (khóa advisory cùng cách PunchService). Công trình lấy từ điều động hiệu lực tại ngày đó (có thể trống). Nguồn `MANUAL` không đi qua `AttendanceIngest` nên không thể giả mạo từ adapter/thiết bị.
+- **Hủy** (`POST /punches/{id}/void`) tạo bản ghi hủy; log gốc còn nguyên. Mọi truy vấn tính công (công ngày, chốt tháng, danh sách, xuất báo cáo, tính chiều AUTO_TOGGLE của máy chấm công) **loại log đã hủy**. Log bị hủy không thể hủy lại; máy gửi lại log cũ vẫn trùng id nên không "sống lại".
+- **Sửa** (`POST /punches/{id}/correct`) = hủy log gốc + tạo log MANUAL thay thế trong một transaction (chiều giữ nguyên nếu không gửi).
+- **Bắt buộc lý do** (5–500 ký tự) cho cả ba thao tác, ghi `AuditTrail` (`MANUAL_CREATED`, `VOIDED`; tên trường, không ghi nội dung lý do vào audit) và lý do nằm trong bảng điều chỉnh. Lịch sử: `GET /punch-adjustments?employeeId?&from&to`.
+- Sau mỗi thao tác công ngày của nhân viên được **tính lại ngay** (D−1..D+1) và nhân viên nhận thông báo `TIMESHEET_ADJUSTED` (không nêu lý do/giờ). Log mới còn phát `AttendancePunchAccepted` như mọi chấm công (webhook).
+- Quyền mới `ATTENDANCE_ADJUST` (ADMIN, HR), phạm vi COMPANY. Không có luồng duyệt hai người: HR tự chịu trách nhiệm, kiểm soát bằng lý do + audit + thông báo cho nhân viên.
+- Tương tác với xác nhận công (TS-05): điều chỉnh đổi hash dữ liệu nên xác nhận cấp quản lý/chốt tháng sẽ bị từ chối (409) cho tới khi tổ trưởng xác nhận lại; hệ thống chưa tự trả bảng công về.
+
+| Method | Path (`/api/attendance/tenants/{tenantId}`) | Quyền |
+|---|---|---|
+| POST | `/punches/manual` `{employeeId, direction, occurredAt, reason}` | `ATTENDANCE_ADJUST` + COMPANY |
+| POST | `/punches/{punchId}/correct` `{direction?, occurredAt, reason}` | `ATTENDANCE_ADJUST` + COMPANY |
+| POST | `/punches/{punchId}/void` `{reason}` (204) | `ATTENDANCE_ADJUST` + COMPANY |
+| GET | `/punch-adjustments?employeeId&from&to` | `ATTENDANCE_ADJUST` + COMPANY |
+
+Test: `ManualPunchIntegrationTest` (quyền, lý do, giờ tương lai, nhập tay giải quyết bất thường, sửa/hủy giữ nguyên log gốc, hủy trùng 409, báo cáo loại log hủy, lịch sử, tháng đã chốt).
+
+## Chấm công Wifi nội bộ và QR động (AT-03)
+
+`V44__create_wifi_and_qr_kiosks.sql`: `attendance_site_wifi` (BSSID chuẩn hóa chữ thường `aa:bb:..`, unique theo tenant nên suy ra được công trình từ BSSID) và `attendance_kiosks`. Cả hai kênh chỉ là **bằng chứng "đang ở công trình"**, việc ghi log vẫn đi qua `PunchService.selfService` (nguồn `WIFI`/`QR`, nhân viên lấy từ JWT, thời điểm lấy từ server, id sự kiện idempotent do client gửi) nên luật điều động, tháng đã chốt và 7 ngày giống GPS.
+- **Wifi** (`POST /punches/wifi {eventId, direction, bssid}`): BSSID phải được HR đăng ký cho một công trình và công trình đó phải là nơi nhân viên đang được điều động. **BSSID do ứng dụng khai báo nên có thể bị giả mạo** (trình duyệt web không đọc được BSSID; cần app di động); chỉ coi là bằng chứng yếu, nên kết hợp GPS/camera khi cần chống gian lận. BSSID lạ nhận cùng thông điệp lỗi để không dò được danh sách.
+- **QR động**: màn hình kiosk gọi `GET /api/kiosk/qr` (header `X-Kiosk-Key`, không JWT) mỗi vài giây để lấy mã `v1.<kioskId>.<cửa sổ>.<mac>` đổi mỗi **30 giây**; máy chủ nhận cửa sổ hiện tại và liền trước (tối đa ~60 giây). Nhân viên quét bằng app rồi gọi `POST /punches/qr {token, eventId, direction}`. MAC = HMAC-SHA256 với khóa dẫn xuất từ khóa gốc (`crewlink.attendance.qr-key`, mặc định dùng `crewlink.jwt.secret` — **nên đặt khóa riêng**) + id kiosk + `key_version`, nên không lưu bí mật ký. Key kiosk chỉ lưu dạng băm SHA-256 và chỉ hiện một lần khi tạo/xoay; xoay key tăng version làm key cũ và mọi mã đã phát hết hiệu lực. Kiosk bị tắt hoặc thuộc tenant khác bị từ chối như mã sai.
+- **Giới hạn đã biết**: QR không gắn với người quét — ai chụp màn hình gửi đồng nghiệp trong ≤60 giây vẫn dùng được (giảm thiểu bằng thời hạn ngắn, ràng buộc công trình điều động, báo cáo bất thường; nên bật kèm GPS/camera ở công trình rủi ro). Chưa có app quét QR/đọc BSSID, chưa có kiosk chấm công cho người không có smartphone (AT-07), chưa có giới hạn tần suất cho `/api/kiosk/qr`.
+
+| Method | Path | Quyền |
+|---|---|---|
+| GET/POST | `/api/attendance/tenants/{t}/worksites/{siteId}/wifi` `{bssid, ssid?}` · DELETE `/wifi/{id}` | `ATTENDANCE_CONFIGURE` |
+| POST | `/api/attendance/tenants/{t}/punches/wifi` · `/punches/qr` | `ATTENDANCE_PUNCH` |
+| GET/POST | `/api/attendance/tenants/{t}/kiosks` · PUT `/kiosks/{id}` · POST `/kiosks/{id}/rotate-key` | `ATTENDANCE_CONFIGURE` |
+| GET | `/api/kiosk/qr` | không JWT, `X-Kiosk-Key` |
+
+Test: `QrTokenTest` (cửa sổ, hết hạn, giả mạo, xoay version — không cần Docker) và `SiteChannelIntegrationTest`.

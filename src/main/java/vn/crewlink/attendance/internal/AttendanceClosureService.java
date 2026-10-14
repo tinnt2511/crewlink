@@ -34,13 +34,16 @@ class AttendanceClosureService {
 	private final AttendanceMonthGuard guard;
 	private final SettingService settings;
 	private final AuditTrail audit;
+	private final DailyAttendanceService daily;
+	private final TimesheetReviewService reviewService;
 	AttendanceClosureService(AttendanceMonthClosureRepository closures, AttendanceMonthLineRepository lines,
 			AttendancePunchRepository punches, AttendanceExplanationRepository explanations,
 			AttendanceMapper mapper, AttendanceAccess access, AttendanceMonthGuard guard,
-			SettingService settings, AuditTrail audit) {
+			SettingService settings, AuditTrail audit, DailyAttendanceService daily, TimesheetReviewService reviewService) {
 		this.closures = closures; this.lines = lines; this.punches = punches;
 		this.explanations = explanations; this.mapper = mapper; this.access = access;
 		this.guard = guard; this.settings = settings; this.audit = audit;
+		this.daily = daily; this.reviewService = reviewService;
 	}
 	@Transactional
 	MonthClosureView close(UUID tenantId, CloseMonthRequest request) {
@@ -66,7 +69,11 @@ class AttendanceClosureService {
 		Map<UUID, List<AttendancePunch>> byEmployee = new HashMap<>();
 		for (AttendancePunch punch : all)
 			byEmployee.computeIfAbsent(punch.getEmployeeId(), ignored -> new ArrayList<>()).add(punch);
-		Set<UUID> employeeIds = new HashSet<>(byEmployee.keySet()); employeeIds.addAll(excused.keySet());
+		// Công ngày tính lần cuối ngay trước khi đóng băng để OT/đi muộn/nghỉ phép trong bảng công khớp đơn đã duyệt.
+		daily.recalculate(tenantId, null, first, last, true);
+		reviewService.requireConfirmedForClosure(tenantId, month);
+		Map<UUID, DailyAttendanceService.Totals> totals = daily.totals(tenantId, first, last);
+		Set<UUID> employeeIds = new HashSet<>(byEmployee.keySet()); employeeIds.addAll(excused.keySet()); employeeIds.addAll(totals.keySet());
 		AttendanceMonthClosure closure = closures.save(new AttendanceMonthClosure(tenantId, request.year(),
 				request.month(), access.userId(), (int) all.stream().filter(p -> !p.getOccurredAt().isBefore(first.atStartOfDay(zone).toInstant())
 					&& p.getOccurredAt().isBefore(last.plusDays(1).atStartOfDay(zone).toInstant())).count()));
@@ -97,8 +104,11 @@ class AttendanceClosureService {
 			if (open != null && isInMonth(open.getOccurredAt(), month, zone)
 					&& !excused.getOrDefault(employeeId, Set.of()).contains(open.getOccurredAt().atZone(zone).toLocalDate()))
 				throw new BusinessConflictException("Thiếu giờ ra cho nhân viên " + employeeId);
-			lines.save(new AttendanceMonthLine(closure.getId(), employeeId, minutes, days.size(),
-					excused.getOrDefault(employeeId, Set.of()).size()));
+			AttendanceMonthLine line = new AttendanceMonthLine(closure.getId(), employeeId, minutes, days.size(),
+					excused.getOrDefault(employeeId, Set.of()).size());
+			DailyAttendanceService.Totals t = totals.get(employeeId);
+			if (t != null) line.aggregate(t);
+			lines.save(line);
 		}
 		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_MONTH, closure.getId(), AuditActions.CLOSED,
 				Set.of("year", "month", "closedBy", "punchCount"));

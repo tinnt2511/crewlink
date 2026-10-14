@@ -33,10 +33,13 @@ class LeaveService {
 	private final ApprovalGateway approvals;
 	private final AuditTrail audit;
 	private final JdbcTemplate jdbc;
+	private final org.springframework.context.ApplicationEventPublisher events;
 	LeaveService(LeaveRequestRepository requests, LeaveMapper mapper, LeaveAccess access, EmployeeQuery employees,
-			SettingService settings, ApprovalGateway approvals, AuditTrail audit, JdbcTemplate jdbc) {
+			SettingService settings, ApprovalGateway approvals, AuditTrail audit, JdbcTemplate jdbc,
+			org.springframework.context.ApplicationEventPublisher events) {
 		this.requests = requests; this.mapper = mapper; this.access = access; this.employees = employees;
 		this.settings = settings; this.approvals = approvals; this.audit = audit; this.jdbc = jdbc;
+		this.events = events;
 	}
 	@Transactional
 	LeaveView submit(UUID tenantId, SubmitLeaveRequest input) {
@@ -134,6 +137,9 @@ class LeaveService {
 		lock(event.tenantId(), request.getEmployeeId(), request.getStartDate().getYear());
 		request.finish(event.outcome());
 		audit.record(event.tenantId(), AuditEntityTypes.LEAVE_REQUEST, request.getId(), event.outcome(), Set.of("status"));
+		// Công ngày của các ngày trong đơn phải tính lại theo kết quả duyệt.
+		events.publishEvent(new vn.crewlink.leave.LeaveDecided(event.tenantId(), request.getEmployeeId(), request.getKind(),
+				request.getStartDate(), request.getEndDate(), event.outcome()));
 	}
 	private void lock(UUID tenantId, UUID employeeId, int year) {
 		jdbc.execute("SELECT pg_advisory_xact_lock(" + ((long) tenantId.hashCode() << 32 | (employeeId.hashCode() ^ year) & 0xffffffffL) + ")");

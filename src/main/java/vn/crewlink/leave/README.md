@@ -17,3 +17,7 @@ Module sở hữu đơn phép và các đơn tăng ca, công tác, đi muộn/v�
 ## Kiểm thử
 
 `JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home ./mvnw clean verify` chạy Testcontainers và ModularityTests. Kiểm tra setting tenant, khóa quỹ phép, workflow, lỗi quyền/đầu vào và dữ liệu PostgreSQL trong `LeaveIntegrationTest`.
+
+## Public API cho công ngày
+
+`LeaveQuery.approved(tenantId, employeeId?, from, to)` trả đơn **đã duyệt** giao khoảng ngày (loại, ngày, số phút) cho engine công ngày của `attendance`. `LeaveDecided` được phát sau khi đơn được duyệt/từ chối (cùng transaction với listener `ApprovalFinished`) để công ngày tính lại; event không mang lý do đơn.

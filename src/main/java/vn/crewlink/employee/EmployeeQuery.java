@@ -21,6 +21,34 @@ public class EmployeeQuery {
 						rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6)), id).stream().findFirst()
 				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy nhân viên: " + id));
 	}
+	/** Danh sách nhân viên đang hoạt động của tenant, dùng cho tác vụ batch như chạy lương. */
+	public java.util.List<Summary> activeSummaries(UUID tenantId) {
+		return jdbc.query("SELECT id, tenant_id, code, full_name, hired_at, status FROM employees WHERE tenant_id = ? AND status = 'ACTIVE'",
+				(rs, n) -> new Summary(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+						rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6)), tenantId);
+	}
+	public java.util.Optional<Summary> findByCode(UUID tenantId, String code) {
+		return jdbc.query("SELECT id, tenant_id, code, full_name, hired_at, status FROM employees WHERE tenant_id = ? AND code = ?",
+				(rs, n) -> new Summary(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+						rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6)), tenantId, code).stream().findFirst();
+	}
+	public java.util.List<Summary> summaries(java.util.Collection<UUID> ids) {
+		if (ids.isEmpty()) return java.util.List.of();
+		return jdbc.query(con -> {
+			var ps = con.prepareStatement("SELECT id, tenant_id, code, full_name, hired_at, status FROM employees WHERE id = ANY (?)");
+			ps.setArray(1, con.createArrayOf("uuid", ids.toArray()));
+			return ps;
+		}, (rs, n) -> new Summary(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+				rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6)));
+	}
+	public record Placement(UUID employeeId, UUID orgUnitId, LocalDate effectiveFrom, LocalDate effectiveTo) {}
+	/** Điều động của nhân viên tenant giao với khoảng [from, to]; dùng để biết ai thuộc đơn vị nào trong kỳ. */
+	public java.util.List<Placement> placements(UUID tenantId, LocalDate from, LocalDate to) {
+		return jdbc.query("SELECT a.employee_id, a.org_unit_id, a.effective_from, a.effective_to FROM employee_assignments a "
+				+ "JOIN employees e ON e.id = a.employee_id WHERE e.tenant_id = ? AND a.effective_from <= ? "
+				+ "AND (a.effective_to IS NULL OR a.effective_to > ?)", (rs, n) -> new Placement(rs.getObject(1, UUID.class),
+				rs.getObject(2, UUID.class), rs.getObject(3, LocalDate.class), rs.getObject(4, LocalDate.class)), tenantId, to, from);
+	}
 	public Assignment assignmentAt(UUID id, LocalDate date) {
 		return jdbc.query("SELECT org_unit_id, work_site_id, effective_from, effective_to FROM employee_assignments "
 				+ "WHERE employee_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)",

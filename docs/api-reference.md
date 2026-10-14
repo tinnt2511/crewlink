@@ -174,8 +174,31 @@ lịch sử. `POST /assignments` đóng assignment hiện tại rồi tạo assi
 | GET | `/api/attendance/tenants/{tenantId}/punches?employeeId={uuid}&from=...&to=...` | `ATTENDANCE_READ` | — |
 | POST | `/api/attendance/tenants/{tenantId}/explanations` | `ATTENDANCE_PUNCH` | `ExplanationRequest` |
 | GET | `/api/attendance/tenants/{tenantId}/explanations?from=...&to=...` | `ATTENDANCE_READ` | — |
+| POST | `/api/attendance/tenants/{tenantId}/punches/manual` | `ATTENDANCE_ADJUST` | `ManualPunchRequest {employeeId, direction, occurredAt, reason}` |
+| POST | `/api/attendance/tenants/{tenantId}/punches/{punchId}/correct` | `ATTENDANCE_ADJUST` | `{direction?, occurredAt, reason}` |
+| POST | `/api/attendance/tenants/{tenantId}/punches/{punchId}/void` | `ATTENDANCE_ADJUST` | `{reason}` |
+| GET | `/api/attendance/tenants/{tenantId}/punch-adjustments?employeeId=&from=&to=` | `ATTENDANCE_ADJUST` | — |
+| GET / POST | `/api/attendance/tenants/{tenantId}/worksites/{siteId}/wifi` | `ATTENDANCE_CONFIGURE` | `{bssid, ssid?}` |
+| DELETE | `/api/attendance/tenants/{tenantId}/wifi/{id}` | `ATTENDANCE_CONFIGURE` | — |
+| POST | `/api/attendance/tenants/{tenantId}/punches/wifi` | `ATTENDANCE_PUNCH` | `{eventId, direction, bssid}` |
+| POST | `/api/attendance/tenants/{tenantId}/punches/qr` | `ATTENDANCE_PUNCH` | `{token, eventId, direction}` |
+| GET / POST | `/api/attendance/tenants/{tenantId}/kiosks` | `ATTENDANCE_CONFIGURE` | `{name, workSiteId}` (key trả một lần) |
+| PUT | `/api/attendance/tenants/{tenantId}/kiosks/{id}` | `ATTENDANCE_CONFIGURE` | `{name, enabled}` |
+| POST | `/api/attendance/tenants/{tenantId}/kiosks/{id}/rotate-key` | `ATTENDANCE_CONFIGURE` | — |
+| GET | `/api/kiosk/qr` | không JWT, header `X-Kiosk-Key` | — |
 | POST | `/api/attendance/tenants/{tenantId}/month-closures` | `ATTENDANCE_CLOSE` | `CloseMonthRequest` |
 | GET | `/api/attendance/tenants/{tenantId}/month-closures/{year}/{month}/lines` | `ATTENDANCE_READ` | — |
+| GET | `/api/attendance/tenants/{tenantId}/daily?employeeId={uuid}&from=...&to=...` | `ATTENDANCE_READ` | — |
+| GET | `/api/attendance/tenants/{tenantId}/anomalies?from=...&to=...` | `ATTENDANCE_READ` | — |
+| POST | `/api/attendance/tenants/{tenantId}/daily/recalculate` | `ATTENDANCE_CONFIGURE` | `RecalculateRequest {from, to, employeeId?}` |
+| GET | `/api/attendance/tenants/{tenantId}/reviews?year=&month=` | `ATTENDANCE_CONFIRM` hoặc `ATTENDANCE_READ` | — |
+| GET | `/api/attendance/tenants/{tenantId}/reviews/{orgUnitId}/{year}/{month}/timesheet` | `ATTENDANCE_CONFIRM` hoặc `ATTENDANCE_READ` | — |
+| POST | `/api/attendance/tenants/{tenantId}/reviews/{orgUnitId}/{year}/{month}/team-confirm` | `ATTENDANCE_CONFIRM` (trưởng đơn vị) | `{onBehalfReason?}` |
+| POST | `/api/attendance/tenants/{tenantId}/reviews/{orgUnitId}/{year}/{month}/manager-confirm` | `ATTENDANCE_CONFIRM` (quản lý cấp trên) | `{onBehalfReason?}` |
+| POST | `/api/attendance/tenants/{tenantId}/reviews/{orgUnitId}/{year}/{month}/return` | `ATTENDANCE_CONFIRM` | `{reason}` |
+| POST | `/api/attendance/tenants/{tenantId}/disputes` | `ATTENDANCE_PUNCH` | `{workDate, reason}` |
+| GET | `/api/attendance/tenants/{tenantId}/disputes?year=&month=` | `ATTENDANCE_PUNCH` hoặc `ATTENDANCE_READ` | — |
+| POST | `/api/attendance/tenants/{tenantId}/disputes/{id}/resolve` | `ATTENDANCE_CONFIRM` | `{outcome: ACCEPTED|REJECTED, note}` |
 | POST | `/api/leave/tenants/{tenantId}/requests` | `LEAVE_REQUEST` | `SubmitLeaveRequest` |
 | GET | `/api/leave/tenants/{tenantId}/employees/{employeeId}/requests?year=2026` | `LEAVE_READ` | — |
 | GET | `/api/leave/tenants/{tenantId}/employees/{employeeId}/balance?year=2026` | `LEAVE_READ` | — |
@@ -203,6 +226,18 @@ của công ty khi API đi qua integration export.
 | GET | `/api/contracts/tenants/{tenantId}/expiry-alerts` | `CONTRACT_READ` | — |
 | GET | `/api/salary/tenants/{tenantId}/employees/{employeeId}/history` | `SALARY_READ` | — |
 | POST | `/api/salary/tenants/{tenantId}/employees/{employeeId}/history` | `SALARY_WRITE` | `{baseSalary, allowance, currency, effectiveFrom, reason}` |
+| GET | `/api/payroll/tenants/{tenantId}/variables` | `PAYROLL_READ` | — |
+| GET | `/api/payroll/tenants/{tenantId}/components` | `PAYROLL_READ` | — |
+| POST | `/api/payroll/tenants/{tenantId}/components` | `PAYROLL_CONFIGURE` | `{code, name, kind, sortOrder, formula, effectiveFrom}` |
+| POST | `/api/payroll/tenants/{tenantId}/components/{id}/versions` | `PAYROLL_CONFIGURE` | `{formula, effectiveFrom}` |
+| POST | `/api/payroll/tenants/{tenantId}/components/standard-template` | `PAYROLL_CONFIGURE` | `{effectiveFrom}` |
+| GET | `/api/payroll/tenants/{tenantId}/runs` | `PAYROLL_READ` | — |
+| POST | `/api/payroll/tenants/{tenantId}/runs` | `PAYROLL_RUN` | `{year, month, standardDays?, varianceThreshold?}` |
+| GET | `/api/payroll/tenants/{tenantId}/runs/{runId}` | `PAYROLL_READ` | — |
+| GET | `/api/payroll/tenants/{tenantId}/runs/{runId}/payslips` | `PAYROLL_READ` | — |
+| GET | `/api/payroll/tenants/{tenantId}/runs/{runId}/payslips/{employeeId}` | `PAYROLL_READ` | — |
+| POST | `/api/payroll/tenants/{tenantId}/runs/{runId}/lock` | `PAYROLL_LOCK` | — |
+| GET | `/api/payroll/tenants/{tenantId}/me/payslips?year=2026` | `PAYSLIP_VIEW` | — |
 | GET | `/api/signatures/tenants/{tenantId}/requests/{id}` | `SIGNATURE_READ` | — |
 | POST | `/api/signatures/tenants/{tenantId}/requests/{id}/poll` | `SIGNATURE_REQUEST` | — |
 
@@ -267,6 +302,13 @@ curl -X POST http://localhost:8088/api/storage/files/upload \
 |---|---|---|---|
 | POST | `/api/integrations/tenants/{tenantId}/attendance/events` | `INTEGRATION_INGEST` | `{employeeId, workSiteId, source, direction, externalEventId, occurredAt, latitude, longitude}` |
 | POST | `/api/integrations/tenants/{tenantId}/attendance/import` | `INTEGRATION_INGEST` | multipart `file` Excel |
+| GET / POST | `/api/integrations/tenants/{tenantId}/zk/devices` | `INTEGRATION_MANAGE` | `{serialNumber, name, workSiteId, directionMode: STATUS|AUTO_TOGGLE, timezone?, allowedIps?}` |
+| PUT | `/api/integrations/tenants/{tenantId}/zk/devices/{id}` | `INTEGRATION_MANAGE` | `{name, directionMode, timezone?, allowedIps?, enabled}` |
+| GET / POST | `/api/integrations/tenants/{tenantId}/zk/pins` | `INTEGRATION_INGEST` | `{pin, employeeId}` |
+| DELETE | `/api/integrations/tenants/{tenantId}/zk/pins/{pin}` | `INTEGRATION_INGEST` | — |
+| GET | `/api/integrations/tenants/{tenantId}/zk/events?from=&to=&result=` | `INTEGRATION_INGEST` | — |
+| POST | `/api/integrations/tenants/{tenantId}/zk/events/reprocess` | `INTEGRATION_INGEST` | — |
+| GET / POST | `/iclock/cdata`, `/iclock/getrequest`, `/iclock/devicecmd` | không JWT (máy ZKTeco; SN đã đăng ký + IP cho phép) | giao thức ADMS, `text/plain` |
 | GET | `/api/integrations/tenants/{tenantId}/attendance/export?from=...&to=...` | `INTEGRATION_EXPORT` | — |
 | POST | `/api/integrations/tenants/{tenantId}/webhooks` | `INTEGRATION_MANAGE` | `RegisterWebhook` |
 | GET | `/api/integrations/tenants/{tenantId}/webhooks` | `INTEGRATION_MANAGE` | — |

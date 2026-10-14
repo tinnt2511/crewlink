@@ -23,6 +23,10 @@ public class SecurityConfig {
 			"/api/auth/**",
 			"/api/storage/files/public/**",
 			"/api/storage/files/signed/**",
+			// Máy chấm công ZKTeco (ADMS) không có JWT; xác thực bằng số serial đã đăng ký + IP cho phép.
+			"/iclock/**",
+			// Màn hình kiosk QR tự xác thực bằng X-Kiosk-Key (chỉ lưu bản băm).
+			"/api/kiosk/**",
 			"/actuator/health", "/actuator/health/**", "/actuator/info",
 			"/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html"
 	};

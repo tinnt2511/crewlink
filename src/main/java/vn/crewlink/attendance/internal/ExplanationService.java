@@ -28,12 +28,13 @@ class ExplanationService {
 	private final ApprovalGateway approvals;
 	private final AuditTrail audit;
 	private final AttendanceMonthGuard guard;
+	private final DailyAttendanceService daily;
 	ExplanationService(AttendanceExplanationRepository explanations, AttendanceMonthClosureRepository closures,
 			AttendanceMapper mapper, AttendanceAccess access, EmployeeQuery employees,
-			ApprovalGateway approvals, AuditTrail audit, AttendanceMonthGuard guard) {
+			ApprovalGateway approvals, AuditTrail audit, AttendanceMonthGuard guard, DailyAttendanceService daily) {
 		this.explanations = explanations; this.closures = closures; this.mapper = mapper;
 		this.access = access; this.employees = employees; this.approvals = approvals; this.audit = audit;
-		this.guard = guard;
+		this.guard = guard; this.daily = daily;
 	}
 	@Transactional
 	ExplanationView submit(UUID tenantId, ExplanationRequest request) {
@@ -66,5 +67,6 @@ class ExplanationService {
 			throw new BusinessConflictException("Kết quả duyệt giải trình không khớp");
 		explanation.finished(event.outcome());
 		audit.record(event.tenantId(), AuditEntityTypes.ATTENDANCE_EXPLANATION, explanation.getId(), event.outcome(), Set.of("status"));
+		daily.recalculate(event.tenantId(), explanation.getEmployeeId(), explanation.getWorkDate(), explanation.getWorkDate(), false);
 	}
 }

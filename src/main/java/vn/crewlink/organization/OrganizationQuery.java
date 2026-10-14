@@ -74,4 +74,21 @@ public class OrganizationQuery {
 				) SELECT id FROM tree
 				""", (rs, n) -> rs.getObject(1, UUID.class), root, date, date);
 	}
+
+	/** Trưởng đơn vị (tổ trưởng/quản lý) theo phiên bản hiệu lực tại ngày; rỗng nếu chưa chỉ định. */
+	public java.util.Optional<UUID> headAt(UUID orgUnitId, LocalDate date) {
+		return jdbc.query("SELECT head_employee_id FROM org_unit_versions WHERE org_unit_id = ? AND effective_from <= ? "
+				+ "AND (effective_to IS NULL OR effective_to > ?)", (rs, n) -> rs.getObject(1, UUID.class), orgUnitId, date, date)
+				.stream().filter(java.util.Objects::nonNull).findFirst();
+	}
+	public java.util.Optional<UUID> parentAt(UUID orgUnitId, LocalDate date) {
+		return jdbc.query("SELECT parent_id FROM org_unit_versions WHERE org_unit_id = ? AND effective_from <= ? "
+				+ "AND (effective_to IS NULL OR effective_to > ?)", (rs, n) -> rs.getObject(1, UUID.class), orgUnitId, date, date)
+				.stream().filter(java.util.Objects::nonNull).findFirst();
+	}
+	public String unitNameAt(UUID orgUnitId, LocalDate date) {
+		return jdbc.query("SELECT name FROM org_unit_versions WHERE org_unit_id = ? AND effective_from <= ? "
+				+ "AND (effective_to IS NULL OR effective_to > ?)", (rs, n) -> rs.getString(1), orgUnitId, date, date)
+				.stream().findFirst().orElse(null);
+	}
 }

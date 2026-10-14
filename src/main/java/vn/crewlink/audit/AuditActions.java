@@ -11,6 +11,18 @@ public final class AuditActions {
 	public static final String COMPLETED = "COMPLETED";
 	public static final String DISABLED = "DISABLED";
 	public static final String UPDATED = "UPDATED";
+	public static final String CALCULATED = "CALCULATED";
+	public static final String DELETED = "DELETED";
+	public static final String KEY_ROTATED = "KEY_ROTATED";
+	public static final String LOCKED = "LOCKED";
+	public static final String MANAGER_CONFIRMED = "MANAGER_CONFIRMED";
+	public static final String MANUAL_CREATED = "MANUAL_CREATED";
+	public static final String MAPPED = "MAPPED";
+	public static final String RECALCULATED = "RECALCULATED";
+	public static final String RETURNED = "RETURNED";
+	public static final String TEAM_CONFIRMED = "TEAM_CONFIRMED";
+	public static final String VERSION_ADDED = "VERSION_ADDED";
+	public static final String VOIDED = "VOIDED";
 
 	private AuditActions() {
 	}

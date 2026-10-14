@@ -16,9 +16,10 @@ import jakarta.validation.constraints.Size;
 
 record ShiftRequest(@NotBlank @Pattern(regexp = "[A-Z0-9_]{2,80}") String code,
 		@NotBlank String name, @NotBlank @Pattern(regexp = "FIXED|ROTATING") String mode,
-		@NotNull LocalTime shiftStart, @NotNull LocalTime shiftEnd) {}
+		@NotNull LocalTime shiftStart, @NotNull LocalTime shiftEnd,
+		@Min(0) @Max(240) Integer breakMinutes, @Min(0) @Max(120) Integer toleranceMinutes) {}
 record ShiftView(UUID id, UUID tenantId, String code, String name, String mode,
-		LocalTime shiftStart, LocalTime shiftEnd) {}
+		LocalTime shiftStart, LocalTime shiftEnd, int breakMinutes, int toleranceMinutes) {}
 record ScheduleRequest(@NotNull UUID employeeId, @NotNull LocalDate from,
 		@NotNull LocalDate to, @NotEmpty @Size(max = 31) List<UUID> shiftPatternIds) {}
 record ScheduleView(UUID id, UUID tenantId, UUID employeeId, UUID workSiteId,
@@ -36,4 +37,28 @@ record CloseMonthRequest(@Min(2000) @Max(2100) int year, @Min(1) @Max(12) int mo
 record MonthClosureView(UUID id, UUID tenantId, int year, int month,
 		UUID closedBy, Instant closedAt, int punchCount) {}
 record MonthLineView(UUID id, UUID closureId, UUID employeeId,
-		int workedMinutes, int daysPresent, int explanationDays) {}
+		int workedMinutes, int daysPresent, int explanationDays, int lateMinutes, int earlyMinutes, int nightMinutes,
+		int otWeekdayMinutes, int otRestMinutes, int otHolidayMinutes, BigDecimal paidLeaveDays, int absentDays) {}
+record DailyView(UUID employeeId, String employeeCode, String employeeName, LocalDate workDate, UUID shiftPatternId,
+		String dayType, String status, String workCode, Instant firstIn, Instant lastOut, int workedMinutes,
+		int lateMinutes, int earlyMinutes, int nightMinutes, int otWeekdayMinutes, int otRestMinutes,
+		int otHolidayMinutes, BigDecimal paidUnits, List<String> anomalies) {}
+record RecalculateRequest(@NotNull LocalDate from, @NotNull LocalDate to, UUID employeeId) {}
+record RecalculateResult(int days, int skippedClosedDays) {}
+record ManualPunchRequest(@NotNull UUID employeeId, @NotBlank @Pattern(regexp = "IN|OUT") String direction,
+		@NotNull Instant occurredAt, @NotBlank @Size(min = 5, max = 500) String reason) {}
+record CorrectPunchRequest(@Pattern(regexp = "IN|OUT") String direction, @NotNull Instant occurredAt,
+		@NotBlank @Size(min = 5, max = 500) String reason) {}
+record VoidPunchRequest(@NotBlank @Size(min = 5, max = 500) String reason) {}
+record AdjustmentView(String kind, UUID punchId, UUID replacesPunchId, UUID employeeId, String direction, Instant occurredAt,
+		String reason, UUID byUserId, Instant at) {}
+record WifiRequest(@NotBlank @Pattern(regexp = "(?i)([0-9a-f]{2}[:-]){5}[0-9a-f]{2}") String bssid, @Size(max = 64) String ssid) {}
+record WifiView(UUID id, UUID workSiteId, String bssid, String ssid) {}
+record WifiPunchRequest(@NotBlank String eventId, @NotBlank @Pattern(regexp = "IN|OUT") String direction,
+		@NotBlank @Pattern(regexp = "(?i)([0-9a-f]{2}[:-]){5}[0-9a-f]{2}") String bssid) {}
+record QrPunchRequest(@NotBlank @Size(max = 200) String token, @NotBlank String eventId, @NotBlank @Pattern(regexp = "IN|OUT") String direction) {}
+record KioskRequest(@NotBlank @Size(max = 255) String name, @NotNull UUID workSiteId) {}
+record KioskUpdate(@NotBlank @Size(max = 255) String name, boolean enabled) {}
+record KioskView(UUID id, UUID workSiteId, String name, boolean enabled, int keyVersion, boolean online, Instant lastSeenAt) {}
+record KioskWithKey(KioskView kiosk, String key) {}
+record KioskQr(String token, int secondsLeft, int windowSeconds, String kioskName) {}
