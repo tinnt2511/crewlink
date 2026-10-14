@@ -48,13 +48,15 @@ class PayrollRunService {
 	private final PayrollAccess access;
 	private final AuditTrail audit;
 	private final JdbcTemplate jdbc;
+	private final org.springframework.context.ApplicationEventPublisher events;
 	PayrollRunService(PayComponentRepository components, PayComponentVersionRepository versions,
 			PayrollRunRepository runs, PayslipRepository payslips, PayslipLineRepository lines,
 			AttendanceMonthQuery attendance, SalaryQuery salaries, LegalParameterQuery legal,
-			EmployeeQuery employees, PayrollAccess access, AuditTrail audit, JdbcTemplate jdbc) {
+			EmployeeQuery employees, PayrollAccess access, AuditTrail audit, JdbcTemplate jdbc,
+			org.springframework.context.ApplicationEventPublisher events) {
 		this.components = components; this.versions = versions; this.runs = runs; this.payslips = payslips;
 		this.lines = lines; this.attendance = attendance; this.salaries = salaries; this.legal = legal;
-		this.employees = employees; this.access = access; this.audit = audit; this.jdbc = jdbc;
+		this.employees = employees; this.access = access; this.audit = audit; this.jdbc = jdbc; this.events = events;
 	}
 
 	/** Thành phần đã chọn version hiệu lực cuối kỳ, kèm công thức đã parse để dùng lại cho mọi nhân viên. */
@@ -236,6 +238,9 @@ class PayrollRunService {
 		run.lock(access.userId());
 		runs.save(run);
 		audit.record(tenantId, "PAYROLL_RUN", run.getId(), "LOCKED", Set.of("year", "month", "lockedBy"));
+		events.publishEvent(new vn.crewlink.payroll.PayrollRunLocked(tenantId, run.getId(), run.getYear(), run.getMonth(),
+				payslips.findByRunId(run.getId()).stream().filter(p -> p.getStatus().equals("OK")).map(Payslip::getEmployeeId)
+						.collect(java.util.stream.Collectors.toSet())));
 		return summarize(run, List.of());
 	}
 

@@ -46,12 +46,14 @@ class TimesheetReviewService {
 	private final AttendanceAccess access;
 	private final AttendanceMonthGuard guard;
 	private final AuditTrail audit;
+	private final org.springframework.context.ApplicationEventPublisher events;
 	TimesheetReviewService(TimesheetReviewRepository reviews, TimesheetDisputeRepository disputes,
 			DailyAttendanceRepository daily, AttendanceMonthClosureRepository closures, OrganizationQuery organizations,
-			EmployeeQuery employees, SettingService settings, AttendanceAccess access, AttendanceMonthGuard guard, AuditTrail audit) {
+			EmployeeQuery employees, SettingService settings, AttendanceAccess access, AttendanceMonthGuard guard, AuditTrail audit,
+			org.springframework.context.ApplicationEventPublisher events) {
 		this.reviews = reviews; this.disputes = disputes; this.daily = daily; this.closures = closures;
 		this.organizations = organizations; this.employees = employees; this.settings = settings;
-		this.access = access; this.guard = guard; this.audit = audit;
+		this.access = access; this.guard = guard; this.audit = audit; this.events = events;
 	}
 
 	private record Authority(boolean head, boolean ancestorHead, boolean hr) {}
@@ -179,6 +181,7 @@ class TimesheetReviewService {
 		int hours = Math.max(0, settings.getTenantSetting(tenantId, AttendanceSettings.DISPUTE_HOURS));
 		r.teamConfirm(access.userId(), onBehalf, hash(rows), Instant.now().plusSeconds(hours * 3600L));
 		audit.record(tenantId, "ATTENDANCE_REVIEW", r.getId(), "TEAM_CONFIRMED", Set.of("orgUnitId", "year", "month", "onBehalfReason"));
+		events.publishEvent(new vn.crewlink.attendance.TimesheetReviewChanged(tenantId, unitId, year, month, "TEAM_CONFIRMED", r.getDisputeUntil(), Instant.now()));
 		return view(tenantId, unitId, ym);
 	}
 
@@ -201,6 +204,7 @@ class TimesheetReviewService {
 			throw new BusinessConflictException("Công đã thay đổi sau khi tổ trưởng xác nhận; trả về để xác nhận lại");
 		r.managerConfirm(access.userId(), onBehalf);
 		audit.record(tenantId, "ATTENDANCE_REVIEW", r.getId(), "MANAGER_CONFIRMED", Set.of("orgUnitId", "year", "month", "onBehalfReason"));
+		events.publishEvent(new vn.crewlink.attendance.TimesheetReviewChanged(tenantId, unitId, year, month, "MANAGER_CONFIRMED", null, Instant.now()));
 		return view(tenantId, unitId, ym);
 	}
 
@@ -215,6 +219,7 @@ class TimesheetReviewService {
 		if (r.getStatus().equals("PENDING_TEAM")) throw new BusinessConflictException("Đơn vị chưa có xác nhận để trả về");
 		r.reopen(access.userId(), request.reason());
 		audit.record(tenantId, "ATTENDANCE_REVIEW", r.getId(), "RETURNED", Set.of("orgUnitId", "year", "month", "returnReason"));
+		events.publishEvent(new vn.crewlink.attendance.TimesheetReviewChanged(tenantId, unitId, year, month, "RETURNED", null, Instant.now()));
 		return view(tenantId, unitId, ym);
 	}
 
@@ -249,6 +254,7 @@ class TimesheetReviewService {
 		}
 		TimesheetDispute saved = disputes.save(new TimesheetDispute(tenantId, unitId, employeeId, date, request.reason()));
 		audit.record(tenantId, "ATTENDANCE_DISPUTE", saved.getId(), "SUBMITTED", Set.of("workDate", "reason"));
+		events.publishEvent(new vn.crewlink.attendance.TimesheetDisputeChanged(tenantId, saved.getId(), unitId, employeeId, date, "SUBMITTED", Instant.now()));
 		return view(saved, employees.summary(employeeId));
 	}
 
@@ -263,6 +269,8 @@ class TimesheetReviewService {
 		if (closures.existsByTenantIdAndYearAndMonth(tenantId, ym.getYear(), ym.getMonthValue())) throw new BusinessConflictException("Tháng công đã chốt");
 		d.resolve(request.outcome(), request.note(), access.userId());
 		audit.record(tenantId, "ATTENDANCE_DISPUTE", d.getId(), request.outcome(), Set.of("status", "resolutionNote"));
+		events.publishEvent(new vn.crewlink.attendance.TimesheetDisputeChanged(tenantId, d.getId(), d.getOrgUnitId(), d.getEmployeeId(),
+				d.getWorkDate(), request.outcome(), Instant.now()));
 		// Khiếu nại được chấp nhận nghĩa là công cần sửa: xác nhận đã có phải làm lại sau khi HR chỉnh dữ liệu.
 		if (request.outcome().equals("ACCEPTED"))
 			reviews.findByTenantIdAndOrgUnitIdAndYearAndMonth(tenantId, d.getOrgUnitId(), ym.getYear(), ym.getMonthValue())
