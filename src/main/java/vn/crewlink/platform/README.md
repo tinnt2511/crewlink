@@ -2,7 +2,21 @@
 
 `platform` hợp nhất ba module trước đây: `shared`, `setting`, `upgrade`.
 Đây là một module Spring Modulith, không phụ thuộc Java vào module nghiệp vụ.
-Các module hiện có: **platform, iam, organization, employee, storage, graph**.
+Các module hiện có (theo thứ tự khởi tạo): xem `module-order.txt`.
+
+## Thứ tự module (migration & seed)
+
+`src/main/resources/vn/crewlink/platform/module-order.txt` là **nguồn duy nhất** cho thứ tự
+khởi tạo module. Module đứng trước chạy trước; module phụ thuộc phải đứng sau module
+nó tham chiếu.
+
+- **Seed**: `ModularDatabaseSeederRunner` và `crew seed` chạy seeder theo thứ tự này;
+  module chưa khai báo sẽ báo lỗi.
+- **Migration**: Flyway sắp theo số version toàn cục (`crew migrate:create` tự tăng `V{n}`),
+  nên migration của module phụ thuộc phải có version lớn hơn migration tạo bảng được tham chiếu.
+  `MigrationOrderTest` kiểm tra điều này.
+- **Thêm module mới**: thêm một dòng vào `module-order.txt` đúng vị trí
+  (`crew` và test tự nhận). `ModuleOrderTest` báo nếu quên.
 
 ## Trách nhiệm và API
 
