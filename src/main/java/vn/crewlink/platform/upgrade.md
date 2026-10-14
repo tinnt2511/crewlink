@@ -19,7 +19,7 @@ schema; V5/V6/V9 cũ vẫn được giữ để nâng cấp DB đang sử dụng
 Ví dụ thêm vào `EmployeePermissions.permissions()`:
 
 ```java
-new PermissionDefinition("EMPLOYEE_EXPORT", "Xuất danh sách nhân viên", Set.of("ADMIN", "HR"))
+new PermissionDefinition("EMPLOYEE_EXPORT", "Xuất danh sách nhân viên", Set.of(Roles.ADMIN, Roles.HR))
 ```
 
 `PermissionDefinition(code, name, roles)` yêu cầu mã in hoa dạng
@@ -48,7 +48,7 @@ public class ReportPermissions implements PermissionPatch {
 
     @Override
     public List<PermissionDefinition> permissions() {
-        return List.of(new PermissionDefinition(REPORT_READ, "Xem báo cáo", Set.of("ADMIN", "HR")));
+        return List.of(new PermissionDefinition(REPORT_READ, "Xem báo cáo", Set.of(Roles.ADMIN, Roles.HR)));
     }
 }
 ```
