@@ -22,7 +22,7 @@ các hằng nghiệp vụ trong `SettingKey`; không cần sửa class chung khi
 |---|---|---|
 | employee | `EmployeeSettings` | Bán kính chấm công, cho phép ngoài bán kính |
 | organization | `OrganizationSettings` | Múi giờ công ty |
-| platform | `PlatformSettings` | Theme, locale, email/push notifications |
+| platform | `PlatformSettings` | Theme, locale |
 
 Các cấu hình chấm công tạm thuộc employee vì chưa có module attendance.
 Khi tách module cần migration chuyển owner trong catalog có chủ đích.
@@ -35,7 +35,7 @@ kiểu, không null. Scope phải là USER hoặc TENANT.
 Inject `SettingService` qua constructor, chỉ dùng public API của module:
 
 ```java
-boolean enabled = settingService.get(tenantId, userId, PlatformSettings.NOTIFICATION_EMAIL_ENABLED);
+String locale = settingService.get(tenantId, userId, PlatformSettings.USER_LOCALE);
 settingService.setUserSetting(userId, PlatformSettings.USER_THEME, "dark");
 // Trong module organization:
 settingService.setTenantSetting(tenantId, OrganizationSettings.COMPANY_TIMEZONE, "Asia/Ho_Chi_Minh");
@@ -81,8 +81,8 @@ Kiểm tra quyền hiện là RBAC, chưa giới hạn dữ liệu theo tenant c
 | `company.timezone` | STRING | TENANT | Asia/Ho_Chi_Minh |
 | `user.theme` | STRING | USER | system |
 | `user.locale` | STRING | USER | vi |
-| `notification.email.enabled` | BOOLEAN | USER | true |
-| `notification.push.enabled` | BOOLEAN | USER | true |
+
+Bật/tắt kênh thông báo không còn ở đây. SoT là `notification_preference` trong module notification.
 
 ## 5. Lưu trữ và kiểm tra khi bổ sung
 

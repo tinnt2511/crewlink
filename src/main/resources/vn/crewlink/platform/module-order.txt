@@ -13,6 +13,7 @@ audit
 signature
 contract
 leave
+notification
 attendance
 integration
 graph
