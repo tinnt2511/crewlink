@@ -178,6 +178,14 @@ lịch sử. `POST /assignments` đóng assignment hiện tại rồi tạo assi
 | POST | `/api/attendance/tenants/{tenantId}/punches/{punchId}/correct` | `ATTENDANCE_ADJUST` | `{direction?, occurredAt, reason}` |
 | POST | `/api/attendance/tenants/{tenantId}/punches/{punchId}/void` | `ATTENDANCE_ADJUST` | `{reason}` |
 | GET | `/api/attendance/tenants/{tenantId}/punch-adjustments?employeeId=&from=&to=` | `ATTENDANCE_ADJUST` | — |
+| GET / POST | `/api/attendance/tenants/{tenantId}/worksites/{siteId}/wifi` | `ATTENDANCE_CONFIGURE` | `{bssid, ssid?}` |
+| DELETE | `/api/attendance/tenants/{tenantId}/wifi/{id}` | `ATTENDANCE_CONFIGURE` | — |
+| POST | `/api/attendance/tenants/{tenantId}/punches/wifi` | `ATTENDANCE_PUNCH` | `{eventId, direction, bssid}` |
+| POST | `/api/attendance/tenants/{tenantId}/punches/qr` | `ATTENDANCE_PUNCH` | `{token, eventId, direction}` |
+| GET / POST | `/api/attendance/tenants/{tenantId}/kiosks` | `ATTENDANCE_CONFIGURE` | `{name, workSiteId}` (key trả một lần) |
+| PUT | `/api/attendance/tenants/{tenantId}/kiosks/{id}` | `ATTENDANCE_CONFIGURE` | `{name, enabled}` |
+| POST | `/api/attendance/tenants/{tenantId}/kiosks/{id}/rotate-key` | `ATTENDANCE_CONFIGURE` | — |
+| GET | `/api/kiosk/qr` | không JWT, header `X-Kiosk-Key` | — |
 | POST | `/api/attendance/tenants/{tenantId}/month-closures` | `ATTENDANCE_CLOSE` | `CloseMonthRequest` |
 | GET | `/api/attendance/tenants/{tenantId}/month-closures/{year}/{month}/lines` | `ATTENDANCE_READ` | — |
 | GET | `/api/attendance/tenants/{tenantId}/daily?employeeId={uuid}&from=...&to=...` | `ATTENDANCE_READ` | — |

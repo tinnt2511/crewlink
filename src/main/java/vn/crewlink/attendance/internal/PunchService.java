@@ -50,6 +50,14 @@ class PunchService implements AttendanceIngest {
 		return mapper.toView(save(new ExternalPunch(tenantId, employeeId, request.workSiteId(), "GPS",
 				request.direction(), request.eventId(), now, request.latitude(), request.longitude()), access.userId()));
 	}
+	/** Tự chấm bằng kênh đã được chứng thực bằng chứng vị trí (WIFI/QR): nhân viên từ JWT, thời điểm lấy từ server. */
+	@Transactional
+	PunchView selfService(UUID tenantId, String source, UUID workSiteId, String eventId, String direction) {
+		UUID employeeId = access.employeeId(AttendancePermissions.ATTENDANCE_PUNCH);
+		if (!employees.summary(employeeId).tenantId().equals(tenantId))
+			throw new AccessDeniedException("Nhân viên thuộc tenant khác");
+		return mapper.toView(save(new ExternalPunch(tenantId, employeeId, workSiteId, source, direction, eventId, Instant.now(), null, null), access.userId()));
+	}
 	@Override
 	@Transactional
 	public UUID ingest(ExternalPunch punch) {
@@ -106,7 +114,7 @@ class PunchService implements AttendanceIngest {
 	private AttendancePunch matchingExisting(AttendancePunch old, ExternalPunch input) {
 		if (!old.getEmployeeId().equals(input.employeeId()) || !old.getDirection().equals(input.direction())
 				|| !old.getWorkSiteId().equals(input.workSiteId())
-				|| !input.source().equals("GPS") && !old.getOccurredAt().equals(input.occurredAt())
+				|| !Set.of("GPS", "WIFI", "QR").contains(input.source()) && !old.getOccurredAt().equals(input.occurredAt())
 				|| !sameDecimal(old.getLatitude(), input.latitude())
 				|| !sameDecimal(old.getLongitude(), input.longitude()))
 			throw new BusinessConflictException("Mã sự kiện đã dùng cho nội dung khác");

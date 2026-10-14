@@ -61,3 +61,13 @@ interface PunchVoidRepository extends JpaRepository<PunchVoid, UUID> {
 	boolean existsByPunchId(UUID punchId);
 }
 interface ManualPunchEntryRepository extends JpaRepository<ManualPunchEntry, UUID> {}
+interface SiteWifiRepository extends JpaRepository<SiteWifi, UUID> {
+	Optional<SiteWifi> findByTenantIdAndBssid(UUID tenantId, String bssid);
+	Optional<SiteWifi> findByIdAndTenantId(UUID id, UUID tenantId);
+	List<SiteWifi> findByTenantIdAndWorkSiteIdOrderByBssid(UUID tenantId, UUID workSiteId);
+}
+interface KioskRepository extends JpaRepository<Kiosk, UUID> {
+	Optional<Kiosk> findByKeyHash(String keyHash);
+	Optional<Kiosk> findByIdAndTenantId(UUID id, UUID tenantId);
+	List<Kiosk> findByTenantIdOrderByName(UUID tenantId);
+}

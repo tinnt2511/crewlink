@@ -126,3 +126,19 @@ Tuân thủ nguyên tắc "log thô bất biến": **không UPDATE/DELETE log g�
 | GET | `/punch-adjustments?employeeId&from&to` | `ATTENDANCE_ADJUST` + COMPANY |
 
 Test: `ManualPunchIntegrationTest` (quyền, lý do, giờ tương lai, nhập tay giải quyết bất thường, sửa/hủy giữ nguyên log gốc, hủy trùng 409, báo cáo loại log hủy, lịch sử, tháng đã chốt).
+
+## Chấm công Wifi nội bộ và QR động (AT-03)
+
+`V38__create_wifi_and_qr_kiosks.sql`: `attendance_site_wifi` (BSSID chuẩn hóa chữ thường `aa:bb:..`, unique theo tenant nên suy ra được công trình từ BSSID) và `attendance_kiosks`. Cả hai kênh chỉ là **bằng chứng "đang ở công trình"**, việc ghi log vẫn đi qua `PunchService.selfService` (nguồn `WIFI`/`QR`, nhân viên lấy từ JWT, thời điểm lấy từ server, id sự kiện idempotent do client gửi) nên luật điều động, tháng đã chốt và 7 ngày giống GPS.
+- **Wifi** (`POST /punches/wifi {eventId, direction, bssid}`): BSSID phải được HR đăng ký cho một công trình và công trình đó phải là nơi nhân viên đang được điều động. **BSSID do ứng dụng khai báo nên có thể bị giả mạo** (trình duyệt web không đọc được BSSID; cần app di động); chỉ coi là bằng chứng yếu, nên kết hợp GPS/camera khi cần chống gian lận. BSSID lạ nhận cùng thông điệp lỗi để không dò được danh sách.
+- **QR động**: màn hình kiosk gọi `GET /api/kiosk/qr` (header `X-Kiosk-Key`, không JWT) mỗi vài giây để lấy mã `v1.<kioskId>.<cửa sổ>.<mac>` đổi mỗi **30 giây**; máy chủ nhận cửa sổ hiện tại và liền trước (tối đa ~60 giây). Nhân viên quét bằng app rồi gọi `POST /punches/qr {token, eventId, direction}`. MAC = HMAC-SHA256 với khóa dẫn xuất từ khóa gốc (`crewlink.attendance.qr-key`, mặc định dùng `crewlink.jwt.secret` — **nên đặt khóa riêng**) + id kiosk + `key_version`, nên không lưu bí mật ký. Key kiosk chỉ lưu dạng băm SHA-256 và chỉ hiện một lần khi tạo/xoay; xoay key tăng version làm key cũ và mọi mã đã phát hết hiệu lực. Kiosk bị tắt hoặc thuộc tenant khác bị từ chối như mã sai.
+- **Giới hạn đã biết**: QR không gắn với người quét — ai chụp màn hình gửi đồng nghiệp trong ≤60 giây vẫn dùng được (giảm thiểu bằng thời hạn ngắn, ràng buộc công trình điều động, báo cáo bất thường; nên bật kèm GPS/camera ở công trình rủi ro). Chưa có app quét QR/đọc BSSID, chưa có kiosk chấm công cho người không có smartphone (AT-07), chưa có giới hạn tần suất cho `/api/kiosk/qr`.
+
+| Method | Path | Quyền |
+|---|---|---|
+| GET/POST | `/api/attendance/tenants/{t}/worksites/{siteId}/wifi` `{bssid, ssid?}` · DELETE `/wifi/{id}` | `ATTENDANCE_CONFIGURE` |
+| POST | `/api/attendance/tenants/{t}/punches/wifi` · `/punches/qr` | `ATTENDANCE_PUNCH` |
+| GET/POST | `/api/attendance/tenants/{t}/kiosks` · PUT `/kiosks/{id}` · POST `/kiosks/{id}/rotate-key` | `ATTENDANCE_CONFIGURE` |
+| GET | `/api/kiosk/qr` | không JWT, `X-Kiosk-Key` |
+
+Test: `QrTokenTest` (cửa sổ, hết hạn, giả mạo, xoay version — không cần Docker) và `SiteChannelIntegrationTest`.

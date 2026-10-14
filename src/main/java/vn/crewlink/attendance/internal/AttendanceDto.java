@@ -52,3 +52,13 @@ record CorrectPunchRequest(@Pattern(regexp = "IN|OUT") String direction, @NotNul
 record VoidPunchRequest(@NotBlank @Size(min = 5, max = 500) String reason) {}
 record AdjustmentView(String kind, UUID punchId, UUID replacesPunchId, UUID employeeId, String direction, Instant occurredAt,
 		String reason, UUID byUserId, Instant at) {}
+record WifiRequest(@NotBlank @Pattern(regexp = "(?i)([0-9a-f]{2}[:-]){5}[0-9a-f]{2}") String bssid, @Size(max = 64) String ssid) {}
+record WifiView(UUID id, UUID workSiteId, String bssid, String ssid) {}
+record WifiPunchRequest(@NotBlank String eventId, @NotBlank @Pattern(regexp = "IN|OUT") String direction,
+		@NotBlank @Pattern(regexp = "(?i)([0-9a-f]{2}[:-]){5}[0-9a-f]{2}") String bssid) {}
+record QrPunchRequest(@NotBlank @Size(max = 200) String token, @NotBlank String eventId, @NotBlank @Pattern(regexp = "IN|OUT") String direction) {}
+record KioskRequest(@NotBlank @Size(max = 255) String name, @NotNull UUID workSiteId) {}
+record KioskUpdate(@NotBlank @Size(max = 255) String name, boolean enabled) {}
+record KioskView(UUID id, UUID workSiteId, String name, boolean enabled, int keyVersion, boolean online, Instant lastSeenAt) {}
+record KioskWithKey(KioskView kiosk, String key) {}
+record KioskQr(String token, int secondsLeft, int windowSeconds, String kioskName) {}
