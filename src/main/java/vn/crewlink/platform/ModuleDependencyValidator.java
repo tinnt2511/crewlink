@@ -34,6 +34,10 @@ public class ModuleDependencyValidator {
 			"integration", Set.of("attendance", "audit"),
 			"leave", Set.of("employee", "workflow", "audit"));
 
+	static Map<String, Set<String>> defaultDependencies() {
+		return DEFAULT_DEPENDENCIES;
+	}
+
 	private final Map<String, Set<String>> dependencyRules = new HashMap<>(DEFAULT_DEPENDENCIES);
 
 	@EventListener(ContextRefreshedEvent.class)
