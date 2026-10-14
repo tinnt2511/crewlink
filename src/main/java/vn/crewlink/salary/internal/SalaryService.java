@@ -6,6 +6,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.iam.DataScopeService;
 import vn.crewlink.salary.SalaryPermissions;
@@ -37,7 +39,7 @@ class SalaryService {
 		});
 		SalaryRecord saved = records.save(new SalaryRecord(tenantId, employeeId, request.baseSalary(), request.allowance(),
 				request.currency(), request.effectiveFrom(), request.reason()));
-		audit.record(tenantId, "SALARY_RECORD", saved.getId(), "CREATED", java.util.Set.of("baseSalary", "allowance", "currency", "effectiveFrom", "reason"));
+		audit.record(tenantId, AuditEntityTypes.SALARY_RECORD, saved.getId(), AuditActions.CREATED, java.util.Set.of("baseSalary", "allowance", "currency", "effectiveFrom", "reason"));
 		return view(saved);
 	}
 	private void requireEmployee(UUID tenantId, UUID employeeId) {

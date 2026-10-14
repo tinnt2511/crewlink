@@ -10,6 +10,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendancePermissions;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.platform.BusinessConflictException;
@@ -35,7 +37,7 @@ class ShiftService {
 		access.requireCompany(AttendancePermissions.ATTENDANCE_CONFIGURE, tenantId);
 		ShiftPattern saved = patterns.save(new ShiftPattern(tenantId, request.code(), request.name(),
 				request.mode(), request.shiftStart(), request.shiftEnd()));
-		audit.record(tenantId, "ATTENDANCE_SHIFT", saved.getId(), "CREATED",
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_SHIFT, saved.getId(), AuditActions.CREATED,
 				Set.of("code", "name", "mode", "shiftStart", "shiftEnd"));
 		return mapper.toView(saved);
 	}
@@ -69,7 +71,7 @@ class ShiftService {
 			created.add(mapper.toView(schedules.save(new ShiftSchedule(tenantId, request.employeeId(),
 						assignment.workSiteId(), shift.getId(), date))));
 		}
-		audit.record(tenantId, "ATTENDANCE_SCHEDULE", request.employeeId(), "CREATED", Set.of("workDate", "shiftPatternId"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_SCHEDULE, request.employeeId(), AuditActions.CREATED, Set.of("workDate", "shiftPatternId"));
 		return created;
 	}
 	@Transactional(readOnly = true)

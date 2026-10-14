@@ -16,6 +16,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.iam.DataScopeService;
 import vn.crewlink.platform.BusinessConflictException;
@@ -62,7 +64,7 @@ class SignatureService implements SignatureGateway {
 		if (ref == null || ref.isBlank()) throw new IllegalStateException("CA không trả mã giao dịch");
 		SignatureRequest saved = requests.save(new SignatureRequest(tenantId, documentType, documentId,
 				unsignedFileId, signerUserId, adapter.providerCode(), ref, hash(document)));
-		audit.record(tenantId, "SIGNATURE_REQUEST", saved.getId(), "CREATED",
+		audit.record(tenantId, AuditEntityTypes.SIGNATURE_REQUEST, saved.getId(), AuditActions.CREATED,
 				java.util.Set.of("documentId", "unsignedFileId", "signerUserId", "providerCode"));
 		return saved.getId();
 	}
@@ -94,7 +96,7 @@ class SignatureService implements SignatureGateway {
 		storage.bind(file.id(), tenantId, request.getDocumentType(), request.getDocumentId());
 		Instant now = Instant.now();
 		request.complete(file.id(), hash(bytes), now);
-		audit.record(tenantId, "SIGNATURE_REQUEST", id, "COMPLETED",
+		audit.record(tenantId, AuditEntityTypes.SIGNATURE_REQUEST, id, AuditActions.COMPLETED,
 				java.util.Set.of("signedFileId", "signedSha256", "status"));
 		events.publishEvent(new SignatureFinished(id, tenantId, request.getDocumentType(),
 				request.getDocumentId(), file.id(), now));

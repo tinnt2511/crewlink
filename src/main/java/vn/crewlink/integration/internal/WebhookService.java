@@ -18,6 +18,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendancePunchAccepted;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.iam.DataScopeService;
 import vn.crewlink.integration.IntegrationPermissions;
@@ -54,7 +56,7 @@ class WebhookService {
 		String secret = crypto.secret();
 		WebhookSubscription saved = subscriptions.save(new WebhookSubscription(tenantId, input.eventType(),
 				target.toString(), crypto.sha256(secret), crypto.encrypt(secret)));
-		audit.record(tenantId, "WEBHOOK_SUBSCRIPTION", saved.getId(), "CREATED", Set.of("eventType", "targetUrl"));
+		audit.record(tenantId, AuditEntityTypes.WEBHOOK_SUBSCRIPTION, saved.getId(), AuditActions.CREATED, Set.of("eventType", "targetUrl"));
 		return new RegisteredWebhook(saved.getId(), saved.getEventType(), saved.getTargetUrl(), secret);
 	}
 	@Transactional(readOnly = true)
@@ -69,7 +71,7 @@ class WebhookService {
 		var subscription = subscriptions.findByIdAndTenantId(id, tenantId)
 				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy webhook"));
 		subscription.disable();
-		audit.record(tenantId, "WEBHOOK_SUBSCRIPTION", id, "DISABLED", Set.of("enabled"));
+		audit.record(tenantId, AuditEntityTypes.WEBHOOK_SUBSCRIPTION, id, AuditActions.DISABLED, Set.of("enabled"));
 		return new WebhookView(id, subscription.getEventType(), subscription.getTargetUrl(), false);
 	}
 	@Transactional(readOnly = true)
