@@ -33,7 +33,7 @@ public class ModuleDependencyValidator {
 			"attendance", Set.of("employee", "organization", "workflow", "audit", "leave", "catalog", "iam"),
 			"integration", Set.of("attendance", "audit", "organization", "employee"),
 			"leave", Set.of("employee", "workflow", "audit"),
-			"payroll", Set.of("employee", "attendance", "salary", "catalog", "audit", "iam"));
+			"payroll", Set.of("employee", "organization", "attendance", "salary", "catalog", "audit", "iam"));
 
 	static Map<String, Set<String>> defaultDependencies() {
 		return DEFAULT_DEPENDENCIES;

@@ -91,4 +91,7 @@ public class OrganizationQuery {
 				+ "AND (effective_to IS NULL OR effective_to > ?)", (rs, n) -> rs.getString(1), orgUnitId, date, date)
 				.stream().findFirst().orElse(null);
 	}
+	public String workSiteName(UUID id) {
+		return jdbc.query("SELECT name FROM work_sites WHERE id = ?", (rs, n) -> rs.getString(1), id).stream().findFirst().orElse(null);
+	}
 }

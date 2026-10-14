@@ -376,3 +376,7 @@ thay đổi, không chứa CCCD/số điện thoại/giá trị PII. Nếu audit
 tài khoản (`source=EMPLOYEE`), không có thì công ty đầu tiên; hệ thống chưa có công ty
 nào thì `companyId=null`. Test: `CompanyContextIntegrationTest`,
 `CompanyContextSingleModeIntegrationTest`.
+
+## Báo cáo nhân sự (XS-03)
+
+`GET /api/employees/tenants/{tenantId}/reports/workforce?from=&to=` (+ `/export` XLSX), quyền `EMPLOYEE_REPORT` (ADMIN, HR) với phạm vi COMPANY. Trả quân số đầu/cuối kỳ, tuyển mới, nghỉ việc, tỷ lệ nghỉ việc (nghỉ việc / quân số bình quân đầu-cuối kỳ), biến động theo tháng, cơ cấu theo đơn vị, cấp bậc và thâm niên. Tính từ `hired_at`/`terminated_at` (hồ sơ thiếu ngày vào làm dùng ngày tạo) và điều động hiệu lực tại ngày cuối kỳ. Khoảng tối đa 36 tháng. `PayoutAccountQuery` là API public cho module lương: trả tài khoản nhận lương chính đã giải mã, không dùng cho mục đích khác.

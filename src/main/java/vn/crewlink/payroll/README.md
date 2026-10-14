@@ -61,3 +61,10 @@ Quyền COMPANY theo tenant qua `DataScopeService.requireCompany`. `PAYROLL_READ
 - `payroll/internal/FormulaTest`: parser, độ ưu tiên, BigDecimal, hàm, đầu vào độc hại, vòng lặp (chạy không cần Docker).
 - `payroll/PayrollIntegrationTest` (Testcontainers + JWT thật): validate công thức, bộ mẫu, thiếu tham số pháp lý → phiếu lỗi, tính đúng 9.668.000 từ bảng công 24 ngày + 1 ngày giải trình, version công thức theo ngày hiệu lực, cờ chênh lệch kỳ trước, khóa kỳ, xem phiếu cá nhân.
 - Chạy: `JAVA_HOME=... ./mvnw clean verify`.
+
+## Báo cáo chi phí, BHXH và file chuyển khoản (XS-04, XS-05, PY-07)
+
+- **Chi phí lương** (`PAYROLL_REPORT`: ADMIN, HR): gom phiếu `OK` của một kỳ theo đơn vị và công trình hiệu lực tại **ngày cuối kỳ** (cùng quy ước với bảng công). Tổng chi phí = tổng thu nhập + BHXH doanh nghiệp đóng. Phiếu `ERROR` không tính và được đếm riêng (`skippedErrors`). Kỳ nháp vẫn xem được (`runStatus` cho biết).
+- **BHXH**: lấy hai dòng phiếu theo mã thành phần trong cài đặt `payroll.report.bhxh_employee_component` / `bhxh_employer_component` (mặc định khớp bộ mẫu chuẩn). Mức đóng lấy từ biến `luong_cb` trong `inputs` của dòng NLĐ; công thức không dùng biến này thì để trống. **Đây là bảng đối chiếu nội bộ, chưa phải mẫu nộp cơ quan BHXH**: hệ thống chưa lưu mã số BHXH, tỷ lệ đóng tách BHXH/BHYT/BHTN và mức trần đóng theo từng nhân viên.
+- **File chuyển khoản** (`PAYROLL_EXPORT`: chỉ ADMIN, tách khỏi quyền xem vì chứa số tài khoản đã giải mã): chỉ kỳ `LOCKED`; lấy tài khoản chính chưa hủy từ `employee.PayoutAccountQuery`; loại nhân viên thực lĩnh ≤ 0 hoặc chưa có tài khoản chính và liệt kê trong `preview`. Số tiền làm tròn VND (HALF_UP), `roundingDifference` cho biết chênh so với tổng thực lĩnh. Tên người thụ hưởng viết hoa không dấu, nội dung `LUONG THANG MM/YYYY <mã NV>`. Có XLSX (số tài khoản lưu dạng chữ) và CSV UTF-8 BOM. Mỗi lần tải ghi audit `EXPORTED`. Mẫu cột là mẫu chung, **chưa theo định dạng riêng của một ngân hàng cụ thể**.
+- Test: `PayrollReportIntegrationTest`.

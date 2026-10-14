@@ -238,6 +238,11 @@ của công ty khi API đi qua integration export.
 | GET | `/api/payroll/tenants/{tenantId}/runs/{runId}/payslips/{employeeId}` | `PAYROLL_READ` | — |
 | POST | `/api/payroll/tenants/{tenantId}/runs/{runId}/lock` | `PAYROLL_LOCK` | — |
 | GET | `/api/payroll/tenants/{tenantId}/me/payslips?year=2026` | `PAYSLIP_VIEW` | — |
+| GET | `/api/payroll/tenants/{tenantId}/runs/{runId}/reports/cost` (+ `/export` XLSX) | `PAYROLL_REPORT` | Chi phí lương theo đơn vị và công trình |
+| GET | `/api/payroll/tenants/{tenantId}/runs/{runId}/reports/bhxh` (+ `/export` XLSX) | `PAYROLL_REPORT` | BHXH người lao động và doanh nghiệp theo nhân viên |
+| GET | `/api/payroll/tenants/{tenantId}/runs/{runId}/bank-file/preview` | `PAYROLL_EXPORT` | Số dòng chi, tổng tiền, người bị loại (không có số tài khoản) |
+| GET | `/api/payroll/tenants/{tenantId}/runs/{runId}/bank-file?format=xlsx\|csv` | `PAYROLL_EXPORT` | File chuyển khoản; chỉ kỳ `LOCKED`, ghi audit `EXPORTED` |
+| GET | `/api/employees/tenants/{tenantId}/reports/workforce?from=&to=` (+ `/export` XLSX) | `EMPLOYEE_REPORT` | Biến động, nghỉ việc, cơ cấu nhân sự |
 | GET | `/api/signatures/tenants/{tenantId}/requests/{id}` | `SIGNATURE_READ` | — |
 | POST | `/api/signatures/tenants/{tenantId}/requests/{id}/poll` | `SIGNATURE_REQUEST` | — |
 
