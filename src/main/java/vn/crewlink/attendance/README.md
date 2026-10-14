@@ -106,3 +106,23 @@ Trạng thái: `PENDING_TEAM` → (tổ trưởng) `TEAM_CONFIRMED` → (quản 
 | POST | `/disputes/{id}/resolve` `{outcome, note}` | Trưởng đơn vị, quản lý, HR |
 
 Chưa làm: thông báo đẩy/Zalo cho tổ trưởng và nhân viên (ES-04), tự động leo thang khi quá hạn, xác nhận theo cụm nhiều đơn vị, chế độ ca/đơn vị có nhiều cấp quản lý trung gian bắt buộc. Test: `TimesheetReviewIntegrationTest` (phạm vi theo cây tổ chức, bất thường chặn xác nhận, khiếu nại, tách nhiệm vụ, hash đổi dữ liệu, bắt buộc xác nhận khi chốt).
+
+## Nhập/sửa log tay (AT-08)
+
+Tuân thủ nguyên tắc "log thô bất biến": **không UPDATE/DELETE log gốc**. `V37__create_manual_punch_adjustments.sql` thêm nguồn `MANUAL` cho `attendance_punches` và hai bảng append-only: `attendance_manual_entries` (log nào là nhập tay, lý do, ai nhập, thay thế log nào) và `attendance_punch_voids` (log nào bị hủy, lý do, ai hủy; unique theo log).
+- **Nhập tay** (`POST /punches/manual`): log mới nguồn `MANUAL` do HR nhập; bỏ qua kiểm geofence/công trình và giới hạn 7 ngày của cổng ingest, nhưng vẫn kiểm: nhân viên đang hoạt động trong tenant, không ở tương lai (quá 5 phút), không trước ngày vào làm, không lùi quá 366 ngày, **tháng chưa chốt** (khóa advisory cùng cách PunchService). Công trình lấy từ điều động hiệu lực tại ngày đó (có thể trống). Nguồn `MANUAL` không đi qua `AttendanceIngest` nên không thể giả mạo từ adapter/thiết bị.
+- **Hủy** (`POST /punches/{id}/void`) tạo bản ghi hủy; log gốc còn nguyên. Mọi truy vấn tính công (công ngày, chốt tháng, danh sách, xuất báo cáo, tính chiều AUTO_TOGGLE của máy chấm công) **loại log đã hủy**. Log bị hủy không thể hủy lại; máy gửi lại log cũ vẫn trùng id nên không "sống lại".
+- **Sửa** (`POST /punches/{id}/correct`) = hủy log gốc + tạo log MANUAL thay thế trong một transaction (chiều giữ nguyên nếu không gửi).
+- **Bắt buộc lý do** (5–500 ký tự) cho cả ba thao tác, ghi `AuditTrail` (`MANUAL_CREATED`, `VOIDED`; tên trường, không ghi nội dung lý do vào audit) và lý do nằm trong bảng điều chỉnh. Lịch sử: `GET /punch-adjustments?employeeId?&from&to`.
+- Sau mỗi thao tác công ngày của nhân viên được **tính lại ngay** (D−1..D+1) và nhân viên nhận thông báo `TIMESHEET_ADJUSTED` (không nêu lý do/giờ). Log mới còn phát `AttendancePunchAccepted` như mọi chấm công (webhook).
+- Quyền mới `ATTENDANCE_ADJUST` (ADMIN, HR), phạm vi COMPANY. Không có luồng duyệt hai người: HR tự chịu trách nhiệm, kiểm soát bằng lý do + audit + thông báo cho nhân viên.
+- Tương tác với xác nhận công (TS-05): điều chỉnh đổi hash dữ liệu nên xác nhận cấp quản lý/chốt tháng sẽ bị từ chối (409) cho tới khi tổ trưởng xác nhận lại; hệ thống chưa tự trả bảng công về.
+
+| Method | Path (`/api/attendance/tenants/{tenantId}`) | Quyền |
+|---|---|---|
+| POST | `/punches/manual` `{employeeId, direction, occurredAt, reason}` | `ATTENDANCE_ADJUST` + COMPANY |
+| POST | `/punches/{punchId}/correct` `{direction?, occurredAt, reason}` | `ATTENDANCE_ADJUST` + COMPANY |
+| POST | `/punches/{punchId}/void` `{reason}` (204) | `ATTENDANCE_ADJUST` + COMPANY |
+| GET | `/punch-adjustments?employeeId&from&to` | `ATTENDANCE_ADJUST` + COMPANY |
+
+Test: `ManualPunchIntegrationTest` (quyền, lý do, giờ tương lai, nhập tay giải quyết bất thường, sửa/hủy giữ nguyên log gốc, hủy trùng 409, báo cáo loại log hủy, lịch sử, tháng đã chốt).

@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
 import vn.crewlink.attendance.AttendancePermissions;
+import vn.crewlink.attendance.AttendancePunchAdjusted;
 import vn.crewlink.attendance.TimesheetDisputeChanged;
 import vn.crewlink.attendance.TimesheetReviewChanged;
 import vn.crewlink.employee.EmployeeQuery;
@@ -80,6 +81,16 @@ class NotificationEventListeners {
 					accepted ? "Khiếu nại công được chấp nhận" : "Khiếu nại công bị từ chối",
 					"Khiếu nại công ngày " + date + (accepted ? " đã được chấp nhận; công sẽ được điều chỉnh." : " đã được xem xét và từ chối. Xem phản hồi trong ứng dụng."), "/attendance", key);
 		}
+	}
+
+	/** Minh bạch với nhân viên khi HR chỉnh log của mình; không nêu lý do hay giờ cụ thể vì thông báo có thể ra ngoài hệ thống. */
+	@ApplicationModuleListener
+	void punchAdjusted(AttendancePunchAdjusted e) {
+		String date = e.workDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+		notifications.send(e.tenantId(), usersOf(List.of(e.employeeId())), "TIMESHEET_ADJUSTED", "HR đã điều chỉnh chấm công của bạn",
+				"Chấm công ngày " + date + " vừa được HR " + (e.action().equals("ADDED") ? "bổ sung" : e.action().equals("VOIDED") ? "hủy một lượt" : "sửa")
+						+ ". Mở bảng công để xem; nếu có sai sót bạn có thể khiếu nại.", "/attendance",
+				"adjust:" + e.employeeId() + ":" + e.workDate() + ":" + e.action() + ":" + e.occurredAt().toEpochMilli());
 	}
 
 	@ApplicationModuleListener

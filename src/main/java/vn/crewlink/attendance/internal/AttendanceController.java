@@ -23,9 +23,11 @@ class AttendanceController {
 	private final ExplanationService explanations;
 	private final AttendanceClosureService closures;
 	private final DailyAttendanceService daily;
+	private final ManualPunchService manual;
 	AttendanceController(ShiftService shifts, PunchService punches,
-			ExplanationService explanations, AttendanceClosureService closures, DailyAttendanceService daily) {
-		this.shifts = shifts; this.punches = punches; this.daily = daily;
+			ExplanationService explanations, AttendanceClosureService closures, DailyAttendanceService daily,
+			ManualPunchService manual) {
+		this.shifts = shifts; this.punches = punches; this.daily = daily; this.manual = manual;
 		this.explanations = explanations; this.closures = closures;
 	}
 	@PostMapping("/shifts")
@@ -99,5 +101,30 @@ class AttendanceController {
 	@PreAuthorize("hasAuthority('ATTENDANCE_CONFIGURE')")
 	RecalculateResult recalculate(@PathVariable UUID tenantId, @Valid @RequestBody RecalculateRequest request) {
 		return daily.recalculateByRequest(tenantId, request);
+	}
+	/** Nhập log tay (AT-08): log mới nguồn MANUAL, bắt buộc lý do, có audit. */
+	@PostMapping("/punches/manual")
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("hasAuthority('ATTENDANCE_ADJUST')")
+	PunchView addManual(@PathVariable UUID tenantId, @Valid @RequestBody ManualPunchRequest request) {
+		return manual.add(tenantId, request);
+	}
+	/** Sửa log = hủy log gốc + tạo log mới thay thế trong một transaction. */
+	@PostMapping("/punches/{punchId}/correct")
+	@PreAuthorize("hasAuthority('ATTENDANCE_ADJUST')")
+	PunchView correctPunch(@PathVariable UUID tenantId, @PathVariable UUID punchId, @Valid @RequestBody CorrectPunchRequest request) {
+		return manual.correct(tenantId, punchId, request);
+	}
+	@PostMapping("/punches/{punchId}/void")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@PreAuthorize("hasAuthority('ATTENDANCE_ADJUST')")
+	void voidPunch(@PathVariable UUID tenantId, @PathVariable UUID punchId, @Valid @RequestBody VoidPunchRequest request) {
+		manual.voidPunch(tenantId, punchId, request);
+	}
+	@GetMapping("/punch-adjustments")
+	@PreAuthorize("hasAuthority('ATTENDANCE_ADJUST')")
+	List<AdjustmentView> adjustments(@PathVariable UUID tenantId, @RequestParam(required = false) UUID employeeId,
+			@RequestParam LocalDate from, @RequestParam LocalDate to) {
+		return manual.history(tenantId, employeeId, from, to);
 	}
 }

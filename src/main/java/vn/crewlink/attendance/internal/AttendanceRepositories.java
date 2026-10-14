@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 interface ShiftPatternRepository extends JpaRepository<ShiftPattern, UUID> {
 	Optional<ShiftPattern> findByIdAndTenantId(UUID id, UUID tenantId);
@@ -18,11 +20,17 @@ interface ShiftScheduleRepository extends JpaRepository<ShiftSchedule, UUID> {
 			UUID tenantId, UUID employeeId, LocalDate from, LocalDate to);
 }
 interface AttendancePunchRepository extends JpaRepository<AttendancePunch, UUID> {
+	/** Mọi truy vấn tính công loại log đã bị hủy (bản ghi hủy nằm riêng, log gốc không bị sửa). */
+	@Query("select p from AttendancePunch p where p.tenantId = :tenantId and p.employeeId = :employeeId and p.occurredAt >= :from "
+			+ "and p.occurredAt < :to and not exists (select 1 from PunchVoid v where v.punchId = p.id) order by p.occurredAt")
 	List<AttendancePunch> findByTenantIdAndEmployeeIdAndOccurredAtGreaterThanEqualAndOccurredAtLessThanOrderByOccurredAt(
-			UUID tenantId, UUID employeeId, Instant from, Instant to);
+			@Param("tenantId") UUID tenantId, @Param("employeeId") UUID employeeId, @Param("from") Instant from, @Param("to") Instant to);
+	Optional<AttendancePunch> findByIdAndTenantId(UUID id, UUID tenantId);
 	Optional<AttendancePunch> findByTenantIdAndSourceAndExternalEventId(UUID tenantId, String source, String externalEventId);
+	@Query("select p from AttendancePunch p where p.tenantId = :tenantId and p.occurredAt >= :from and p.occurredAt < :to "
+			+ "and not exists (select 1 from PunchVoid v where v.punchId = p.id) order by p.occurredAt")
 	List<AttendancePunch> findByTenantIdAndOccurredAtGreaterThanEqualAndOccurredAtLessThanOrderByOccurredAt(
-			UUID tenantId, Instant from, Instant to);
+			@Param("tenantId") UUID tenantId, @Param("from") Instant from, @Param("to") Instant to);
 }
 interface AttendanceExplanationRepository extends JpaRepository<AttendanceExplanation, UUID> {
 	Optional<AttendanceExplanation> findByIdAndTenantId(UUID id, UUID tenantId);
@@ -49,3 +57,7 @@ interface TimesheetDisputeRepository extends JpaRepository<TimesheetDispute, UUI
 	List<TimesheetDispute> findByTenantIdAndWorkDateBetweenOrderByWorkDate(UUID tenantId, LocalDate from, LocalDate to);
 	boolean existsByTenantIdAndOrgUnitIdAndWorkDateBetweenAndStatus(UUID tenantId, UUID orgUnitId, LocalDate from, LocalDate to, String status);
 }
+interface PunchVoidRepository extends JpaRepository<PunchVoid, UUID> {
+	boolean existsByPunchId(UUID punchId);
+}
+interface ManualPunchEntryRepository extends JpaRepository<ManualPunchEntry, UUID> {}

@@ -174,6 +174,10 @@ lịch sử. `POST /assignments` đóng assignment hiện tại rồi tạo assi
 | GET | `/api/attendance/tenants/{tenantId}/punches?employeeId={uuid}&from=...&to=...` | `ATTENDANCE_READ` | — |
 | POST | `/api/attendance/tenants/{tenantId}/explanations` | `ATTENDANCE_PUNCH` | `ExplanationRequest` |
 | GET | `/api/attendance/tenants/{tenantId}/explanations?from=...&to=...` | `ATTENDANCE_READ` | — |
+| POST | `/api/attendance/tenants/{tenantId}/punches/manual` | `ATTENDANCE_ADJUST` | `ManualPunchRequest {employeeId, direction, occurredAt, reason}` |
+| POST | `/api/attendance/tenants/{tenantId}/punches/{punchId}/correct` | `ATTENDANCE_ADJUST` | `{direction?, occurredAt, reason}` |
+| POST | `/api/attendance/tenants/{tenantId}/punches/{punchId}/void` | `ATTENDANCE_ADJUST` | `{reason}` |
+| GET | `/api/attendance/tenants/{tenantId}/punch-adjustments?employeeId=&from=&to=` | `ATTENDANCE_ADJUST` | — |
 | POST | `/api/attendance/tenants/{tenantId}/month-closures` | `ATTENDANCE_CLOSE` | `CloseMonthRequest` |
 | GET | `/api/attendance/tenants/{tenantId}/month-closures/{year}/{month}/lines` | `ATTENDANCE_READ` | — |
 | GET | `/api/attendance/tenants/{tenantId}/daily?employeeId={uuid}&from=...&to=...` | `ATTENDANCE_READ` | — |

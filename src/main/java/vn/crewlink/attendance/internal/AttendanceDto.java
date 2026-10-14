@@ -45,3 +45,10 @@ record DailyView(UUID employeeId, String employeeCode, String employeeName, Loca
 		int otHolidayMinutes, BigDecimal paidUnits, List<String> anomalies) {}
 record RecalculateRequest(@NotNull LocalDate from, @NotNull LocalDate to, UUID employeeId) {}
 record RecalculateResult(int days, int skippedClosedDays) {}
+record ManualPunchRequest(@NotNull UUID employeeId, @NotBlank @Pattern(regexp = "IN|OUT") String direction,
+		@NotNull Instant occurredAt, @NotBlank @Size(min = 5, max = 500) String reason) {}
+record CorrectPunchRequest(@Pattern(regexp = "IN|OUT") String direction, @NotNull Instant occurredAt,
+		@NotBlank @Size(min = 5, max = 500) String reason) {}
+record VoidPunchRequest(@NotBlank @Size(min = 5, max = 500) String reason) {}
+record AdjustmentView(String kind, UUID punchId, UUID replacesPunchId, UUID employeeId, String direction, Instant occurredAt,
+		String reason, UUID byUserId, Instant at) {}
