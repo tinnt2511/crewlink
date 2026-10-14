@@ -31,7 +31,7 @@ public class ModuleDependencyValidator {
 			"contract", Set.of("employee", "organization", "storage", "signature"),
 			"signature", Set.of("storage"),
 			"attendance", Set.of("employee", "organization", "workflow", "audit", "leave", "catalog"),
-			"integration", Set.of("attendance", "audit"),
+			"integration", Set.of("attendance", "audit", "organization", "employee"),
 			"leave", Set.of("employee", "workflow", "audit"),
 			"payroll", Set.of("employee", "attendance", "salary", "catalog", "audit"),
 			"notification", Set.of("employee", "organization", "iam", "attendance", "leave", "payroll"));

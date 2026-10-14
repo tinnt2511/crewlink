@@ -297,6 +297,13 @@ curl -X POST http://localhost:8088/api/storage/files/upload \
 |---|---|---|---|
 | POST | `/api/integrations/tenants/{tenantId}/attendance/events` | `INTEGRATION_INGEST` | `{employeeId, workSiteId, source, direction, externalEventId, occurredAt, latitude, longitude}` |
 | POST | `/api/integrations/tenants/{tenantId}/attendance/import` | `INTEGRATION_INGEST` | multipart `file` Excel |
+| GET / POST | `/api/integrations/tenants/{tenantId}/zk/devices` | `INTEGRATION_MANAGE` | `{serialNumber, name, workSiteId, directionMode: STATUS|AUTO_TOGGLE, timezone?, allowedIps?}` |
+| PUT | `/api/integrations/tenants/{tenantId}/zk/devices/{id}` | `INTEGRATION_MANAGE` | `{name, directionMode, timezone?, allowedIps?, enabled}` |
+| GET / POST | `/api/integrations/tenants/{tenantId}/zk/pins` | `INTEGRATION_INGEST` | `{pin, employeeId}` |
+| DELETE | `/api/integrations/tenants/{tenantId}/zk/pins/{pin}` | `INTEGRATION_INGEST` | — |
+| GET | `/api/integrations/tenants/{tenantId}/zk/events?from=&to=&result=` | `INTEGRATION_INGEST` | — |
+| POST | `/api/integrations/tenants/{tenantId}/zk/events/reprocess` | `INTEGRATION_INGEST` | — |
+| GET / POST | `/iclock/cdata`, `/iclock/getrequest`, `/iclock/devicecmd` | không JWT (máy ZKTeco; SN đã đăng ký + IP cho phép) | giao thức ADMS, `text/plain` |
 | GET | `/api/integrations/tenants/{tenantId}/attendance/export?from=...&to=...` | `INTEGRATION_EXPORT` | — |
 | POST | `/api/integrations/tenants/{tenantId}/webhooks` | `INTEGRATION_MANAGE` | `RegisterWebhook` |
 | GET | `/api/integrations/tenants/{tenantId}/webhooks` | `INTEGRATION_MANAGE` | — |

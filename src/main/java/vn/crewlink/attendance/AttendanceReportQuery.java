@@ -22,4 +22,11 @@ public class AttendanceReportQuery {
 						rs.getString(5), rs.getTimestamp(6).toInstant()), tenantId,
 					java.sql.Timestamp.from(from), java.sql.Timestamp.from(to));
 	}
+
+	/** Chiều của lần chấm gần nhất của nhân viên trong khoảng [since, before); rỗng nếu không có. */
+	public java.util.Optional<String> lastDirection(UUID tenantId, UUID employeeId, Instant since, Instant before) {
+		return jdbc.queryForList("SELECT direction FROM attendance_punches WHERE tenant_id = ? AND employee_id = ? AND occurred_at >= ? "
+				+ "AND occurred_at < ? ORDER BY occurred_at DESC LIMIT 1", String.class, tenantId, employeeId,
+				java.sql.Timestamp.from(since), java.sql.Timestamp.from(before)).stream().findFirst();
+	}
 }

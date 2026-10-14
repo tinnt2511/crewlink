@@ -27,6 +27,11 @@ public class EmployeeQuery {
 				(rs, n) -> new Summary(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
 						rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6)), tenantId);
 	}
+	public java.util.Optional<Summary> findByCode(UUID tenantId, String code) {
+		return jdbc.query("SELECT id, tenant_id, code, full_name, hired_at, status FROM employees WHERE tenant_id = ? AND code = ?",
+				(rs, n) -> new Summary(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+						rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6)), tenantId, code).stream().findFirst();
+	}
 	public java.util.List<Summary> summaries(java.util.Collection<UUID> ids) {
 		if (ids.isEmpty()) return java.util.List.of();
 		return jdbc.query(con -> {
