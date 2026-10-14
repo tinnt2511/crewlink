@@ -5,6 +5,7 @@ import java.util.Set;
 import org.springframework.stereotype.Component;
 import vn.crewlink.iam.PermissionDefinition;
 import vn.crewlink.iam.PermissionPatch;
+import vn.crewlink.iam.Roles;
 
 @Component
 public class PayrollPermissions implements PermissionPatch {
@@ -16,10 +17,10 @@ public class PayrollPermissions implements PermissionPatch {
 	@Override public String module() { return "payroll"; }
 	@Override public List<PermissionDefinition> permissions() {
 		return List.of(
-				new PermissionDefinition(PAYROLL_READ, "Xem bảng lương và phiếu lương toàn công ty", Set.of("ADMIN", "HR")),
-				new PermissionDefinition(PAYROLL_CONFIGURE, "Cấu hình thành phần và công thức lương", Set.of("ADMIN", "HR")),
-				new PermissionDefinition(PAYROLL_RUN, "Chạy và tính lại bảng lương nháp", Set.of("ADMIN", "HR")),
-				new PermissionDefinition(PAYROLL_LOCK, "Duyệt và khóa kỳ lương", Set.of("ADMIN")),
-				new PermissionDefinition(PAYSLIP_VIEW, "Xem phiếu lương của chính mình", Set.of("ADMIN", "HR", "MANAGER", "EMPLOYEE")));
+				new PermissionDefinition(PAYROLL_READ, "Xem bảng lương và phiếu lương toàn công ty", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(PAYROLL_CONFIGURE, "Cấu hình thành phần và công thức lương", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(PAYROLL_RUN, "Chạy và tính lại bảng lương nháp", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(PAYROLL_LOCK, "Duyệt và khóa kỳ lương", Set.of(Roles.ADMIN)),
+				new PermissionDefinition(PAYSLIP_VIEW, "Xem phiếu lương của chính mình", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER, Roles.EMPLOYEE)));
 	}
 }

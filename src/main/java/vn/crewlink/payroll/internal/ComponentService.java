@@ -11,6 +11,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.iam.DataScopeService;
 import vn.crewlink.payroll.PayrollPermissions;
@@ -51,7 +53,7 @@ class ComponentService {
 				request.kind(), request.sortOrder() == null ? 0 : request.sortOrder()));
 		versions.save(new PayComponentVersion(tenantId, component.getId(), 1, request.formula().trim(),
 				request.effectiveFrom(), access.userId()));
-		audit.record(tenantId, "PAYROLL_COMPONENT", component.getId(), "CREATED", Set.of("code", "name", "kind", "formula", "effectiveFrom"));
+		audit.record(tenantId, AuditEntityTypes.PAYROLL_COMPONENT, component.getId(), AuditActions.CREATED, Set.of("code", "name", "kind", "formula", "effectiveFrom"));
 		return view(component);
 	}
 
@@ -74,7 +76,7 @@ class ComponentService {
 		}
 		versions.save(new PayComponentVersion(tenantId, componentId, latest.getVersion() + 1,
 				request.formula().trim(), request.effectiveFrom(), access.userId()));
-		audit.record(tenantId, "PAYROLL_COMPONENT", componentId, "VERSION_ADDED", Set.of("formula", "effectiveFrom"));
+		audit.record(tenantId, AuditEntityTypes.PAYROLL_COMPONENT, componentId, AuditActions.VERSION_ADDED, Set.of("formula", "effectiveFrom"));
 		return view(component);
 	}
 
@@ -99,7 +101,7 @@ class ComponentService {
 		for (String[] row : template) {
 			PayComponent component = components.save(new PayComponent(tenantId, row[0], row[1], row[2], Integer.parseInt(row[3])));
 			versions.save(new PayComponentVersion(tenantId, component.getId(), 1, row[4], effectiveFrom, access.userId()));
-			audit.record(tenantId, "PAYROLL_COMPONENT", component.getId(), "CREATED", Set.of("code", "name", "kind", "formula", "effectiveFrom"));
+			audit.record(tenantId, AuditEntityTypes.PAYROLL_COMPONENT, component.getId(), AuditActions.CREATED, Set.of("code", "name", "kind", "formula", "effectiveFrom"));
 		}
 		return list(tenantId);
 	}

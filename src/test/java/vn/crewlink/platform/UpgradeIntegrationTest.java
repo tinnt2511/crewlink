@@ -142,7 +142,7 @@ class UpgradeIntegrationTest extends AbstractIntegrationTest {
 		assertThat(scoped.queryForObject("SELECT setting_value FROM user_settings WHERE user_id = ?", String.class, user)).isEqualTo("dark");
 		assertThat(scoped.queryForList("SELECT version, checksum FROM flyway_schema_history WHERE version IS NOT NULL AND CAST(version AS integer) <= 11 ORDER BY installed_rank")).isEqualTo(checksums);
 		new SettingUpgradeService(scoped, registry).upgrade();
-		assertThat(scoped.queryForObject("SELECT count(*) FROM setting_definitions WHERE module_name = 'platform'", Integer.class)).isEqualTo(4);
+		assertThat(scoped.queryForObject("SELECT count(*) FROM setting_definitions WHERE module_name = 'platform'", Integer.class)).isEqualTo(2);
 	}
 
 }

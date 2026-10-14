@@ -17,6 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendancePermissions;
 import vn.crewlink.attendance.AttendancePunchAccepted;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.catalog.HolidayQuery;
 import vn.crewlink.employee.EmployeeQuery;
@@ -172,8 +174,8 @@ class DailyAttendanceService {
 		if (request.employeeId() != null && !employees.summary(request.employeeId()).tenantId().equals(tenantId))
 			throw new org.springframework.security.access.AccessDeniedException("Nhân viên thuộc tenant khác");
 		RecalculateResult result = recalculate(tenantId, request.employeeId(), request.from(), request.to(), false);
-		audit.record(tenantId, "ATTENDANCE_DAILY", request.employeeId() == null ? tenantId : request.employeeId(),
-				"RECALCULATED", Set.of("from", "to"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_DAILY, request.employeeId() == null ? tenantId : request.employeeId(),
+				AuditActions.RECALCULATED, Set.of("from", "to"));
 		return result;
 	}
 

@@ -1,2 +1,7 @@
-/** Thông báo trong ứng dụng cùng các kênh chuyển tiếp email, Zalo ZNS và push (ES-04). */
+/**
+ * Thông báo IN_APP, mail và push.
+ * Producer chỉ gọi {@link vn.crewlink.platform.NotificationService}.
+ */
+@org.springframework.modulith.ApplicationModule(allowedDependencies = "platform")
+@vn.crewlink.platform.RequiredModules({"platform"})
 package vn.crewlink.notification;

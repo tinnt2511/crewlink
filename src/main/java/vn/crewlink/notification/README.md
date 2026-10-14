@@ -1,57 +1,103 @@
-# Notification — thông báo trong ứng dụng, email, Zalo ZNS, push (ES-04)
+# Module Notification
 
-## I. Nghiệp vụ
+Gửi thông báo cho đúng một `users.id` và giữ chuông web trên Postgres. Mail và push đi qua Firebase. Producer gọi `vn.crewlink.platform.NotificationService`, không import `notification.internal` và không dùng Firebase SDK.
 
-- **Hộp thư trong ứng dụng luôn được ghi** (`notifications`) và là nguồn sự thật; email/ZNS/push chỉ là bản chuyển tiếp qua `notification_deliveries`.
-- **Idempotent**: unique `(user_id, dedupe_key)`; sự kiện bị giao lại không tạo thông báo trùng. Khóa gồm loại sự kiện, định danh nghiệp vụ và thời điểm sự kiện (để "xác nhận lại sau khi trả về" vẫn báo lần mới).
-- **Một kênh chỉ có bản giao khi**: đã cấu hình (`available()`), người nhận không tắt kênh đó (`notification_preferences`) và có thông tin liên hệ (email của hồ sơ nhân viên, số điện thoại tài khoản, hoặc thiết bị đã đăng ký). Kênh chưa cấu hình không tạo bản giao nào nên không có lỗi ồn ào.
-- **Gửi nền, thử lại có giới hạn**: `@Scheduled` (mặc định 30s, `crewlink.notification.dispatch-interval-ms`) lấy tối đa 50 bản giao đến hạn bằng `FOR UPDATE SKIP LOCKED` (an toàn nhiều instance); lỗi thì thử lại sau 1, 5, 15, 60 phút rồi `FAILED`.
-- **Nội dung không chứa số tiền lương hay lý do đơn** vì email/ZNS đi ra ngoài hệ thống; chỉ nêu việc cần làm và đường dẫn trong ứng dụng.
+Producer nghiệp vụ:
 
-### Sự kiện → người nhận
+- **workflow** → `TASK_ASSIGNED` khi giao việc duyệt (submit / advance). Seed
+  `V35` + `V38` (`IN_APP,PUSH,MAIL`).
+- **leave** → `LEAVE_DECISION` khi đơn phép APPROVED/REJECTED. Seed
+  `V36`/`V37`/`V38` (`IN_APP,PUSH,MAIL`), params `outcome`, `kind`,
+  `startDate`, `endDate`.
 
-| Sự kiện (module nguồn) | Người nhận | Loại |
+- **attendance** (`AttendanceNotifier`, nghe event công khai của chính module) → `TIMESHEET_MANAGER_TODO`, `TIMESHEET_REVIEW_OPEN` (kèm hạn khiếu nại), `TIMESHEET_READY_TO_CLOSE`, `TIMESHEET_RETURNED`, `TIMESHEET_DISPUTE_TODO`, `TIMESHEET_DISPUTE_RESOLVED`, `TIMESHEET_ADJUSTED`.
+- **payroll** (`PayrollNotifier`) → `PAYSLIP_READY` khi kỳ lương bị khóa (không mang số tiền).
+  Template seed ở `V45__seed_timesheet_payroll_templates.sql` (vi + en, kênh mặc định `IN_APP,PUSH` — **không MAIL**: nhân viên thiếu email làm MAIL lỗi và chặn cả chuông, bật MAIL khi hồ sơ email đầy đủ). Người nhận suy ra từ cây tổ chức (trưởng đơn vị, trưởng đơn vị cấp trên gần nhất, thành viên đơn vị) bằng `iam.UserDirectory` (employee → user). Khóa idempotent gồm id nghiệp vụ + thời điểm sự kiện + user.
+
+Chưa gắn job hết hạn hợp đồng, điều động, IAM. Chưa có API employee → user.
+
+## Invariant
+
+- Một `notify` = một người nhận. Không expand phòng ban.
+- `templateCode` bắt buộc. Không title/body trên command.
+- Kênh = ứng viên (caller hoặc `channel_default`) ∩ preference. Không có dòng preference = ba kênh bật. Giao rỗng → message `SKIPPED`, không history.
+- Locale lấy từ `user.locale`. Thiếu bản thì template `vi` active. Không có `vi` thì từ chối trước khi insert.
+- `data` null hoặc `{ "path": "/tuong-doi" }`.
+- MAIL xong = document Firestore `mail/{messageId}` đã tạo. Không chờ `delivery.state`.
+- Firebase tắt (`DisabledFirebaseGateway` / message chứa `"Firebase đang tắt"`):
+  MAIL ghi `SKIPPED_DISABLED`, **không** `failMail`/`return` — tiếp tục PUSH + IN_APP.
+- Lỗi mail thật (Admin SDK / thiếu email): `FAILED`, chờ 2s / 30s / 60s, rồi `DEAD`.
+  `scheduled_at` không bị ghi đè. Listener không ném lỗi để Modulith không dùng backoff riêng.
+- PUSH lỗi hoặc không token không chặn history. Không token ghi `SKIPPED_NO_TOKEN`.
+- IN_APP xong = dòng history. FCM data message sau đó chỉ đánh thức tab đang mở. Lỗi tín hiệu không xóa history.
+- Success: insert history (`message_id` không FK, copy `idempotency_key`) rồi xóa message. `FAILED` / `DEAD` / `SKIPPED` ở lại message.
+
+## Public API
+
+Nằm ở `vn.crewlink.platform`:
+
+| Kiểu | Vai trò |
+|---|---|
+| `NotificationService` | `notify` trả `UUID` message. `markRead`, `markAllRead` |
+| `NotificationCommand` | tenant, user, template, params, data, channels, idempotencyKey, scheduledAt |
+| `NotificationChannel` | `IN_APP`, `MAIL`, `PUSH` |
+
+Event `NotificationQueued` (`messageId`, `tenantId`, `occurredAt`) nằm ở package gốc để outbox Modulith ghi `event_publication`. Module khác không nghe event này.
+
+## Schema
+
+Migration `V33__create_notification_schema.sql`. Index inbox tối ưu ở `V34__optimize_inbox_indexes.sql`. (Đã đánh lại số +1 khi merge `main` vì `V32` thuộc `platform`.)
+
+| Bảng | Vai trò |
+|---|---|
+| `notification_preference` | Ba cờ kênh theo user trong một tenant |
+| `notification_template` | Bản `vi`/`en`, system khi `tenant_id` null |
+| `notification_message` | Hàng đợi `PENDING/SENDING/FAILED/SKIPPED/DEAD` |
+| `notification_history` | Chuông sau success, `read_at` |
+
+Copy một lần `notification.email.enabled` và `notification.push.enabled` từ `user_settings` sang preference. Tenant lấy từ `users.employee_id` → `employees.tenant_id`. User không có employee thì bỏ qua. Hai key bị xóa khỏi `user_settings` và `setting_definitions`. `PlatformSettings` chỉ còn theme và locale.
+
+## REST
+
+JWT. `tenantId` bắt buộc trên các GET/PUT/read. Không permission riêng. Sai tenant → danh sách rỗng.
+
+| Method | Path |
+|---|---|
+| GET | `/api/notifications/me?tenantId=&status=&page=&size=` |
+| GET | `/api/notifications/me/unread-count?tenantId=` |
+| POST | `/api/notifications/me/{historyId}/read?tenantId=` |
+| POST | `/api/notifications/me/read-all?tenantId=` |
+| GET | `/api/notifications/me/preferences?tenantId=` |
+| PUT | `/api/notifications/me/preferences?tenantId=` |
+| POST | `/api/notifications/me/push-tokens` |
+| DELETE | `/api/notifications/me/push-tokens?token=` |
+
+Inbox chỉ history có `IN_APP` trong `channels_result`.
+
+`GET /me` trả `{ items, page, size, hasMore }` (không còn mảng trần). Query:
+
+| Param | Default | Ghi chú |
 |---|---|---|
-| `TimesheetReviewChanged` TEAM_CONFIRMED (attendance) | Trưởng đơn vị cấp trên gần nhất có chỉ định trưởng (đến lượt xác nhận); mọi thành viên đơn vị (kèm hạn khiếu nại) | `TIMESHEET_MANAGER_TODO`, `TIMESHEET_REVIEW_OPEN` |
-| `TimesheetReviewChanged` MANAGER_CONFIRMED | Tài khoản có `ATTENDANCE_CLOSE` trong công ty | `TIMESHEET_READY_TO_CLOSE` |
-| `TimesheetReviewChanged` RETURNED | Trưởng đơn vị | `TIMESHEET_RETURNED` |
-| `TimesheetDisputeChanged` SUBMITTED | Trưởng đơn vị | `TIMESHEET_DISPUTE_TODO` |
-| `TimesheetDisputeChanged` ACCEPTED/REJECTED | Nhân viên khiếu nại | `TIMESHEET_DISPUTE_RESOLVED` |
-| `LeaveDecided` (leave) | Nhân viên làm đơn | `LEAVE_DECIDED` |
-| `PayrollRunLocked` (payroll) | Mọi nhân viên có phiếu lương hợp lệ | `PAYSLIP_READY` |
+| `status` | `ALL` | `ALL` \| `UNREAD` \| `READ` |
+| `page` | `0` | 0-based |
+| `size` | `10` | clamp 1..50; `hasMore` qua LIMIT size+1 |
 
-Người nhận là nhân viên **có tài khoản ACTIVE**; nhân viên chưa có tài khoản bị bỏ qua. Listener là `@ApplicationModuleListener` (sau commit, bất đồng bộ), nên lỗi thông báo không làm hỏng nghiệp vụ nguồn.
+Index partial (V34): `idx_nh_inbox_all`, `idx_nh_inbox_unread`, `idx_nh_inbox_read` trên `(tenant_id, recipient_user_id, processed_at DESC)` với predicate IN_APP (+ read_at).
+## Firebase
 
-## II. Public API
+`CREWLINK_FIREBASE_ENABLED=false` (mặc định) dùng `DisabledFirebaseGateway`
+(không mở Admin SDK) — MAIL soft-skip `SKIPPED_DISABLED`, chuông IN_APP vẫn ghi.
+Bật mail thật: `CREWLINK_FIREBASE_ENABLED=true` và một trong:
+- `CREWLINK_FIREBASE_CREDENTIALS_FILE` = path service account JSON (khuyên dùng local), hoặc
+- `CREWLINK_FIREBASE_CREDENTIALS_JSON` = nội dung JSON
+(+ Extension Trigger Email trên Firebase). Collection: `mail`,
+`notification_tx_logs`, `fcm_tokens`. Mail ghép `CREWLINK_WEB_ORIGIN` + `path`.
 
-`NotificationPermissions` (`NOTIFICATION_READ`: ADMIN, HR, MANAGER, EMPLOYEE) và `PushGateway` (điểm cắm nhà cung cấp push). Module này **chỉ lắng nghe** event công khai của attendance/leave/payroll; không module nào phụ thuộc ngược lại. `iam.UserDirectory` (public) cung cấp tra cứu tài khoản/liên hệ.
+## Test
 
-## III. Triển khai
+`NotificationIntegrationTest` dùng Testcontainers và `@MockitoBean FirebaseGateway`. Không seed template trong Flyway.
 
-Migration `V35__create_notifications.sql`: `notifications`, `notification_deliveries` (kênh `EMAIL|ZNS|PUSH`), `notification_preferences`, `notification_devices` (token duy nhất; thiết bị đổi tài khoản được gán lại).
-
-### Cấu hình kênh
-
-| Kênh | Bật khi | Ghi chú |
-|---|---|---|
-| EMAIL | `spring.mail.host` (+ các `spring.mail.*`) và `crewlink.notification.email.from`; `crewlink.notification.app-base-url` để kèm link | Dùng `JavaMailSender` |
-| ZNS | `crewlink.notification.zns.access-token` và `crewlink.notification.zns.template-id` (tùy chọn `...zns.endpoint`) | Gửi mẫu đã duyệt với tham số `title`, `content`, số điện thoại chuyển sang dạng `84xxxxxxxxx`, `error != 0` coi là lỗi. **Tên tham số phải khớp mẫu của doanh nghiệp; đối chiếu tài liệu Zalo + token OA thật trước production — chưa kiểm thử với Zalo thật.** |
-| PUSH | Có bean `PushGateway` | **Chưa kèm bản FCM/APNs.** Thiết bị đăng ký qua API; khi có adapter, kênh tự bật. |
-
-### REST (`/api/notifications/me`, quyền `NOTIFICATION_READ`, chỉ dữ liệu của chính tài khoản)
-
-| Method | Path | Ghi chú |
-|---|---|---|
-| GET | `` `?unreadOnly=&limit=` | Mới nhất trước, tối đa 100 |
-| GET | `/unread-count` | |
-| POST | `/{id}/read` · `/read-all` | 404 nếu thông báo của người khác |
-| GET / PUT | `/preferences` | `{email,zns,push}` + `channelAvailable` cho biết kênh nào đã cấu hình |
-| POST / DELETE | `/devices` `{platform: ANDROID|IOS|WEB, token}` · `/devices/{token}` | |
-
-## IV. Chưa làm
-
-Thông báo bất thường công cho tổ trưởng (TS-03 "giao người xử lý"), leo thang khi quá hạn, mẫu thông báo theo ngôn ngữ/tenant, tóm tắt (digest), bản FCM/APNs, kiểm tra webhook trạng thái ZNS.
-
-## VI. Kiểm thử
-
-`ZnsChannelTest` (chuẩn hóa số, request/response với máy chủ giả, không cần Docker) và `NotificationIntegrationTest` (idempotent, cách ly người dùng, đọc/đọc hết, tùy chọn kênh, gửi nền tới push giả và ZNS giả, người nhận theo cây tổ chức, nội dung lương không có số tiền).
+```bash
+./mvnw -Dtest=NotificationIntegrationTest,SettingKeyTest,ModularityTests test
+./mvnw clean verify
+```

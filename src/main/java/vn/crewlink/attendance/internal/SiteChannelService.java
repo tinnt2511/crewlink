@@ -17,6 +17,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendancePermissions;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.organization.OrganizationQuery;
 import vn.crewlink.platform.BusinessConflictException;
@@ -64,7 +66,7 @@ class SiteChannelService {
 		String bssid = normalizeBssid(request.bssid());
 		if (wifi.findByTenantIdAndBssid(tenantId, bssid).isPresent()) throw new BusinessConflictException("BSSID đã được đăng ký");
 		SiteWifi saved = wifi.save(new SiteWifi(tenantId, siteId, bssid, request.ssid()));
-		audit.record(tenantId, "ATTENDANCE_SITE_WIFI", saved.getId(), "CREATED", Set.of("workSiteId", "bssid", "ssid"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_SITE_WIFI, saved.getId(), AuditActions.CREATED, Set.of("workSiteId", "bssid", "ssid"));
 		return new WifiView(saved.getId(), siteId, bssid, saved.getSsid());
 	}
 	@Transactional(readOnly = true)
@@ -78,7 +80,7 @@ class SiteChannelService {
 		access.requireCompany(AttendancePermissions.ATTENDANCE_CONFIGURE, tenantId);
 		SiteWifi w = wifi.findByIdAndTenantId(id, tenantId).orElseThrow(() -> new NoSuchElementException("Không tìm thấy Wifi"));
 		wifi.delete(w);
-		audit.record(tenantId, "ATTENDANCE_SITE_WIFI", id, "DELETED", Set.of("bssid"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_SITE_WIFI, id, AuditActions.DELETED, Set.of("bssid"));
 	}
 	/** Công trình suy ra từ BSSID; BSSID lạ bị từ chối với cùng thông điệp để không dò được danh sách Wifi. */
 	PunchView punchByWifi(UUID tenantId, WifiPunchRequest request) {
@@ -94,7 +96,7 @@ class SiteChannelService {
 		requireSite(tenantId, request.workSiteId());
 		String key = newKey();
 		Kiosk saved = kiosks.save(new Kiosk(tenantId, request.workSiteId(), request.name().trim(), sha256(key)));
-		audit.record(tenantId, "ATTENDANCE_KIOSK", saved.getId(), "CREATED", Set.of("name", "workSiteId"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_KIOSK, saved.getId(), AuditActions.CREATED, Set.of("name", "workSiteId"));
 		return new KioskWithKey(view(saved), key);
 	}
 	@Transactional(readOnly = true)
@@ -107,7 +109,7 @@ class SiteChannelService {
 		access.requireCompany(AttendancePermissions.ATTENDANCE_CONFIGURE, tenantId);
 		Kiosk k = kiosks.findByIdAndTenantId(id, tenantId).orElseThrow(() -> new NoSuchElementException("Không tìm thấy kiosk"));
 		k.update(request.name().trim(), request.enabled());
-		audit.record(tenantId, "ATTENDANCE_KIOSK", id, "UPDATED", Set.of("name", "enabled"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_KIOSK, id, AuditActions.UPDATED, Set.of("name", "enabled"));
 		return view(k);
 	}
 	@Transactional
@@ -116,7 +118,7 @@ class SiteChannelService {
 		Kiosk k = kiosks.findByIdAndTenantId(id, tenantId).orElseThrow(() -> new NoSuchElementException("Không tìm thấy kiosk"));
 		String key = newKey();
 		k.rotate(sha256(key));
-		audit.record(tenantId, "ATTENDANCE_KIOSK", id, "KEY_ROTATED", Set.of("keyVersion"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_KIOSK, id, AuditActions.KEY_ROTATED, Set.of("keyVersion"));
 		return new KioskWithKey(view(k), key);
 	}
 

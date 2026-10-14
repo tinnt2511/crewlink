@@ -26,6 +26,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.iam.DataScopeService;
@@ -83,7 +85,7 @@ class ZkAdminController {
 		if (devices.findBySerialNumber(request.serialNumber()).isPresent()) throw new BusinessConflictException("Số serial đã được đăng ký");
 		ZkDevice saved = devices.save(new ZkDevice(tenantId, request.serialNumber(), request.name(), request.workSiteId(),
 				request.directionMode(), request.timezone(), request.allowedIps()));
-		audit.record(tenantId, "ZK_DEVICE", saved.getId(), "CREATED", Set.of("serialNumber", "name", "workSiteId", "directionMode", "allowedIps"));
+		audit.record(tenantId, AuditEntityTypes.ZK_DEVICE, saved.getId(), AuditActions.CREATED, Set.of("serialNumber", "name", "workSiteId", "directionMode", "allowedIps"));
 		return view(saved);
 	}
 
@@ -95,7 +97,7 @@ class ZkAdminController {
 		validate(request.timezone(), request.allowedIps());
 		ZkDevice device = devices.findByIdAndTenantId(id, tenantId).orElseThrow(() -> new NoSuchElementException("Không tìm thấy máy chấm công"));
 		device.update(request.name(), request.directionMode(), request.timezone(), request.allowedIps(), request.enabled());
-		audit.record(tenantId, "ZK_DEVICE", id, "UPDATED", Set.of("name", "directionMode", "timezone", "allowedIps", "enabled"));
+		audit.record(tenantId, AuditEntityTypes.ZK_DEVICE, id, AuditActions.UPDATED, Set.of("name", "directionMode", "timezone", "allowedIps", "enabled"));
 		return view(device);
 	}
 
@@ -116,7 +118,7 @@ class ZkAdminController {
 		if (!employees.summary(request.employeeId()).tenantId().equals(tenantId)) throw new NoSuchElementException("Không tìm thấy nhân viên trong công ty");
 		ZkPin pin = pins.findByTenantIdAndPin(tenantId, request.pin()).map(p -> { p.rebind(request.employeeId()); return p; })
 				.orElseGet(() -> pins.save(new ZkPin(tenantId, request.pin(), request.employeeId())));
-		audit.record(tenantId, "ZK_PIN", pin.getId(), "MAPPED", Set.of("pin", "employeeId"));
+		audit.record(tenantId, AuditEntityTypes.ZK_PIN, pin.getId(), AuditActions.MAPPED, Set.of("pin", "employeeId"));
 		return new PinView(pin.getPin(), pin.getEmployeeId());
 	}
 

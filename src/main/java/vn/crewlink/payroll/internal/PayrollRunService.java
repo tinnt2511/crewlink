@@ -17,6 +17,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendanceMonthQuery;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.catalog.LegalParameterQuery;
 import vn.crewlink.catalog.LegalParameterView;
@@ -103,7 +105,7 @@ class PayrollRunService {
 		if (!batch.isEmpty()) persist(run, steps, batch, salaryByEmployee, attendanceByEmployee, rates, standardDays, previousNet);
 		if (skippedNoSalary > 0) warnings.add(skippedNoSalary + " nhân viên đang hoạt động chưa có hồ sơ lương hiệu lực cuối kỳ nên không được tính");
 		if (previousNet.isEmpty()) warnings.add("Không có kỳ lương tháng trước để so sánh chênh lệch");
-		audit.record(tenantId, "PAYROLL_RUN", run.getId(), "CALCULATED", Set.of("year", "month", "standardDays", "varianceThreshold"));
+		audit.record(tenantId, AuditEntityTypes.PAYROLL_RUN, run.getId(), AuditActions.CALCULATED, Set.of("year", "month", "standardDays", "varianceThreshold"));
 		return summarize(run, warnings);
 	}
 
@@ -237,7 +239,7 @@ class PayrollRunService {
 			throw new BusinessConflictException("Còn phiếu lương lỗi; xử lý rồi tính lại trước khi khóa");
 		run.lock(access.userId());
 		runs.save(run);
-		audit.record(tenantId, "PAYROLL_RUN", run.getId(), "LOCKED", Set.of("year", "month", "lockedBy"));
+		audit.record(tenantId, AuditEntityTypes.PAYROLL_RUN, run.getId(), AuditActions.LOCKED, Set.of("year", "month", "lockedBy"));
 		events.publishEvent(new vn.crewlink.payroll.PayrollRunLocked(tenantId, run.getId(), run.getYear(), run.getMonth(),
 				payslips.findByRunId(run.getId()).stream().filter(p -> p.getStatus().equals("OK")).map(Payslip::getEmployeeId)
 						.collect(java.util.stream.Collectors.toSet())));

@@ -21,6 +21,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendancePermissions;
 import vn.crewlink.attendance.AttendanceSettings;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.organization.OrganizationQuery;
@@ -180,7 +182,7 @@ class TimesheetReviewService {
 			throw new BusinessConflictException("Còn khiếu nại công chưa giải quyết");
 		int hours = Math.max(0, settings.getTenantSetting(tenantId, AttendanceSettings.DISPUTE_HOURS));
 		r.teamConfirm(access.userId(), onBehalf, hash(rows), Instant.now().plusSeconds(hours * 3600L));
-		audit.record(tenantId, "ATTENDANCE_REVIEW", r.getId(), "TEAM_CONFIRMED", Set.of("orgUnitId", "year", "month", "onBehalfReason"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_REVIEW, r.getId(), AuditActions.TEAM_CONFIRMED, Set.of("orgUnitId", "year", "month", "onBehalfReason"));
 		events.publishEvent(new vn.crewlink.attendance.TimesheetReviewChanged(tenantId, unitId, year, month, "TEAM_CONFIRMED", r.getDisputeUntil(), Instant.now()));
 		return view(tenantId, unitId, ym);
 	}
@@ -203,7 +205,7 @@ class TimesheetReviewService {
 		if (!hash(rowsByUnit(tenantId, ym).getOrDefault(unitId, List.of())).equals(r.getDataHash()))
 			throw new BusinessConflictException("Công đã thay đổi sau khi tổ trưởng xác nhận; trả về để xác nhận lại");
 		r.managerConfirm(access.userId(), onBehalf);
-		audit.record(tenantId, "ATTENDANCE_REVIEW", r.getId(), "MANAGER_CONFIRMED", Set.of("orgUnitId", "year", "month", "onBehalfReason"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_REVIEW, r.getId(), AuditActions.MANAGER_CONFIRMED, Set.of("orgUnitId", "year", "month", "onBehalfReason"));
 		events.publishEvent(new vn.crewlink.attendance.TimesheetReviewChanged(tenantId, unitId, year, month, "MANAGER_CONFIRMED", null, Instant.now()));
 		return view(tenantId, unitId, ym);
 	}
@@ -218,7 +220,7 @@ class TimesheetReviewService {
 		TimesheetReview r = review(tenantId, unitId, ym);
 		if (r.getStatus().equals("PENDING_TEAM")) throw new BusinessConflictException("Đơn vị chưa có xác nhận để trả về");
 		r.reopen(access.userId(), request.reason());
-		audit.record(tenantId, "ATTENDANCE_REVIEW", r.getId(), "RETURNED", Set.of("orgUnitId", "year", "month", "returnReason"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_REVIEW, r.getId(), AuditActions.RETURNED, Set.of("orgUnitId", "year", "month", "returnReason"));
 		events.publishEvent(new vn.crewlink.attendance.TimesheetReviewChanged(tenantId, unitId, year, month, "RETURNED", null, Instant.now()));
 		return view(tenantId, unitId, ym);
 	}
@@ -253,7 +255,7 @@ class TimesheetReviewService {
 				throw new BusinessConflictException("Đã hết thời hạn khiếu nại");
 		}
 		TimesheetDispute saved = disputes.save(new TimesheetDispute(tenantId, unitId, employeeId, date, request.reason()));
-		audit.record(tenantId, "ATTENDANCE_DISPUTE", saved.getId(), "SUBMITTED", Set.of("workDate", "reason"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_DISPUTE, saved.getId(), AuditActions.SUBMITTED, Set.of("workDate", "reason"));
 		events.publishEvent(new vn.crewlink.attendance.TimesheetDisputeChanged(tenantId, saved.getId(), unitId, employeeId, date, "SUBMITTED", Instant.now()));
 		return view(saved, employees.summary(employeeId));
 	}
@@ -268,7 +270,7 @@ class TimesheetReviewService {
 		guard.lock(tenantId, ym.atDay(1));
 		if (closures.existsByTenantIdAndYearAndMonth(tenantId, ym.getYear(), ym.getMonthValue())) throw new BusinessConflictException("Tháng công đã chốt");
 		d.resolve(request.outcome(), request.note(), access.userId());
-		audit.record(tenantId, "ATTENDANCE_DISPUTE", d.getId(), request.outcome(), Set.of("status", "resolutionNote"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_DISPUTE, d.getId(), request.outcome(), Set.of("status", "resolutionNote"));
 		events.publishEvent(new vn.crewlink.attendance.TimesheetDisputeChanged(tenantId, d.getId(), d.getOrgUnitId(), d.getEmployeeId(),
 				d.getWorkDate(), request.outcome(), Instant.now()));
 		// Khiếu nại được chấp nhận nghĩa là công cần sửa: xác nhận đã có phải làm lại sau khi HR chỉnh dữ liệu.

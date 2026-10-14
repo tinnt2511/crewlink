@@ -14,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendancePermissions;
 import vn.crewlink.attendance.AttendancePunchAccepted;
 import vn.crewlink.attendance.AttendancePunchAdjusted;
+import vn.crewlink.audit.AuditActions;
+import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.organization.OrganizationSettings;
@@ -118,7 +120,7 @@ class ManualPunchService {
 		AttendancePunch saved = punches.save(new AttendancePunch(tenantId, employeeId, site, "MANUAL", direction,
 				"manual-" + UUID.randomUUID(), occurredAt, null, null, user));
 		manualEntries.save(new ManualPunchEntry(tenantId, saved.getId(), replaces, reason.trim(), user));
-		audit.record(tenantId, "ATTENDANCE_PUNCH", saved.getId(), "MANUAL_CREATED", Set.of("employeeId", "direction", "occurredAt", "reason", "replacesPunchId"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_PUNCH, saved.getId(), AuditActions.MANUAL_CREATED, Set.of("employeeId", "direction", "occurredAt", "reason", "replacesPunchId"));
 		events.publishEvent(new AttendancePunchAccepted(tenantId, saved.getId(), employeeId, occurredAt));
 		return saved;
 	}
@@ -126,7 +128,7 @@ class ManualPunchService {
 	private void voidInternal(UUID tenantId, AttendancePunch punch, String reason) {
 		if (voids.existsByPunchId(punch.getId())) throw new BusinessConflictException("Log đã bị hủy trước đó");
 		voids.save(new PunchVoid(tenantId, punch.getId(), reason.trim(), access.userId()));
-		audit.record(tenantId, "ATTENDANCE_PUNCH", punch.getId(), "VOIDED", Set.of("reason"));
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_PUNCH, punch.getId(), AuditActions.VOIDED, Set.of("reason"));
 	}
 
 	private AttendancePunch find(UUID tenantId, UUID punchId) {

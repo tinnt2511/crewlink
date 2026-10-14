@@ -1,12 +1,10 @@
 package vn.crewlink.notification.internal;
 
-import java.util.List;
 import java.util.UUID;
-import jakarta.validation.Valid;
+
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,36 +15,79 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
-/** Chỉ thao tác trên thông báo của chính tài khoản đăng nhập; không nhận userId từ client. */
+import vn.crewlink.platform.NotificationService;
+
 @RestController
-@RequestMapping("/api/notifications/me")
-@PreAuthorize("hasAuthority('NOTIFICATION_READ')")
+@RequestMapping("/api/notifications")
 class NotificationController {
-	private final NotificationService service;
-	NotificationController(NotificationService service) { this.service = service; }
-	private static UUID me() {
-		try { return UUID.fromString(SecurityContextHolder.getContext().getAuthentication().getName()); }
-		catch (RuntimeException ex) { throw new AccessDeniedException("Cần đăng nhập"); }
+
+	private final NotificationInbox inbox;
+	private final NotificationService notifications;
+
+	NotificationController(NotificationInbox inbox, NotificationService notifications) {
+		this.inbox = inbox;
+		this.notifications = notifications;
 	}
-	@GetMapping
-	List<NotificationView> list(@RequestParam(defaultValue = "false") boolean unreadOnly, @RequestParam(defaultValue = "30") int limit) {
-		return service.list(me(), unreadOnly, limit);
+
+	@GetMapping("/me")
+	NotificationPage list(@RequestParam UUID tenantId,
+			@RequestParam(defaultValue = "ALL") String status,
+			@RequestParam(defaultValue = "0") int page,
+			@RequestParam(defaultValue = "10") int size,
+			@AuthenticationPrincipal Jwt jwt) {
+		return inbox.list(tenantId, userId(jwt), InboxStatus.from(status), page, size);
 	}
-	@GetMapping("/unread-count")
-	UnreadCount unread() { return new UnreadCount(service.unreadCount(me())); }
-	@PostMapping("/{id}/read")
-	NotificationView read(@PathVariable UUID id) { return service.markRead(me(), id); }
-	@PostMapping("/read-all")
-	UnreadCount readAll() { service.markAllRead(me()); return new UnreadCount(0); }
-	@GetMapping("/preferences")
-	PreferencesView preferences() { return service.preferences(me()); }
-	@PutMapping("/preferences")
-	PreferencesView updatePreferences(@RequestBody PreferencesRequest request) { return service.updatePreferences(me(), request); }
-	@PostMapping("/devices")
+
+	@GetMapping("/me/unread-count")
+	UnreadCount unread(@RequestParam UUID tenantId, @AuthenticationPrincipal Jwt jwt) {
+		return new UnreadCount(inbox.unreadCount(tenantId, userId(jwt)));
+	}
+
+	@PostMapping("/me/{historyId}/read")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void register(@Valid @RequestBody DeviceRequest request) { service.registerDevice(me(), request); }
-	@DeleteMapping("/devices/{token}")
+	void read(@PathVariable UUID historyId, @RequestParam UUID tenantId, @AuthenticationPrincipal Jwt jwt) {
+		notifications.markRead(tenantId, userId(jwt), historyId);
+	}
+
+	@PostMapping("/me/read-all")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void unregister(@PathVariable String token) { service.unregisterDevice(me(), token); }
+	void readAll(@RequestParam UUID tenantId, @AuthenticationPrincipal Jwt jwt) {
+		notifications.markAllRead(tenantId, userId(jwt));
+	}
+
+	@GetMapping("/me/preferences")
+	NotificationPreferenceView preference(@RequestParam UUID tenantId, @AuthenticationPrincipal Jwt jwt) {
+		return inbox.preference(tenantId, userId(jwt));
+	}
+
+	@PutMapping("/me/preferences")
+	NotificationPreferenceView savePreference(@RequestParam UUID tenantId, @RequestBody PreferenceRequest request,
+			@AuthenticationPrincipal Jwt jwt) {
+		if (request.inAppEnabled() == null || request.mailEnabled() == null || request.pushEnabled() == null) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cần đủ ba cờ kênh");
+		}
+		return inbox.savePreference(tenantId, userId(jwt), request.inAppEnabled(), request.mailEnabled(), request.pushEnabled());
+	}
+
+	@PostMapping("/me/push-tokens")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void registerToken(@RequestBody PushTokenRequest request, @AuthenticationPrincipal Jwt jwt) {
+		if (request.token() == null || request.token().isBlank()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu token");
+		}
+		inbox.registerToken(userId(jwt), request.token(), request.userAgent());
+	}
+
+	@DeleteMapping("/me/push-tokens")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void deleteToken(@RequestParam String token, @AuthenticationPrincipal Jwt jwt) {
+		userId(jwt);
+		inbox.deleteToken(token);
+	}
+
+	private UUID userId(Jwt jwt) {
+		return UUID.fromString(jwt.getSubject());
+	}
 }
