@@ -18,6 +18,7 @@ public class EmployeePermissions implements PermissionPatch {
 	public static final String EMPLOYEE_EMERGENCY_CONTACT_READ = "EMPLOYEE_EMERGENCY_CONTACT_READ";
 	public static final String EMPLOYEE_EMERGENCY_CONTACT_WRITE = "EMPLOYEE_EMERGENCY_CONTACT_WRITE";
 	public static final String EMPLOYEE_SOCIAL_READ = "EMPLOYEE_SOCIAL_READ";
+	public static final String EMPLOYEE_REPORT = "EMPLOYEE_REPORT";
 
 	@Override
 	public String module() { return "employee"; }
@@ -28,6 +29,7 @@ public class EmployeePermissions implements PermissionPatch {
 				new PermissionDefinition(EMPLOYEE_ASSIGNMENT_WRITE, "Điều động nhân viên", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER)),
 				new PermissionDefinition(EMPLOYEE_ASSIGNMENT_READ, "Xem quá trình công tác nhân viên", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER, Roles.EMPLOYEE)),
 				new PermissionDefinition(EMPLOYEE_READ, "Xem danh sách / hồ sơ nhân viên", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER, Roles.EMPLOYEE)),
+				new PermissionDefinition(EMPLOYEE_REPORT, "Xem báo cáo nhân sự toàn công ty (biến động, nghỉ việc, cơ cấu)", Set.of(Roles.ADMIN, Roles.HR)),
 				new PermissionDefinition(EMPLOYEE_WRITE, "Quản lý hồ sơ nhân viên", Set.of(Roles.ADMIN, Roles.HR)),
 				new PermissionDefinition(EMPLOYEE_BANK_ACCOUNT_READ, "Xem tài khoản ngân hàng nhân viên", Set.of(Roles.ADMIN, Roles.HR)),
 				new PermissionDefinition(EMPLOYEE_BANK_ACCOUNT_WRITE, "Quản lý tài khoản ngân hàng nhân viên", Set.of(Roles.ADMIN, Roles.HR)),

@@ -56,4 +56,15 @@ public class EmployeeQuery {
 						rs.getObject(3, LocalDate.class), rs.getObject(4, LocalDate.class)), id, date, date)
 				.stream().findFirst().orElseThrow(() -> new NoSuchElementException("Nhân viên chưa có điều động hiệu lực"));
 	}
+	/** Điều động hiệu lực tại một ngày của mọi nhân viên tenant, dùng để gom chi phí lương theo đơn vị/công trình. */
+	public java.util.Map<UUID, Assignment> assignmentsAt(UUID tenantId, LocalDate date) {
+		java.util.Map<UUID, Assignment> result = new java.util.HashMap<>();
+		jdbc.query("SELECT a.employee_id, a.org_unit_id, a.work_site_id, a.effective_from, a.effective_to FROM employee_assignments a "
+				+ "JOIN employees e ON e.id = a.employee_id WHERE e.tenant_id = ? AND a.effective_from <= ? "
+				+ "AND (a.effective_to IS NULL OR a.effective_to > ?)", rs -> {
+			result.put(rs.getObject(1, UUID.class), new Assignment(rs.getObject(2, UUID.class), rs.getObject(3, UUID.class),
+					rs.getObject(4, LocalDate.class), rs.getObject(5, LocalDate.class)));
+		}, tenantId, date, date);
+		return result;
+	}
 }

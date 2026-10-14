@@ -13,6 +13,7 @@ public final class AuditActions {
 	public static final String UPDATED = "UPDATED";
 	public static final String CALCULATED = "CALCULATED";
 	public static final String DELETED = "DELETED";
+	public static final String EXPORTED = "EXPORTED";
 	public static final String KEY_ROTATED = "KEY_ROTATED";
 	public static final String LOCKED = "LOCKED";
 	public static final String MANAGER_CONFIRMED = "MANAGER_CONFIRMED";
