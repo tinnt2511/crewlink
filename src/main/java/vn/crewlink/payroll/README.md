@@ -18,11 +18,13 @@ Triển khai M5 của PRD/ARD "Hệ thống Công – Lương tự động" (PY-
 
 Parser tự viết (`Formula`), **không** nhúng script engine: số, biến, `+ - * /`, so sánh `< > <= >= == !=` (trả 1/0), ngoặc, dấu âm và các hàm `MIN`, `MAX`, `ROUND(x[, n])`, `FLOOR`, `CEIL`, `ABS`, `IF(điều_kiện, a, b)`, `THUE_LUY_TIEN(thu_nhập_tính_thuế)` (biểu thuế lũy tiến từ `PERSONAL_INCOME_TAX_BRACKET`). Giới hạn 2000 ký tự, lồng tối đa 40 cấp.
 
-Biến hệ thống (xem `GET /variables`): `luong_cb`, `phu_cap`, `cong_chuan`, `cong_thuc_te`, `gio_lam`, `ngay_giai_trinh`, `tl_bhxh_nv`, `tl_bhxh_dn` (hai biến sau chỉ có khi tenant đã nhập tham số pháp lý tương ứng). Công thức có thể tham chiếu mã thành phần khác; hệ thống sắp xếp topo và **từ chối vòng lặp/biến không tồn tại ngay khi lưu**.
+Biến hệ thống (xem `GET /variables`): `luong_cb`, `phu_cap`, `cong_chuan`, `cong_thuc_te`, `gio_lam`, `ngay_giai_trinh`, `ngay_nghi_huong_luong`, `ngay_vang`, `gio_ot_thuong`, `gio_ot_nghi`, `gio_ot_le`, `gio_dem`, `phut_di_muon`, `phut_ve_som` (các biến công lấy từ cột tổng hợp của bảng công đã chốt, sinh bởi engine công ngày), `tl_bhxh_nv`, `tl_bhxh_dn` (hai biến sau chỉ có khi tenant đã nhập tham số pháp lý tương ứng). Công thức có thể tham chiếu mã thành phần khác; hệ thống sắp xếp topo và **từ chối vòng lặp/biến không tồn tại ngay khi lưu**.
 
-Ví dụ: `luong_cb / cong_chuan * cong_thuc_te + luong_cb / (cong_chuan * 8) * gio_ot * he_so_ot` (biến `gio_ot`, `he_so_ot` phải là thành phần khác hoặc biến hệ thống — OT theo ngày chưa có nguồn dữ liệu ở bảng công tháng, xem "Chưa làm").
+Ví dụ: `luong_cb / cong_chuan * cong_thuc_te + luong_cb / (cong_chuan * 8) * gio_ot * he_so_ot` (`gio_ot`, `he_so_ot` là ví dụ; dùng `gio_ot_thuong/nghi/le`).
 
-**Chưa làm (cố ý):** OT theo loại ngày/đêm (cần engine công ngày TS-01, chưa có), lương khoán/sản phẩm theo công đoạn, truy thu/truy lĩnh/tạm ứng/lương tháng 13, xuất file ngân hàng và BHXH (PY-07/08), chính sách gán theo nhóm/vị trí. Các mục này không hard-code; thêm biến đầu vào mới ở `PayrollRunService` khi có nguồn dữ liệu.
+Bộ mẫu chuẩn gồm lương theo công (cộng ngày nghỉ hưởng lương), phụ cấp, OT 150/200/300%, phụ cấp đêm 30% và BHXH.
+
+**Chưa làm (cố ý):** lương khoán/sản phẩm theo công đoạn, truy thu/truy lĩnh/tạm ứng/lương tháng 13, xuất file ngân hàng và BHXH (PY-07/08), chính sách gán theo nhóm/vị trí. Các mục này không hard-code; thêm biến đầu vào mới ở `PayrollRunService` khi có nguồn dữ liệu.
 
 ## II. Public API & event
 

@@ -22,9 +22,10 @@ class AttendanceController {
 	private final PunchService punches;
 	private final ExplanationService explanations;
 	private final AttendanceClosureService closures;
+	private final DailyAttendanceService daily;
 	AttendanceController(ShiftService shifts, PunchService punches,
-			ExplanationService explanations, AttendanceClosureService closures) {
-		this.shifts = shifts; this.punches = punches;
+			ExplanationService explanations, AttendanceClosureService closures, DailyAttendanceService daily) {
+		this.shifts = shifts; this.punches = punches; this.daily = daily;
 		this.explanations = explanations; this.closures = closures;
 	}
 	@PostMapping("/shifts")
@@ -82,5 +83,21 @@ class AttendanceController {
 	@PreAuthorize("hasAuthority('ATTENDANCE_READ')")
 	List<MonthLineView> lines(@PathVariable UUID tenantId, @PathVariable int year, @PathVariable int month) {
 		return closures.lines(tenantId, year, month);
+	}
+	@GetMapping("/daily")
+	@PreAuthorize("hasAuthority('ATTENDANCE_READ')")
+	List<DailyView> daily(@PathVariable UUID tenantId, @RequestParam UUID employeeId,
+			@RequestParam LocalDate from, @RequestParam LocalDate to) {
+		return daily.list(tenantId, employeeId, from, to);
+	}
+	@GetMapping("/anomalies")
+	@PreAuthorize("hasAuthority('ATTENDANCE_READ')")
+	List<DailyView> anomalies(@PathVariable UUID tenantId, @RequestParam LocalDate from, @RequestParam LocalDate to) {
+		return daily.anomalies(tenantId, from, to);
+	}
+	@PostMapping("/daily/recalculate")
+	@PreAuthorize("hasAuthority('ATTENDANCE_CONFIGURE')")
+	RecalculateResult recalculate(@PathVariable UUID tenantId, @Valid @RequestBody RecalculateRequest request) {
+		return daily.recalculateByRequest(tenantId, request);
 	}
 }

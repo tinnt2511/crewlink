@@ -122,9 +122,9 @@ class PayrollIntegrationTest extends AbstractIntegrationTest {
 
 		var detail = rest.exchange(base() + "/runs/" + aug.get("id") + "/payslips/" + employee, HttpMethod.GET, auth(null), new ParameterizedTypeReference<Map<String, Object>>() {}).getBody();
 		@SuppressWarnings("unchecked") List<Map<String, Object>> lines = (List<Map<String, Object>>) detail.get("lines");
-		assertThat(lines).extracting(l -> l.get("componentCode")).containsExactly("luong_theo_cong", "phu_cap_co_dinh", "bhxh_nguoi_lao_dong", "bhxh_doanh_nghiep");
-		assertThat(lines.get(0).get("formula")).isEqualTo("luong_cb / cong_chuan * cong_thuc_te");
-		assertThat(lines.get(0).get("inputs")).isEqualTo(Map.of("luong_cb", "10400000.00", "cong_chuan", "26", "cong_thuc_te", "25"));
+		assertThat(lines).extracting(l -> l.get("componentCode")).containsExactly("luong_theo_cong", "phu_cap_co_dinh", "ot_ngay_thuong", "ot_ngay_nghi", "ot_ngay_le", "phu_cap_ca_dem", "bhxh_nguoi_lao_dong", "bhxh_doanh_nghiep");
+		assertThat(lines.get(0).get("formula")).isEqualTo("luong_cb / cong_chuan * (cong_thuc_te + ngay_nghi_huong_luong)");
+		assertThat(lines.get(0).get("inputs")).isEqualTo(Map.of("luong_cb", "10400000.00", "cong_chuan", "26", "cong_thuc_te", "25", "ngay_nghi_huong_luong", "0.00"));
 
 		// Kỳ nháp có thể đổi công thức rồi tính lại; phiên bản mới có hiệu lực từ tháng 9 nên tháng 8 giữ version 1.
 		List<Map<String, Object>> comps = rest.exchange(base() + "/components", HttpMethod.GET, auth(null), new ParameterizedTypeReference<List<Map<String, Object>>>() {}).getBody();
@@ -132,6 +132,12 @@ class PayrollIntegrationTest extends AbstractIntegrationTest {
 		assertThat(rest.postForEntity(base() + "/components/" + allowanceId + "/versions", auth(Map.of("formula", "phu_cap * 2", "effectiveFrom", "2026-09-01")), Map.class).getStatusCode()).isEqualTo(HttpStatus.CREATED);
 		Map<String, Object> augAgain = run(2026, 8);
 		assertThat(new BigDecimal(augAgain.get("totalNet").toString())).isEqualByComparingTo("9668000");
+
+		// OT đã đóng băng trong bảng công đi vào lương: 10.400.000 / (26 × 8) × 2 giờ × 150% = 150.000.
+		jdbc.update("UPDATE attendance_month_lines SET ot_weekday_minutes = 120 WHERE employee_id = ?", employee);
+		assertThat(new BigDecimal(run(2026, 8).get("totalNet").toString())).isEqualByComparingTo("9818000");
+		jdbc.update("UPDATE attendance_month_lines SET ot_weekday_minutes = 0 WHERE employee_id = ?", employee);
+		run(2026, 8);
 
 		// Tháng 9 làm ít công hơn: so sánh với tháng 8, vượt ngưỡng 20% thì gắn cờ.
 		closeMonth(2026, 9, 12, 0);

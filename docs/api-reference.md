@@ -176,6 +176,9 @@ lịch sử. `POST /assignments` đóng assignment hiện tại rồi tạo assi
 | GET | `/api/attendance/tenants/{tenantId}/explanations?from=...&to=...` | `ATTENDANCE_READ` | — |
 | POST | `/api/attendance/tenants/{tenantId}/month-closures` | `ATTENDANCE_CLOSE` | `CloseMonthRequest` |
 | GET | `/api/attendance/tenants/{tenantId}/month-closures/{year}/{month}/lines` | `ATTENDANCE_READ` | — |
+| GET | `/api/attendance/tenants/{tenantId}/daily?employeeId={uuid}&from=...&to=...` | `ATTENDANCE_READ` | — |
+| GET | `/api/attendance/tenants/{tenantId}/anomalies?from=...&to=...` | `ATTENDANCE_READ` | — |
+| POST | `/api/attendance/tenants/{tenantId}/daily/recalculate` | `ATTENDANCE_CONFIGURE` | `RecalculateRequest {from, to, employeeId?}` |
 | POST | `/api/leave/tenants/{tenantId}/requests` | `LEAVE_REQUEST` | `SubmitLeaveRequest` |
 | GET | `/api/leave/tenants/{tenantId}/employees/{employeeId}/requests?year=2026` | `LEAVE_READ` | — |
 | GET | `/api/leave/tenants/{tenantId}/employees/{employeeId}/balance?year=2026` | `LEAVE_READ` | — |

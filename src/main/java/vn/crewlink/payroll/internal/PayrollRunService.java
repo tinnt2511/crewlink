@@ -119,8 +119,16 @@ class PayrollRunService {
 			values.put("cong_chuan", standardDays);
 			values.put("cong_thuc_te", BigDecimal.valueOf(line == null ? 0 : line.daysPresent() + line.explanationDays()));
 			values.put("gio_lam", line == null ? BigDecimal.ZERO
-					: BigDecimal.valueOf(line.workedMinutes()).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP));
+					: hours(line.workedMinutes()));
 			values.put("ngay_giai_trinh", BigDecimal.valueOf(line == null ? 0 : line.explanationDays()));
+			values.put("ngay_nghi_huong_luong", line == null ? BigDecimal.ZERO : line.paidLeaveDays());
+			values.put("ngay_vang", BigDecimal.valueOf(line == null ? 0 : line.absentDays()));
+			values.put("gio_ot_thuong", hours(line == null ? 0 : line.otWeekdayMinutes()));
+			values.put("gio_ot_nghi", hours(line == null ? 0 : line.otRestMinutes()));
+			values.put("gio_ot_le", hours(line == null ? 0 : line.otHolidayMinutes()));
+			values.put("gio_dem", hours(line == null ? 0 : line.nightMinutes()));
+			values.put("phut_di_muon", BigDecimal.valueOf(line == null ? 0 : line.lateMinutes()));
+			values.put("phut_ve_som", BigDecimal.valueOf(line == null ? 0 : line.earlyMinutes()));
 			rates.employeeRate().ifPresent(r -> values.put("tl_bhxh_nv", r));
 			rates.employerRate().ifPresent(r -> values.put("tl_bhxh_dn", r));
 			Payslip slip;
@@ -177,6 +185,10 @@ class PayrollRunService {
 						l.getValue(), l.getFormula(), l.getFormulaVersion(), l.getInputs(), l.getSortOrder()));
 		lines.saveAll(toSave);
 		payslips.flush(); lines.flush();
+	}
+
+	private static BigDecimal hours(int minutes) {
+		return BigDecimal.valueOf(minutes).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
 	}
 
 	private static BigDecimal variance(BigDecimal current, BigDecimal previous) {

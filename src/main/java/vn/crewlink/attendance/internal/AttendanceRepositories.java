@@ -12,11 +12,14 @@ interface ShiftPatternRepository extends JpaRepository<ShiftPattern, UUID> {
 	List<ShiftPattern> findByTenantIdOrderByCode(UUID tenantId);
 }
 interface ShiftScheduleRepository extends JpaRepository<ShiftSchedule, UUID> {
+	List<ShiftSchedule> findByTenantIdAndWorkDateBetween(UUID tenantId, LocalDate from, LocalDate to);
 	boolean existsByEmployeeIdAndWorkDate(UUID employeeId, LocalDate workDate);
 	List<ShiftSchedule> findByTenantIdAndEmployeeIdAndWorkDateBetweenOrderByWorkDate(
 			UUID tenantId, UUID employeeId, LocalDate from, LocalDate to);
 }
 interface AttendancePunchRepository extends JpaRepository<AttendancePunch, UUID> {
+	List<AttendancePunch> findByTenantIdAndEmployeeIdAndOccurredAtGreaterThanEqualAndOccurredAtLessThanOrderByOccurredAt(
+			UUID tenantId, UUID employeeId, Instant from, Instant to);
 	Optional<AttendancePunch> findByTenantIdAndSourceAndExternalEventId(UUID tenantId, String source, String externalEventId);
 	List<AttendancePunch> findByTenantIdAndOccurredAtGreaterThanEqualAndOccurredAtLessThanOrderByOccurredAt(
 			UUID tenantId, Instant from, Instant to);
@@ -32,4 +35,8 @@ interface AttendanceMonthClosureRepository extends JpaRepository<AttendanceMonth
 }
 interface AttendanceMonthLineRepository extends JpaRepository<AttendanceMonthLine, UUID> {
 	List<AttendanceMonthLine> findByClosureIdOrderByEmployeeId(UUID closureId);
+}
+interface DailyAttendanceRepository extends JpaRepository<DailyAttendance, UUID> {
+	List<DailyAttendance> findByTenantIdAndWorkDateBetween(UUID tenantId, LocalDate from, LocalDate to);
+	List<DailyAttendance> findByTenantIdAndEmployeeIdAndWorkDateBetweenOrderByWorkDate(UUID tenantId, UUID employeeId, LocalDate from, LocalDate to);
 }

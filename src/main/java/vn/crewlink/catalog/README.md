@@ -65,3 +65,7 @@ chồng lấn bậc thuế và lỗi. Module không phát domain event hay đồ
 đây là nguồn tham chiếu PostgreSQL. Chạy
 `JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home ./mvnw clean verify`
 để kiểm tra thêm `ModularityTests` và các projector hiện có.
+
+## HolidayQuery
+
+`HolidayQuery.dates(tenantId, from, to)` (public) trả các ngày lễ `active` trong danh mục để engine công ngày xếp ngày `HOLIDAY`. Đổi danh mục ngày lễ không tự kích hoạt tính lại công.

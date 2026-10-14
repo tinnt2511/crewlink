@@ -50,3 +50,32 @@ PostgreSQL Testcontainers và Awaitility cho event giải trình. Chạy
 ## Domain event và báo cáo tích hợp
 
 `AttendancePunchAccepted` được phát trong cùng transaction khi ghi punch mới; Spring Modulith chuyển tới subscriber sau commit. Bản ghi idempotent không phát lại event, tránh webhook trùng do client retry. `AttendanceReportQuery` là public API đọc các cột phi nhạy cảm để module integration xuất XLSX; kết quả giới hạn 100000 dòng. `AttendanceIngest` là contract cho adapter thiết bị xác thực từ module integration, không phải public unauthenticated HTTP endpoint.
+
+## Engine công ngày (TS-01, TS-02, TS-03)
+
+`V33__create_attendance_daily.sql` thêm `break_minutes`/`tolerance_minutes` cho mẫu ca, bảng `attendance_daily` (unique `employee_id, work_date`) và các cột tổng hợp OT/đêm/đi muộn/nghỉ phép vào `attendance_month_lines`.
+
+**Công ngày là dữ liệu dẫn xuất**: `DailyCalculator` là hàm thuần (không DB, không trạng thái) từ ca + log + đơn đã duyệt + ngày lễ ra kết quả; `DailyAttendanceService` nạp dữ liệu rồi upsert. Không có API sửa trực tiếp — sửa nguyên nhân (log/đơn/lịch) rồi tính lại.
+
+Quy tắc chính (hằng số trong `DailyCalculator`, tăng `VERSION` khi đổi luật):
+- **Gán log vào ngày**: mỗi ngày có cửa sổ `[bắt đầu ca − 4h, kết thúc ca + 6h)`; hai ca kề nhau chia ranh giới tại điểm giữa, ngày nghỉ lấy phần còn lại trong ngày dương lịch nhưng không lấn vào cửa sổ ca kề. Ca qua đêm tính về ngày bắt đầu ca. Log nằm ngoài mọi cửa sổ không được tính (cần HR nhập/giải trình).
+- **Giờ làm** = giao của `[vào, ra]` với ca, trừ giờ nghỉ đặt ở giữa ca (chỉ trừ phần có mặt). Vào/ra trong ngưỡng `tolerance_minutes` coi như đúng giờ; quá ngưỡng thì tính **toàn bộ** số phút muộn/sớm. Đơn LATE/EARLY đã duyệt hoàn lại số phút tương ứng.
+- **Ký hiệu công**: ≥90% giờ ca → `X` (1 công); ≥50% → `X/2` (0,5); thấp hơn → `V` + bất thường `LOW_HOURS`. Nghỉ đã duyệt: `P` (phép năm), `CĐ` (chế độ), `CT` (công tác) tính 1 công nếu là ngày làm việc theo lịch; `KL` không lương; ngày lễ `L` (1 công); ngày nghỉ tuần `OFF`.
+- **OT**: chỉ tính phần làm thêm (trước/sau ca, hoặc toàn bộ thời gian có mặt vào ngày nghỉ/lễ) **tối đa bằng số phút trong đơn OVERTIME đã duyệt**; xếp vào nhóm ngày thường/ngày nghỉ/ngày lễ. Làm thêm không đơn từ 30 phút trở lên → bất thường `OT_WITHOUT_REQUEST` (không tính tiền).
+- **Làm đêm**: số phút có mặt trong 22:00–06:00 (kể cả trong giờ ca chính), dùng cho phụ cấp đêm.
+- **Bất thường** (`anomalies`): `MISSING_IN`, `MISSING_OUT`, `ABSENT_NO_LEAVE`, `OT_WITHOUT_REQUEST`, `LOW_HOURS`. Ca đang diễn ra (chưa quá giờ kết thúc + 2h) có trạng thái `PENDING`, không báo bất thường. Giải trình quên chấm đã duyệt ghi nhận đủ công. Bất thường tự biến mất khi nguyên nhân được xử lý và công tính lại; hệ thống **chưa** có bước giao người xử lý.
+- Chỉ lưu dòng khi có ca được xếp, có log hoặc có đơn nghỉ; ngày nghỉ trống không tạo bản ghi.
+
+**Tính lại theo sự kiện (TS-02)**: `AttendancePunchAccepted` → tính lại nhân viên đó ngày D−1..D+1; `LeaveDecided` (module leave) → các ngày của đơn; duyệt giải trình và tạo lịch ca tính lại ngay ngày liên quan. Tháng đã chốt thì bị bỏ qua. Khi chốt tháng, engine tính lại cả tháng (bỏ qua kiểm tra chốt) rồi đóng băng tổng hợp vào `attendance_month_lines` (`late/early/night/ot_*_minutes`, `paid_leave_days`, `absent_days`) — payroll đọc các cột này qua `AttendanceMonthQuery`. Đổi ngày lễ trong catalog **không** tự tính lại; gọi endpoint tính lại.
+
+| Method | Path (`/api/attendance/tenants/{tenantId}`) | Quyền |
+|---|---|---|
+| GET | `/daily?employeeId&from&to` | `ATTENDANCE_READ` (SELF hoặc COMPANY) |
+| GET | `/anomalies?from&to` | `ATTENDANCE_READ` + COMPANY |
+| POST | `/daily/recalculate` `{from,to,employeeId?}` (tối đa 62 ngày) | `ATTENDANCE_CONFIGURE` + COMPANY |
+
+`POST /shifts` nhận thêm `breakMinutes` (0–240) và `toleranceMinutes` (0–120), mặc định 0. Public API mới: `AttendanceMonthQuery` (snapshot tháng đã chốt gồm cột mới). Phụ thuộc mới: `leave` (`LeaveQuery`, event `LeaveDecided`) và `catalog` (`HolidayQuery`).
+
+**Giới hạn đã biết**: nghỉ nửa ngày chưa được mô hình hóa (đơn nghỉ tính theo ngày); giờ nghỉ giữa ca đặt cố định ở giữa ca; làm đêm tính theo thời gian có mặt, chưa tách phần OT không được duyệt; chốt tháng vẫn giữ kiểm tra cũ (thiếu log phải có giải trình) trước khi đóng băng.
+
+Test: `DailyCalculatorTest` (thuần, không cần Docker) và `DailyAttendanceIntegrationTest` (sự kiện log bất đồng bộ, OT cần đơn, nghỉ phép/giải trình, chốt tháng đóng băng tổng hợp).

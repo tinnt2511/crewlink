@@ -79,7 +79,7 @@ class ComponentService {
 	}
 
 	/**
-	 * Bộ mẫu theo công thức phổ biến; chỉ cho tenant chưa có thành phần nào để không ghi đè cấu hình riêng.
+	 * Bộ mẫu theo công thức phổ biến (hệ số OT 150/200/300% và phụ cấp đêm 30% theo Bộ luật Lao động — sửa bằng phiên bản mới nếu quy chế công ty khác); chỉ cho tenant chưa có thành phần nào để không ghi đè cấu hình riêng.
 	 * Công thức BHXH cần tham số pháp lý đã nhập ở module catalog, nếu thiếu lần chạy sẽ báo lỗi từng nhân viên.
 	 */
 	@Transactional
@@ -88,8 +88,12 @@ class ComponentService {
 		if (!components.findByTenantIdOrderBySortOrderAscCodeAsc(tenantId).isEmpty())
 			throw new BusinessConflictException("Công ty đã có thành phần lương; không áp bộ mẫu");
 		String[][] template = {
-				{ "luong_theo_cong", "Lương theo công", "EARNING", "10", "luong_cb / cong_chuan * cong_thuc_te" },
+				{ "luong_theo_cong", "Lương theo công", "EARNING", "10", "luong_cb / cong_chuan * (cong_thuc_te + ngay_nghi_huong_luong)" },
 				{ "phu_cap_co_dinh", "Phụ cấp cố định", "EARNING", "20", "phu_cap" },
+				{ "ot_ngay_thuong", "Làm thêm ngày thường (150%)", "EARNING", "21", "ROUND(luong_cb / (cong_chuan * 8) * gio_ot_thuong * 1.5)" },
+				{ "ot_ngay_nghi", "Làm thêm ngày nghỉ tuần (200%)", "EARNING", "22", "ROUND(luong_cb / (cong_chuan * 8) * gio_ot_nghi * 2)" },
+				{ "ot_ngay_le", "Làm thêm ngày lễ (300%)", "EARNING", "23", "ROUND(luong_cb / (cong_chuan * 8) * gio_ot_le * 3)" },
+				{ "phu_cap_ca_dem", "Phụ cấp làm đêm (30%)", "EARNING", "24", "ROUND(luong_cb / (cong_chuan * 8) * gio_dem * 0.3)" },
 				{ "bhxh_nguoi_lao_dong", "BHXH/BHYT/BHTN người lao động", "DEDUCTION", "30", "ROUND(luong_cb * tl_bhxh_nv)" },
 				{ "bhxh_doanh_nghiep", "BHXH/BHYT/BHTN doanh nghiệp đóng", "INFO", "40", "ROUND(luong_cb * tl_bhxh_dn)" } };
 		for (String[] row : template) {

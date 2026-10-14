@@ -24,19 +24,23 @@ class ShiftService {
 	private final AttendanceAccess access;
 	private final AuditTrail audit;
 	private final AttendanceMonthGuard guard;
+	private final DailyAttendanceService daily;
 	ShiftService(ShiftPatternRepository patterns, ShiftScheduleRepository schedules,
 			AttendanceMonthClosureRepository closures, AttendanceMapper mapper, EmployeeQuery employees,
-			AttendanceAccess access, AuditTrail audit, AttendanceMonthGuard guard) {
+			AttendanceAccess access, AuditTrail audit, AttendanceMonthGuard guard, DailyAttendanceService daily) {
 		this.patterns = patterns; this.schedules = schedules; this.closures = closures;
 		this.mapper = mapper; this.employees = employees; this.access = access; this.audit = audit; this.guard = guard;
+		this.daily = daily;
 	}
 	@Transactional
 	ShiftView addShift(UUID tenantId, ShiftRequest request) {
 		access.requireCompany(AttendancePermissions.ATTENDANCE_CONFIGURE, tenantId);
 		ShiftPattern saved = patterns.save(new ShiftPattern(tenantId, request.code(), request.name(),
-				request.mode(), request.shiftStart(), request.shiftEnd()));
+				request.mode(), request.shiftStart(), request.shiftEnd(),
+				request.breakMinutes() == null ? 0 : request.breakMinutes(),
+				request.toleranceMinutes() == null ? 0 : request.toleranceMinutes()));
 		audit.record(tenantId, "ATTENDANCE_SHIFT", saved.getId(), "CREATED",
-				Set.of("code", "name", "mode", "shiftStart", "shiftEnd"));
+				Set.of("code", "name", "mode", "shiftStart", "shiftEnd", "breakMinutes", "toleranceMinutes"));
 		return mapper.toView(saved);
 	}
 	@Transactional(readOnly = true)
@@ -70,6 +74,7 @@ class ShiftService {
 						assignment.workSiteId(), shift.getId(), date))));
 		}
 		audit.record(tenantId, "ATTENDANCE_SCHEDULE", request.employeeId(), "CREATED", Set.of("workDate", "shiftPatternId"));
+		daily.recalculate(tenantId, request.employeeId(), request.from(), request.to(), false);
 		return created;
 	}
 	@Transactional(readOnly = true)
