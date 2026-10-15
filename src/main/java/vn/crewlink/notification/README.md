@@ -5,9 +5,9 @@ Gửi thông báo cho đúng một `users.id` và giữ chuông web trên Postgr
 Producer nghiệp vụ:
 
 - **workflow** → `TASK_ASSIGNED` khi giao việc duyệt (submit / advance). Seed
-  `V34` + `V37` (`IN_APP,PUSH,MAIL`).
+  `V47` + `V50` (`IN_APP,PUSH,MAIL`).
 - **leave** → `LEAVE_DECISION` khi đơn phép APPROVED/REJECTED. Seed
-  `V35`/`V36`/`V37` (`IN_APP,PUSH,MAIL`), params `outcome`, `kind`,
+  `V48`/`V49`/`V50` (`IN_APP,PUSH,MAIL`), params `outcome`, `kind`,
   `startDate`, `endDate`.
 
 Chưa gắn job hết hạn hợp đồng, điều động, IAM. Chưa có API employee → user.
@@ -78,7 +78,7 @@ Inbox chỉ history có `IN_APP` trong `channels_result`.
 | `page` | `0` | 0-based |
 | `size` | `10` | clamp 1..50; `hasMore` qua LIMIT size+1 |
 
-Index partial (V33): `idx_nh_inbox_all`, `idx_nh_inbox_unread`, `idx_nh_inbox_read` trên `(tenant_id, recipient_user_id, processed_at DESC)` với predicate IN_APP (+ read_at).
+Index partial (V46): `idx_nh_inbox_all`, `idx_nh_inbox_unread`, `idx_nh_inbox_read` trên `(tenant_id, recipient_user_id, processed_at DESC)` với predicate IN_APP (+ read_at).
 ## Firebase
 
 `CREWLINK_FIREBASE_ENABLED=false` (mặc định) dùng `DisabledFirebaseGateway`

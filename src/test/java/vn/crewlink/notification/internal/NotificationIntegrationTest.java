@@ -67,6 +67,7 @@ class NotificationIntegrationTest extends AbstractIntegrationTest {
 	private TestRestTemplate rest;
 
 	private UUID tenantId;
+	private static java.util.List<UUID> seededTemplateIds;
 	private UUID userId;
 	private String token;
 
@@ -81,7 +82,14 @@ class NotificationIntegrationTest extends AbstractIntegrationTest {
 		jdbc.update("DELETE FROM notification_history");
 		jdbc.update("DELETE FROM notification_message");
 		jdbc.update("DELETE FROM notification_preference");
-		jdbc.update("DELETE FROM notification_template");
+		// Chỉ xóa template do test tự thêm: template seed bằng migration (TASK_ASSIGNED, LEAVE_DECISION...)
+		// là dữ liệu tham chiếu mà các test module khác trong cùng database dùng chung.
+		if (seededTemplateIds == null) seededTemplateIds = new java.util.ArrayList<>(jdbc.queryForList("SELECT id FROM notification_template", UUID.class));
+		jdbc.update(con -> {
+			var ps = con.prepareStatement("DELETE FROM notification_template WHERE NOT (id = ANY (?))");
+			ps.setArray(1, con.createArrayOf("uuid", seededTemplateIds.toArray()));
+			return ps;
+		});
 		tenantId = UUID.randomUUID();
 		UUID employeeId = UUID.randomUUID();
 		userId = UUID.randomUUID();
