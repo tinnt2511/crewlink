@@ -27,6 +27,9 @@ record ScheduleView(UUID id, UUID tenantId, UUID employeeId, UUID workSiteId,
 record GpsPunchRequest(@NotNull UUID workSiteId, @NotBlank String eventId,
 		@NotBlank @Pattern(regexp = "IN|OUT") String direction,
 		@NotNull BigDecimal latitude, @NotNull BigDecimal longitude) {}
+/** Chấm công trên web: không gửi vị trí; employeeId trống là tự chấm, khác bản thân là chấm hộ; workSiteId trống thì lấy công trình điều động hiệu lực. */
+record WebPunchRequest(UUID employeeId, UUID workSiteId, @NotBlank @Pattern(regexp = "IN|OUT") String direction,
+		@NotBlank @Pattern(regexp = "[A-Za-z0-9._:-]{1,150}") String eventId) {}
 record PunchView(UUID id, UUID tenantId, UUID employeeId, UUID workSiteId,
 		String source, String direction, String externalEventId, Instant occurredAt,
 		BigDecimal latitude, BigDecimal longitude, UUID actorUserId) {}

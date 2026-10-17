@@ -274,7 +274,17 @@ class PayrollRunService {
 	/** ES-01: nhân viên chỉ xem phiếu của chính mình và chỉ của kỳ đã khóa, tức đã được duyệt. */
 	@Transactional(readOnly = true)
 	List<PayslipDetail> mine(UUID tenantId, int year) {
-		UUID employeeId = access.ownEmployee(PayrollPermissions.PAYSLIP_VIEW);
+		return slipsOf(tenantId, access.ownEmployee(PayrollPermissions.PAYSLIP_VIEW), year);
+	}
+
+	/** Người có PAYROLL_READ xem phiếu của một nhân viên bất kỳ trong công ty; như phiếu của chính mình, chỉ lấy kỳ đã khóa. */
+	@Transactional(readOnly = true)
+	List<PayslipDetail> ofEmployee(UUID tenantId, UUID employeeId, int year) {
+		access.requireCompany(PayrollPermissions.PAYROLL_READ, tenantId);
+		return slipsOf(tenantId, employeeId, year);
+	}
+
+	private List<PayslipDetail> slipsOf(UUID tenantId, UUID employeeId, int year) {
 		List<PayslipDetail> result = new ArrayList<>();
 		for (PayrollRun run : runs.findByTenantIdOrderByYearDescMonthDesc(tenantId)) {
 			if (run.getYear() != year || !run.getStatus().equals("LOCKED")) continue;

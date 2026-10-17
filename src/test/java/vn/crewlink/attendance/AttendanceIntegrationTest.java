@@ -106,6 +106,18 @@ class AttendanceIntegrationTest extends AbstractIntegrationTest {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM attendance_punches WHERE employee_id = ?", Integer.class, employee))
 				.isEqualTo(1);
 	}
+	@Test void webPunchSkipsGeofenceAndRecordsActor() {
+		var punch = rest.postForEntity(base() + "/punches/web", auth(Map.of("direction", "IN",
+				"eventId", UUID.randomUUID().toString())), Map.class);
+		assertThat(punch.getStatusCode()).as("%s", punch.getBody()).isEqualTo(HttpStatus.CREATED);
+		assertThat(punch.getBody().get("source")).isEqualTo("WEB");
+		assertThat(punch.getBody().get("actorUserId")).isEqualTo(user.toString());
+		assertThat(jdbc.queryForObject("SELECT actor_user_id FROM attendance_punches WHERE employee_id = ? AND source = 'WEB'",
+				UUID.class, employee)).isEqualTo(user);
+		assertThat(rest.postForEntity(base() + "/punches/web", auth(Map.of("employeeId", UUID.randomUUID().toString(),
+				"direction", "OUT", "eventId", UUID.randomUUID().toString())), Map.class).getStatusCode())
+				.isEqualTo(HttpStatus.FORBIDDEN);
+	}
 	@Test void closesMonthWithImmutableWorkedMinutesSnapshot() {
 		YearMonth month = YearMonth.now().minusMonths(1);
 		ZoneId zone = ZoneId.of("Asia/Ho_Chi_Minh");

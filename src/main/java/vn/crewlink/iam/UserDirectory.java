@@ -31,6 +31,18 @@ public class UserDirectory {
 		return result;
 	}
 
+	/** Tài khoản → nhân viên gắn với tài khoản đó (tài khoản không gắn nhân viên sẽ vắng mặt trong kết quả). */
+	public Map<UUID, UUID> employeesOfUsers(Collection<UUID> userIds) {
+		Map<UUID, UUID> result = new HashMap<>();
+		if (userIds.isEmpty()) return result;
+		jdbc.query(con -> {
+			var ps = con.prepareStatement("SELECT id, employee_id FROM users WHERE employee_id IS NOT NULL AND id = ANY (?)");
+			ps.setArray(1, con.createArrayOf("uuid", userIds.toArray()));
+			return ps;
+		}, rs -> { result.put(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)); });
+		return result;
+	}
+
 	/** Tài khoản đang có permission trong phạm vi COMPANY của tenant (hoặc toàn hệ thống). */
 	public List<UUID> usersWithPermission(UUID tenantId, String permission) {
 		return jdbc.queryForList("""

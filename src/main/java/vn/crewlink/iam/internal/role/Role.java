@@ -47,4 +47,10 @@ public class Role extends BaseEntity {
 	public Set<Permission> getPermissions() {
 		return permissions;
 	}
+
+	/** Thay toàn bộ tập permission của role. */
+	public void replacePermissions(Set<Permission> next) {
+		permissions.clear();
+		permissions.addAll(next);
+	}
 }

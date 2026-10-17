@@ -52,6 +52,29 @@ class PunchService implements AttendanceIngest {
 		return mapper.toView(save(new ExternalPunch(tenantId, employeeId, request.workSiteId(), "GPS",
 				request.direction(), request.eventId(), now, request.latitude(), request.longitude()), access.userId()));
 	}
+	/**
+	 * Chấm công trên web, tự chấm hoặc chấm hộ: không kiểm tra khoảng cách tới công trình, thời điểm lấy từ server,
+	 * người thao tác luôn được ghi vào actor_user_id. Chấm hộ người khác cần ATTENDANCE_ADJUST trong phạm vi công ty.
+	 */
+	@Transactional
+	PunchView web(UUID tenantId, WebPunchRequest request) {
+		UUID own = access.optionalEmployeeId(AttendancePermissions.ATTENDANCE_PUNCH).orElse(null);
+		UUID employeeId = request.employeeId() == null ? own : request.employeeId();
+		if (employeeId == null) throw new AccessDeniedException("Tài khoản chưa liên kết nhân viên");
+		if (!employeeId.equals(own)) access.requireCompany(AttendancePermissions.ATTENDANCE_ADJUST, tenantId);
+		else access.employeeId(AttendancePermissions.ATTENDANCE_PUNCH);
+		if (!employees.summary(employeeId).tenantId().equals(tenantId))
+			throw new AccessDeniedException("Nhân viên thuộc tenant khác");
+		Instant now = Instant.now();
+		UUID workSiteId = request.workSiteId();
+		if (workSiteId == null) {
+			ZoneId zone = ZoneId.of(settings.getTenantSetting(tenantId, OrganizationSettings.COMPANY_TIMEZONE));
+			workSiteId = employees.assignmentAt(employeeId, now.atZone(zone).toLocalDate()).workSiteId();
+			if (workSiteId == null) throw new BusinessConflictException("Nhân viên chưa được điều động tới công trình nào");
+		}
+		return mapper.toView(save(new ExternalPunch(tenantId, employeeId, workSiteId, "WEB", request.direction(),
+				request.eventId(), now, null, null), access.userId()));
+	}
 	/** Tự chấm bằng kênh đã được chứng thực bằng chứng vị trí (WIFI/QR): nhân viên từ JWT, thời điểm lấy từ server. */
 	@Transactional
 	PunchView selfService(UUID tenantId, String source, UUID workSiteId, String eventId, String direction) {
@@ -71,7 +94,7 @@ class PunchService implements AttendanceIngest {
 		if (input.tenantId() == null || input.employeeId() == null || input.workSiteId() == null
 				|| input.externalEventId() == null || !input.externalEventId().matches("[A-Za-z0-9._:-]{1,150}")
 				|| input.occurredAt() == null || input.source() == null || input.direction() == null
-				|| !Set.of("GPS", "FACE", "WIFI", "QR", "DEVICE").contains(input.source())
+				|| !Set.of("GPS", "FACE", "WIFI", "QR", "DEVICE", "WEB").contains(input.source())
 				|| !Set.of("IN", "OUT").contains(input.direction())
 				|| input.latitude() != null && input.latitude().abs().compareTo(BigDecimal.valueOf(90)) > 0
 				|| input.longitude() != null && input.longitude().abs().compareTo(BigDecimal.valueOf(180)) > 0)

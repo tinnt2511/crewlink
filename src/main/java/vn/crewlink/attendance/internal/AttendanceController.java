@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import static vn.crewlink.attendance.AttendancePermissions.ATTENDANCE_ADJUST;
 import static vn.crewlink.attendance.AttendancePermissions.ATTENDANCE_CLOSE;
 import static vn.crewlink.attendance.AttendancePermissions.ATTENDANCE_CONFIGURE;
 import static vn.crewlink.attendance.AttendancePermissions.ATTENDANCE_PUNCH;
@@ -60,6 +61,13 @@ class AttendanceController {
 	@PreAuthorize("hasAuthority('" + ATTENDANCE_PUNCH + "')")
 	PunchView gps(@PathVariable UUID tenantId, @Valid @RequestBody GpsPunchRequest request) {
 		return punches.gps(tenantId, request);
+	}
+	/** Chấm công trên web (tự chấm hoặc chấm hộ), không kiểm tra khoảng cách; người thao tác được ghi lại. */
+	@PostMapping("/punches/web")
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("hasAnyAuthority('" + ATTENDANCE_PUNCH + "', '" + ATTENDANCE_ADJUST + "')")
+	PunchView web(@PathVariable UUID tenantId, @Valid @RequestBody WebPunchRequest request) {
+		return punches.web(tenantId, request);
 	}
 	@GetMapping("/punches")
 	@PreAuthorize("hasAuthority('" + ATTENDANCE_READ + "')")

@@ -80,6 +80,12 @@ class PayrollController {
 		return runs.detail(tenantId, runId, employeeId);
 	}
 
+	@GetMapping("/employees/{employeeId}/payslips")
+	@PreAuthorize("hasAuthority('PAYROLL_READ')")
+	List<PayslipDetail> ofEmployee(@PathVariable UUID tenantId, @PathVariable UUID employeeId, @RequestParam int year) {
+		return runs.ofEmployee(tenantId, employeeId, year);
+	}
+
 	@GetMapping("/me/payslips")
 	@PreAuthorize("hasAuthority('PAYSLIP_VIEW')")
 	List<PayslipDetail> mine(@PathVariable UUID tenantId, @RequestParam int year) { return runs.mine(tenantId, year); }

@@ -11,6 +11,7 @@ import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.iam.DataScopeService;
 import vn.crewlink.salary.SalaryPermissions;
+import vn.crewlink.salary.SalaryQuery;
 import vn.crewlink.salary.SalaryRecordView;
 
 @Service
@@ -19,14 +20,21 @@ class SalaryService {
 	private final DataScopeService scopes;
 	private final JdbcTemplate jdbc;
 	private final AuditTrail audit;
-	SalaryService(SalaryRecordRepository records, DataScopeService scopes, JdbcTemplate jdbc, AuditTrail audit) {
-		this.records = records; this.scopes = scopes; this.jdbc = jdbc; this.audit = audit;
+	private final SalaryQuery query;
+	SalaryService(SalaryRecordRepository records, DataScopeService scopes, JdbcTemplate jdbc, AuditTrail audit, SalaryQuery query) {
+		this.records = records; this.scopes = scopes; this.jdbc = jdbc; this.audit = audit; this.query = query;
 	}
 	@Transactional(readOnly = true)
 	List<SalaryRecordView> history(UUID tenantId, UUID employeeId) {
 		scopes.requireCompany(SalaryPermissions.SALARY_READ, tenantId);
 		requireEmployee(tenantId, employeeId);
 		return records.findByTenantIdAndEmployeeIdOrderByEffectiveFromDesc(tenantId, employeeId).stream().map(this::view).toList();
+	}
+	/** Mức lương đang hiệu lực hôm nay của mọi nhân viên trong công ty (nhân viên chưa có hồ sơ lương không có dòng). */
+	@Transactional(readOnly = true)
+	List<SalaryRecordView> current(UUID tenantId) {
+		scopes.requireCompany(SalaryPermissions.SALARY_READ, tenantId);
+		return query.effectiveAt(tenantId, java.time.LocalDate.now());
 	}
 	@Transactional
 	SalaryRecordView add(UUID tenantId, UUID employeeId, SalaryController.SalaryRequest request) {

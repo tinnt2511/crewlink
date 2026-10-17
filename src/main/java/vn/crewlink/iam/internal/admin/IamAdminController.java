@@ -2,6 +2,7 @@ package vn.crewlink.iam.internal.admin;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -11,6 +12,7 @@ import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import vn.crewlink.iam.internal.role.Permission;
+import vn.crewlink.iam.internal.role.PermissionRepository;
 import vn.crewlink.iam.internal.role.Role;
 import vn.crewlink.iam.internal.role.RoleAssignment;
 import vn.crewlink.iam.internal.role.RoleAssignmentRepository;
@@ -28,6 +31,7 @@ import vn.crewlink.iam.internal.role.RoleRepository;
 import vn.crewlink.iam.internal.user.User;
 import vn.crewlink.iam.internal.user.UserRepository;
 import vn.crewlink.iam.DataScopeService;
+import vn.crewlink.iam.Roles;
 import static vn.crewlink.iam.IamPermissions.IAM_ADMIN;
 
 @RestController
@@ -35,11 +39,12 @@ import static vn.crewlink.iam.IamPermissions.IAM_ADMIN;
 class IamAdminController {
 	private final UserRepository users;
 	private final RoleRepository roles;
+	private final PermissionRepository permissionRepository;
 	private final RoleAssignmentRepository assignments;
 	private final PasswordEncoder passwordEncoder;
 	private final DataScopeService scopes;
-	IamAdminController(UserRepository users, RoleRepository roles, RoleAssignmentRepository assignments, PasswordEncoder passwordEncoder, DataScopeService scopes) {
-		this.users = users; this.roles = roles; this.assignments = assignments; this.passwordEncoder = passwordEncoder;
+	IamAdminController(UserRepository users, RoleRepository roles, PermissionRepository permissionRepository, RoleAssignmentRepository assignments, PasswordEncoder passwordEncoder, DataScopeService scopes) {
+		this.users = users; this.roles = roles; this.permissionRepository = permissionRepository; this.assignments = assignments; this.passwordEncoder = passwordEncoder;
 		this.scopes = scopes;
 	}
 	record UserView(UUID id, UUID employeeId, String phone, String status) {}
@@ -47,6 +52,7 @@ class IamAdminController {
 			@NotBlank @Size(min = 12, max = 200) String password) {}
 	record StatusRequest(@NotBlank String status) {}
 	record CreateRoleRequest(@NotBlank @Pattern(regexp = "[A-Z][A-Z0-9_]{1,49}") String code, @NotBlank @Size(max = 200) String name) {}
+	record RolePermissionsRequest(@NotNull Set<@NotBlank String> permissionCodes) {}
 	record AssignmentRequest(@NotNull UUID roleId, @NotBlank @Pattern(regexp = "SELF|ORG_UNIT|WORK_SITE|COMPANY") String scopeType,
 		UUID scopeId, @NotNull LocalDate validFrom) {}
 	record AssignmentView(UUID id, UUID userId, UUID roleId, String scopeType, UUID scopeId, LocalDate validFrom, LocalDate validTo) {}
@@ -86,7 +92,19 @@ class IamAdminController {
 	}
 	@GetMapping("/permissions")
 	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
-	List<Permission> permissions() { return roles.findAll().stream().flatMap(r -> r.getPermissions().stream()).distinct().toList(); }
+	List<Permission> permissions() { return permissionRepository.findAll(); }
+	@PutMapping("/roles/{id}/permissions")
+	@Transactional
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
+	Role setRolePermissions(@PathVariable UUID id, @Valid @RequestBody RolePermissionsRequest request) {
+		Role role = roles.findById(id).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy role"));
+		if (Roles.ADMIN.equals(role.getCode()) && !request.permissionCodes().contains(IAM_ADMIN))
+			throw new IllegalArgumentException("Không thể gỡ " + IAM_ADMIN + " khỏi role " + Roles.ADMIN);
+		List<Permission> found = permissionRepository.findByCodeIn(request.permissionCodes());
+		if (found.size() != request.permissionCodes().size()) throw new IllegalArgumentException("Có permission không tồn tại");
+		role.replacePermissions(new java.util.HashSet<>(found));
+		return roles.save(role);
+	}
 	@GetMapping("/users/{userId}/assignments")
 	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
 	List<AssignmentView> assignments(@PathVariable UUID userId) { return assignments.findByUserId(userId).stream().map(this::view).toList(); }
@@ -96,8 +114,9 @@ class IamAdminController {
 	AssignmentView assign(@PathVariable UUID userId, @Valid @RequestBody AssignmentRequest request) {
 		users.findById(userId).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy user"));
 		roles.findById(request.roleId()).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy role"));
-		if (!"COMPANY".equals(request.scopeType()) && request.scopeId() == null) throw new IllegalArgumentException("Scope này cần scopeId");
-		return view(assignments.save(new RoleAssignment(userId, request.roleId(), request.scopeType(), request.scopeId(), request.validFrom())));
+		boolean needsScopeId = "ORG_UNIT".equals(request.scopeType()) || "WORK_SITE".equals(request.scopeType());
+		if (needsScopeId && request.scopeId() == null) throw new IllegalArgumentException("Phạm vi này cần chọn đơn vị hoặc địa điểm");
+		return view(assignments.save(new RoleAssignment(userId, request.roleId(), request.scopeType(), "SELF".equals(request.scopeType()) ? null : request.scopeId(), request.validFrom())));
 	}
 	@DeleteMapping("/users/{userId}/assignments/{assignmentId}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
