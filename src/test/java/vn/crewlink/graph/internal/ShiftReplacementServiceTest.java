@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.exceptions.ServiceUnavailableException;
 import org.springframework.http.HttpStatus;
+import vn.crewlink.graph.GraphUnavailableException;
 
 class ShiftReplacementServiceTest {
 	private static final long H = 3600;

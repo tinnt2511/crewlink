@@ -1,5 +1,6 @@
 package vn.crewlink.graph.internal;
 
+import vn.crewlink.graph.GraphUnavailableException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -40,9 +41,11 @@ class GraphReconciliationService {
 			RETURN head(labels(n)) + ':' + n.id AS k
 			""";
 	private static final String EDGE_KEYS = """
-			MATCH (a)-[r]->(b) WHERE type(r) IN ['ROSTERED', 'PARENT_OF', 'ASSIGNED_TO', 'WORKS_AT', 'REPORTS_TO', 'MANAGES']
+			MATCH (a)-[r]->(b) WHERE type(r) IN ['ROSTERED', 'PARENT_OF', 'WORKS_AT', 'REPORTS_TO', 'MANAGES']
 			   OR (type(r) = 'WANTS_SWAP' AND r.active = true)
 			RETURN type(r) + ':' + a.id + '>' + b.id AS k
+			UNION ALL
+			MATCH (a)-[r:ASSIGNED_TO]->(b) RETURN 'ASSIGNED_TO:' + a.id + '>' + b.id + '>' + coalesce(r.assignmentId, '') AS k
 			UNION ALL
 			MATCH (a)-[r:HAS_SKILL]->(b) RETURN 'HAS_SKILL:' + a.id + '>' + b.id + '>' + toString(r.level) AS k
 			UNION ALL
@@ -70,10 +73,11 @@ class GraphReconciliationService {
 	private final RosterProjector projector;
 	private final Neo4jReader neo4j;
 	private final Driver driver;
+	private final ScopeCache scopeCache;
 	GraphReconciliationService(RosterQuery roster, OrganizationQuery organization, EmployeeQuery employees,
-			RosterProjector projector, Neo4jReader neo4j, Driver driver) {
+			RosterProjector projector, Neo4jReader neo4j, Driver driver, ScopeCache scopeCache) {
 		this.roster = roster; this.organization = organization; this.employees = employees; this.projector = projector;
-		this.neo4j = neo4j; this.driver = driver;
+		this.neo4j = neo4j; this.driver = driver; this.scopeCache = scopeCache;
 	}
 
 	@Scheduled(cron = "${crewlink.graph.reconcile-cron:0 15 2 * * *}", zone = "Asia/Ho_Chi_Minh")
@@ -108,7 +112,7 @@ class GraphReconciliationService {
 		sites.forEach(w -> pgNodes.add("WorkSite:" + w.id()));
 		heads.forEach(h -> pgEdges.add("MANAGES:" + h.headEmployeeId() + ">" + h.orgUnitId()));
 		for (var a : assignments) {
-			pgEdges.add("ASSIGNED_TO:" + a.employeeId() + ">" + a.orgUnitId());
+			pgEdges.add("ASSIGNED_TO:" + a.employeeId() + ">" + a.orgUnitId() + ">" + a.assignmentId());
 			if (a.workSiteId() != null) pgEdges.add("WORKS_AT:" + a.employeeId() + ">" + a.workSiteId());
 			if (a.managerId() != null) pgEdges.add("REPORTS_TO:" + a.employeeId() + ">" + a.managerId());
 		}
@@ -119,6 +123,7 @@ class GraphReconciliationService {
 
 		projector.rebuild(rosterSnapshot, snapshotTime);
 		rebuildOrganization(units, sites, assignments, heads, employeeIds, snapshotTime);
+		units.stream().map(OrganizationQuery.OrgUnitState::tenantId).distinct().forEach(scopeCache::invalidate); // cây/điều động có thể đã được sửa
 		return new ReconcileReport(drift, pgNodes.size(), pgEdges.size(), neoNodes.size(), neoEdges.size(),
 				keys(NODE_KEYS).size(), keys(EDGE_KEYS).size());
 	}

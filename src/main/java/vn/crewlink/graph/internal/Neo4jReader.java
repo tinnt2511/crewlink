@@ -1,5 +1,6 @@
 package vn.crewlink.graph.internal;
 
+import vn.crewlink.graph.GraphUnavailableException;
 import java.util.List;
 import java.util.Map;
 import org.neo4j.driver.Driver;

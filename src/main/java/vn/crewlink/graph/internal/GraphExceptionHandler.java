@@ -1,11 +1,12 @@
 package vn.crewlink.graph.internal;
 
+import vn.crewlink.graph.GraphUnavailableException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(assignableTypes = {ShiftReplacementController.class, ApproverController.class})
+@RestControllerAdvice(assignableTypes = {ShiftReplacementController.class, ApproverController.class, ScopeController.class})
 class GraphExceptionHandler {
 	@ExceptionHandler(GraphUnavailableException.class)
 	ProblemDetail handleUnavailable(GraphUnavailableException ex) {

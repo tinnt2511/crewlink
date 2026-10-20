@@ -61,9 +61,11 @@ class OrgUnitProjector {
 			""";
 
 	private final Driver driver;
+	private final ScopeCache scopeCache;
 
-	OrgUnitProjector(Driver driver) {
+	OrgUnitProjector(Driver driver, ScopeCache scopeCache) {
 		this.driver = driver;
+		this.scopeCache = scopeCache;
 	}
 
 	@ApplicationModuleListener
@@ -71,6 +73,7 @@ class OrgUnitProjector {
 		try (Session session = driver.session()) {
 			session.executeWriteWithoutResult(tx -> apply(tx, event));
 		}
+		scopeCache.invalidate(event.tenantId()); // sau khi Neo4j đã ghi xong, để request đọc không nạp lại dữ liệu cũ
 	}
 
 	@ApplicationModuleListener

@@ -5,6 +5,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.neo4j.Neo4jContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -26,9 +27,13 @@ public abstract class AbstractIntegrationTest {
 			.withEnv("NEO4J_server_memory_pagecache_size", "128m")
 			.withStartupTimeout(java.time.Duration.ofMinutes(5));
 
+	// Redis thật để kiểm chứng cache phạm vi dữ liệu (graph) và invalidate, thay vì chạy với Redis vắng mặt.
+	protected static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7").withExposedPorts(6379);
+
 	static {
 		POSTGRES.start();
 		NEO4J.start();
+		REDIS.start();
 	}
 
 	@DynamicPropertySource
@@ -38,6 +43,8 @@ public abstract class AbstractIntegrationTest {
 		registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
 		registry.add("spring.datasource.username", POSTGRES::getUsername);
 		registry.add("spring.datasource.password", POSTGRES::getPassword);
+		registry.add("spring.data.redis.host", REDIS::getHost);
+		registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
 		registry.add("crewlink.neo4j.uri", NEO4J::getBoltUrl);
 		registry.add("crewlink.neo4j.username", () -> "neo4j");
 		registry.add("crewlink.neo4j.password", NEO4J::getAdminPassword);

@@ -92,6 +92,18 @@ Trả `ApproverChain{orgUnitId, approvers[{level, orgUnitName, approverEmployeeI
   Đối soát phủ `MANAGES` (lịch sử trưởng từ `OrganizationQuery.headSnapshot()`); chưa phủ `ON_LEAVE` và `DELEGATES_TO` (cần snapshot ở leave/workflow, xem #79).
 - Hiệu năng (test `ApproverChainIntegrationTest`): chuỗi 5 cấp trên cây 781 đơn vị / 5.000 nhân viên, p95 ≤ 50 ms (đo cả HTTP + JWT).
 
+### 2d-ter. Phạm vi dữ liệu theo cây tổ chức (issue #54)
+- **API công khai:** `vn.crewlink.graph.ScopeQuery.employeesManagedBy(tenantId, managerEmployeeId, from, to)` → `Set<UUID>` mã nhân viên trong phạm vi. Module khác
+  lọc dữ liệu của mình bằng `WHERE employee_id = ANY (?)`; Neo4j không lưu dữ liệu công/lương. Neo4j lỗi → `GraphUnavailableException` (public): bên gọi phải **từ chối**, không cấp quyền rộng.
+- **Thuật toán (một Cypher):** các đơn vị người này quản lý (`MANAGES`) trong khoảng ngày → mọi đơn vị cháu (`PARENT_OF*0..12`) → nhân viên có `ASSIGNED_TO` trùng khoảng
+  ngày. Một nhân viên chỉ thuộc phạm vi khi ba khoảng (ngày cần xem, thời gian quản lý, thời gian điều động) giao nhau, nửa mở `[from, to)`; nên người điều chuyển tạm
+  chỉ xuất hiện ở đơn vị nhận trong đúng khoảng điều chuyển và người đã chuyển đi biến mất sau ngày chuyển. `ASSIGNED_TO` có một cạnh cho mỗi điều động (khóa `assignmentId`).
+  Cây tổ chức dùng cây hiện tại. `from`/`to` bao gồm hai đầu, tối đa 367 ngày.
+- **Cache Redis** `graph:scope:{tenant}:v{ver}:{manager}:{from}:{to}`, TTL `crewlink.graph.scope-cache-ttl` (mặc định `PT10S`). Vô hiệu hóa theo tenant bằng `INCR graph:scope:ver:{tenant}` ngay sau khi
+  projector `OrgUnitChanged`/`EmployeeAssignmentChanged` (và đối soát) ghi xong Neo4j. Redis lỗi → bỏ qua cache (degrade). TTL 10 giây là lưới an toàn cho tiêu chí "đổi cây có hiệu lực ≤ 10 giây" kể cả khi lúc vô hiệu hóa Redis lỗi.
+- **REST** (`/api/graph/tenants/{t}/scope`): `GET ?managerEmployeeId&from&to` (`GRAPH_SCOPE_QUERY`, ADMIN/HR, scope công ty) và `GET /me?from&to` (`GRAPH_SCOPE_SELF`, nhân viên gắn với tài khoản).
+- **Chưa nối vào** chấm công/lương: hiện chỉ cung cấp API; các module đó cần gọi `ScopeQuery` khi bật enforcement scope (AGENTS.md mục 4 vẫn ghi chưa có scope enforcement).
+
 ### 2e. Đối soát đêm (`GraphReconciliationService`)
 `@Scheduled` 02:15 (cấu hình `crewlink.graph.reconcile-cron`) và `POST /api/graph/reconcile` (`GRAPH_RECONCILE`). Quy trình:
 1. Dựng **tập khóa** node/cạnh từ snapshot Postgres (`RosterQuery.snapshot()`, `OrganizationQuery.orgUnitSnapshot()/workSiteSnapshot()`,

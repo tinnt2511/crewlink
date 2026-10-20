@@ -13,7 +13,8 @@ import vn.crewlink.employee.EmployeeAssignmentChanged;
 
 /**
  * Đồng bộ điều động nhân viên sang Neo4j: MERGE node Employee/OrgUnit/WorkSite theo {@code (tenantId, id)} và cạnh
- * quan hệ, idempotent theo (employeeId, orgUnitId) và chống ghi đè sai thứ tự bằng {@code at} (chỉ cập nhật nếu
+ * quan hệ, idempotent theo {@code assignmentId} (mỗi điều động một cạnh, nên quay lại cùng đơn vị sau điều chuyển tạm không ghi đè
+ * khoảng hiệu lực cũ) và chống ghi đè sai thứ tự bằng {@code at} (chỉ cập nhật nếu
  * event mới hơn cạnh đã có — xem ADR-006: consumer của outbox event phải idempotent).
  */
 @Component
@@ -23,9 +24,9 @@ class EmployeeAssignmentProjector {
 	private static final String MERGE_ASSIGNED_TO = """
 			MERGE (e:Employee {tenantId: $tenantId, id: $employeeId})
 			MERGE (o:OrgUnit {tenantId: $tenantId, id: $orgUnitId})
-			MERGE (e)-[r:ASSIGNED_TO]->(o)
+			MERGE (e)-[r:ASSIGNED_TO {assignmentId: $assignmentId}]->(o)
 			WITH r WHERE coalesce(r.at, -1) <= $at
-			SET r.assignmentId = $assignmentId, r.assignmentType = $assignmentType,
+			SET r.assignmentType = $assignmentType,
 			    r.effectiveFrom = $effectiveFrom, r.effectiveTo = $effectiveTo, r.at = $at
 			""";
 
@@ -53,9 +54,11 @@ class EmployeeAssignmentProjector {
 			""";
 
 	private final Driver driver;
+	private final ScopeCache scopeCache;
 
-	EmployeeAssignmentProjector(Driver driver) {
+	EmployeeAssignmentProjector(Driver driver, ScopeCache scopeCache) {
 		this.driver = driver;
+		this.scopeCache = scopeCache;
 	}
 
 	@ApplicationModuleListener
@@ -67,6 +70,7 @@ class EmployeeAssignmentProjector {
 		try (Session session = driver.session()) {
 			session.executeWriteWithoutResult(tx -> apply(tx, event));
 		}
+		scopeCache.invalidate(event.tenantId()); // sau khi Neo4j đã ghi xong
 	}
 
 	static void apply(TransactionContext tx, EmployeeAssignmentChanged event) {
