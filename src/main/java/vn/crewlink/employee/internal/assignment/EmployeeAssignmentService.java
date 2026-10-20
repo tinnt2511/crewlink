@@ -70,6 +70,7 @@ class EmployeeAssignmentService {
 
 		events.publishEvent(new EmployeeAssignmentChanged(
 				created.getId(),
+				employee.getTenantId(),
 				employeeId,
 				created.getOrgUnitId(),
 				created.getPositionId(),

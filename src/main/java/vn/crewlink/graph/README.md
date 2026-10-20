@@ -28,14 +28,14 @@ Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint 
 
 ### 2. Mô Hình Đồ Thị (Graph Schema):
 - **Nodes**:
-  - `(:Employee {id, ...})`
-  - `(:OrgUnit {id, code, name, tenantId, effectiveFrom, effectiveTo, occurredAt})`
-  - `(:WorkSite {id, name, address, lat, lng, radiusM, status, occurredAt})`
+  - `(:Employee {tenantId, id, ...})`
+  - `(:OrgUnit {tenantId, id, code, name, effectiveFrom, effectiveTo, at})`
+  - `(:WorkSite {tenantId, id, name, address, lat, lng, radiusM, status, at})`
 - **Relationships**:
-  - `(:OrgUnit)-[:PARENT_OF {occurredAt}]->(:OrgUnit)`
-  - `(:Employee)-[:ASSIGNED_TO {assignmentId, assignmentType, effectiveFrom, effectiveTo, occurredAt}]->(:OrgUnit)`
-  - `(:Employee)-[:WORKS_AT {occurredAt}]->(:WorkSite)`
-  - `(:Employee)-[:REPORTS_TO {occurredAt}]->(:Employee)`
+  - `(:OrgUnit)-[:PARENT_OF {at}]->(:OrgUnit)`
+  - `(:Employee)-[:ASSIGNED_TO {assignmentId, assignmentType, effectiveFrom, effectiveTo, at}]->(:OrgUnit)`
+  - `(:Employee)-[:WORKS_AT {at}]->(:WorkSite)`
+  - `(:Employee)-[:REPORTS_TO {at}]->(:Employee)`
 
 ### 2b. Mô hình roster (issue #58)
 - Nodes: `(:Skill {id, tenantId, code, name})`, `(:Line {id, tenantId, code, name})`,
@@ -47,10 +47,17 @@ Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint 
   nên cạnh được **thay thế** (xóa cũ, MERGE mới) → replay không tạo trùng. Node tham chiếu chưa có được MERGE placeholder.
   `WANTS_SWAP` rút nguyện vọng là `active=false` (tombstone) để event cũ đến muộn không làm sống lại.
 
-### 2c. Constraint & index (`GraphConstraints`, chạy khi khởi động, idempotent)
-Unique `id` cho `Employee, OrgUnit, WorkSite, Skill, Line, ShiftSlot`; index `Employee(tenantId)`, `ShiftSlot(tenantId, date)`.
-**Khác issue #52:** khóa là `id` (UUIDv7 toàn cục), không phải `(tenantId, id)`, vì projector điều động hiện có MERGE theo
-`id` và event của chúng không mang `tenantId`. Neo4j không sẵn sàng lúc khởi động chỉ cảnh báo, không chặn ứng dụng.
+### 2c. Khóa tenant, constraint & backfill (`GraphConstraints`, `GraphKeys`)
+- Mọi node `Employee, OrgUnit, WorkSite, Skill, Line, ShiftSlot` khóa theo **`(tenantId, id)`**: constraint unique nhiều thuộc tính
+  (kiểm chứng trên `neo4j:5-community`: cùng `id` khác tenant được phép, trùng cả hai bị từ chối) + index `id` đơn để tra cứu.
+  Constraint cũ `*_id` (chỉ theo `id`) bị bỏ. Mọi projector MERGE theo `{tenantId, id}`, nên `EmployeeAssignmentChanged` nay mang `tenantId`
+  (event lưu từ bản cũ có `tenantId = null` bị bỏ qua có cảnh báo, đối soát sẽ sửa).
+- **Guard thống nhất**: mọi node/cạnh dùng `at` (epoch nano của `occurredAt`, so sánh số), kể cả OrgUnit/WorkSite/ASSIGNED_TO/WORKS_AT/REPORTS_TO/PARENT_OF
+  trước đây dùng chuỗi ISO `occurredAt`.
+- **Backfill khi khởi động** (trước khi tạo constraint, idempotent): đổi `occurredAt` → `at`; gán `tenantId` cho Employee/OrgUnit cũ từ node lân cận
+  (`ASSIGNED_TO`, `PARENT_OF`, `WORKS_AT`). Constraint nhiều thuộc tính chỉ có hiệu lực khi mọi thuộc tính khác null, nên node cũ không suy ra được
+  tenant được **adopt** (gán tenant) ngay khi có event mới (`GraphKeys.adopt`) trước khi MERGE — không sinh bản sao.
+- Index: `Employee(tenantId)`, `ShiftSlot(tenantId, date)`. Neo4j chưa sẵn sàng lúc khởi động chỉ cảnh báo.
 
 ### 2d. Truy vấn (`/api/graph`, quyền `GRAPH_ROSTER_QUERY`, scope công ty)
 | Method | Path | Mô tả |
@@ -74,12 +81,13 @@ Unique `id` cho `Employee, OrgUnit, WorkSite, Skill, Line, ShiftSlot`; index `Em
 có `at` cũ hơn snapshot. **Chưa đối soát** node OrgUnit/WorkSite/Employee vì organization/employee chưa có API snapshot công khai.
 
 ### 3. Cơ Chế Idempotent & Sequence Guard (Bảo Đảm Thứ Tự):
-Mỗi câu lệnh Cypher `MERGE` đều sử dụng mệnh đề so khớp thời gian:
+Mỗi câu lệnh Cypher `MERGE` đều sử dụng guard `at`:
 ```cypher
-ON MATCH SET
-    r.assignmentId = CASE WHEN r.occurredAt < $occurredAt THEN $assignmentId ELSE r.assignmentId END,
-    r.effectiveFrom = CASE WHEN r.occurredAt < $occurredAt THEN $effectiveFrom ELSE r.effectiveFrom END,
-    r.occurredAt = CASE WHEN r.occurredAt < $occurredAt THEN $occurredAt ELSE r.occurredAt END
+MERGE (e:Employee {tenantId: $tenantId, id: $employeeId})
+MERGE (o:OrgUnit {tenantId: $tenantId, id: $orgUnitId})
+MERGE (e)-[r:ASSIGNED_TO]->(o)
+WITH r WHERE coalesce(r.at, -1) <= $at
+SET r.assignmentId = $assignmentId, ..., r.at = $at
 ```
 *Lợi ích*: Nếu sự kiện bị lặp lại hoặc đến muộn hơn so với thứ tự thực tế, trạng thái mới hơn trong Neo4j sẽ không bị ghi đè.
 

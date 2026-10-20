@@ -306,10 +306,36 @@ class RosterGraphIntegrationTest extends AbstractIntegrationTest {
 	@Test void startupCreatesUniquenessConstraintsAndIndexes() {
 		try (var session = neo4j.session()) {
 			Set<String> constraints = session.run("SHOW CONSTRAINTS YIELD name RETURN name").list(r -> r.get("name").asString()).stream().collect(Collectors.toSet());
-			assertThat(constraints).contains("employee_id", "org_unit_id", "work_site_id", "skill_id", "line_id", "shift_slot_id");
+			assertThat(constraints).contains("employee_tenant_id", "org_unit_tenant_id", "work_site_tenant_id", "skill_tenant_id", "line_tenant_id", "shift_slot_tenant_id")
+					.doesNotContain("employee_id", "org_unit_id");
 			Set<String> indexes = session.run("SHOW INDEXES YIELD name RETURN name").list(r -> r.get("name").asString()).stream().collect(Collectors.toSet());
-			assertThat(indexes).contains("employee_tenant", "shift_slot_tenant_date");
+			assertThat(indexes).contains("employee_tenant", "shift_slot_tenant_date", "employee_id_idx");
 		}
+	}
+
+	@Test void compositeKeyAllowsSameIdInOtherTenantButRejectsSameTenantDuplicate() {
+		String id = UUID.randomUUID().toString(), t1 = UUID.randomUUID().toString(), t2 = UUID.randomUUID().toString();
+		try (var session = neo4j.session()) {
+			session.run("CREATE (:Employee {tenantId: $t, id: $id})", Map.of("t", t1, "id", id)).consume();
+			session.run("CREATE (:Employee {tenantId: $t, id: $id})", Map.of("t", t2, "id", id)).consume(); // tenant khác: được phép
+			org.assertj.core.api.Assertions.assertThatThrownBy(() -> session.run("CREATE (:Employee {tenantId: $t, id: $id})",
+					Map.of("t", t1, "id", id)).consume()).isInstanceOf(org.neo4j.driver.exceptions.ClientException.class);
+			session.run("MATCH (e:Employee {id: $id}) DETACH DELETE e", Map.of("id", id)).consume();
+		}
+	}
+
+	@Test void legacyNodesWithoutTenantAreAdoptedInsteadOfDuplicated() {
+		UUID employee = UUID.randomUUID(), unit = UUID.randomUUID();
+		try (var session = neo4j.session()) { // node do phiên bản cũ tạo: không có tenantId, guard bằng occurredAt
+			session.run("CREATE (:Employee {id: $e}), (:OrgUnit {id: $o, occurredAt: '2026-01-01T00:00:00Z'})", Map.of("e", employee.toString(), "o", unit.toString())).consume();
+		}
+		transactions.executeWithoutResult(s -> publisher.publishEvent(new vn.crewlink.employee.EmployeeAssignmentChanged(UUID.randomUUID(), tenant,
+				employee, unit, null, null, null, "PRIMARY", day, null, Instant.now())));
+		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(count(
+				"MATCH (e:Employee {id: $e})-[r:ASSIGNED_TO]->(o:OrgUnit {id: $o}) WHERE e.tenantId = $t AND o.tenantId = $t RETURN count(r)",
+				Map.of("e", employee.toString(), "o", unit.toString(), "t", tenant.toString()))).isEqualTo(1));
+		assertThat(count("MATCH (e:Employee {id: $e}) RETURN count(e)", Map.of("e", employee.toString()))).isEqualTo(1);
+		assertThat(count("MATCH (o:OrgUnit {id: $o}) RETURN count(o)", Map.of("o", unit.toString()))).isEqualTo(1);
 	}
 
 	@Test void withdrawnSwapWantLeavesTheGraphChain() {

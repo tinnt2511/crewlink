@@ -74,13 +74,13 @@ class ShiftReplacementService {
 			""";
 	private static final String SLOT_DATA = """
 			UNWIND $ids AS id
-			MATCH (sl:ShiftSlot {id: id})-[:ON]->(l:Line)
+			MATCH (sl:ShiftSlot {tenantId: $tenantId, id: id})-[:ON]->(l:Line)
 			RETURN sl.id AS id, sl.startAt AS startAt, sl.endAt AS endAt, sl.hours AS hours, sl.date AS date,
 			       [(l)-[r:REQUIRES]->(s:Skill) | [s.id, r.minLevel]] AS reqs
 			""";
 	private static final String EMPLOYEE_DATA = """
 			UNWIND $ids AS id
-			MATCH (e:Employee {id: id})
+			MATCH (e:Employee {tenantId: $tenantId, id: id})
 			RETURN e.id AS id, properties(e) AS props,
 			       [(e)-[h:HAS_SKILL]->(s:Skill) | [s.id, h.level]] AS skills,
 			       [(e)-[:ROSTERED]->(o:ShiftSlot) | [o.id, o.startAt, o.endAt]] AS rostered
@@ -141,8 +141,8 @@ class ShiftReplacementService {
 			Set<String> slotIds = new HashSet<>(), employeeIds = new HashSet<>();
 			for (Record r : topology) { slotIds.addAll(strings(r.get("gives"))); employeeIds.addAll(strings(r.get("members"))); }
 			Map<String, Slot> slots = new HashMap<>(); Map<String, Person> people = new HashMap<>();
-			for (Record r : neo4j.read(SLOT_DATA, Map.of("ids", new ArrayList<>(slotIds)))) slots.put(r.get("id").asString(), slot(r));
-			for (Record r : neo4j.read(EMPLOYEE_DATA, Map.of("ids", new ArrayList<>(employeeIds)))) people.put(r.get("id").asString(), person(r));
+			for (Record r : neo4j.read(SLOT_DATA, Map.of("tenantId", tenantId.toString(), "ids", new ArrayList<>(slotIds)))) slots.put(r.get("id").asString(), slot(r));
+			for (Record r : neo4j.read(EMPLOYEE_DATA, Map.of("tenantId", tenantId.toString(), "ids", new ArrayList<>(employeeIds)))) people.put(r.get("id").asString(), person(r));
 			Map<UUID, EmployeeQuery.Summary> names = employees.summaries(employeeIds.stream().map(UUID::fromString).collect(Collectors.toSet()))
 					.stream().collect(Collectors.toMap(EmployeeQuery.Summary::id, s -> s));
 			for (Record r : topology) {

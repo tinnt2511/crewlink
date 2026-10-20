@@ -1,54 +1,48 @@
 package vn.crewlink.graph.internal;
 
+import java.util.HashMap;
+import java.util.Map;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.Session;
-import org.neo4j.driver.Values;
+import org.neo4j.driver.TransactionContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
-
 import vn.crewlink.employee.EmployeeAssignmentChanged;
 
 /**
- * Đồng bộ điều động nhân viên sang Neo4j: MERGE node Employee/OrgUnit/WorkSite
- * và cạnh quan hệ, idempotent theo (employeeId, orgUnitId) và chống ghi đè
- * sai thứ tự bằng {@code occurredAt} (chỉ cập nhật nếu event mới hơn cạnh đã
- * có — xem ADR-006: consumer của outbox event phải idempotent).
+ * Đồng bộ điều động nhân viên sang Neo4j: MERGE node Employee/OrgUnit/WorkSite theo {@code (tenantId, id)} và cạnh
+ * quan hệ, idempotent theo (employeeId, orgUnitId) và chống ghi đè sai thứ tự bằng {@code at} (chỉ cập nhật nếu
+ * event mới hơn cạnh đã có — xem ADR-006: consumer của outbox event phải idempotent).
  */
 @Component
 class EmployeeAssignmentProjector {
+	private static final Logger log = LoggerFactory.getLogger(EmployeeAssignmentProjector.class);
 
 	private static final String MERGE_ASSIGNED_TO = """
-			MERGE (e:Employee {id: $employeeId})
-			MERGE (o:OrgUnit {id: $orgUnitId})
+			MERGE (e:Employee {tenantId: $tenantId, id: $employeeId})
+			MERGE (o:OrgUnit {tenantId: $tenantId, id: $orgUnitId})
 			MERGE (e)-[r:ASSIGNED_TO]->(o)
-			ON CREATE SET
-			    r.assignmentId = $assignmentId,
-			    r.assignmentType = $assignmentType,
-			    r.effectiveFrom = $effectiveFrom,
-			    r.effectiveTo = $effectiveTo,
-			    r.occurredAt = $occurredAt
-			ON MATCH SET
-			    r.assignmentId = CASE WHEN r.occurredAt < $occurredAt THEN $assignmentId ELSE r.assignmentId END,
-			    r.assignmentType = CASE WHEN r.occurredAt < $occurredAt THEN $assignmentType ELSE r.assignmentType END,
-			    r.effectiveFrom = CASE WHEN r.occurredAt < $occurredAt THEN $effectiveFrom ELSE r.effectiveFrom END,
-			    r.effectiveTo = CASE WHEN r.occurredAt < $occurredAt THEN $effectiveTo ELSE r.effectiveTo END,
-			    r.occurredAt = CASE WHEN r.occurredAt < $occurredAt THEN $occurredAt ELSE r.occurredAt END
+			WITH r WHERE coalesce(r.at, -1) <= $at
+			SET r.assignmentId = $assignmentId, r.assignmentType = $assignmentType,
+			    r.effectiveFrom = $effectiveFrom, r.effectiveTo = $effectiveTo, r.at = $at
 			""";
 
 	private static final String MERGE_WORKS_AT = """
-			MERGE (e:Employee {id: $employeeId})
-			MERGE (w:WorkSite {id: $workSiteId})
+			MERGE (e:Employee {tenantId: $tenantId, id: $employeeId})
+			MERGE (w:WorkSite {tenantId: $tenantId, id: $workSiteId})
 			MERGE (e)-[r:WORKS_AT]->(w)
-			ON CREATE SET r.occurredAt = $occurredAt
-			ON MATCH SET r.occurredAt = CASE WHEN r.occurredAt < $occurredAt THEN $occurredAt ELSE r.occurredAt END
+			WITH r WHERE coalesce(r.at, -1) <= $at
+			SET r.at = $at
 			""";
 
 	private static final String MERGE_REPORTS_TO = """
-			MERGE (e:Employee {id: $employeeId})
-			MERGE (m:Employee {id: $managerId})
+			MERGE (e:Employee {tenantId: $tenantId, id: $employeeId})
+			MERGE (m:Employee {tenantId: $tenantId, id: $managerId})
 			MERGE (e)-[r:REPORTS_TO]->(m)
-			ON CREATE SET r.occurredAt = $occurredAt
-			ON MATCH SET r.occurredAt = CASE WHEN r.occurredAt < $occurredAt THEN $occurredAt ELSE r.occurredAt END
+			WITH r WHERE coalesce(r.at, -1) <= $at
+			SET r.at = $at
 			""";
 
 	private final Driver driver;
@@ -59,33 +53,33 @@ class EmployeeAssignmentProjector {
 
 	@ApplicationModuleListener
 	void on(EmployeeAssignmentChanged event) {
+		if (event.tenantId() == null) {
+			log.warn("Bỏ qua EmployeeAssignmentChanged {} thiếu tenantId (event cũ); đối soát sẽ sửa", event.assignmentId());
+			return;
+		}
 		try (Session session = driver.session()) {
-			session.executeWrite(tx -> {
-				tx.run(MERGE_ASSIGNED_TO, Values.parameters(
-						"employeeId", event.employeeId().toString(),
-						"orgUnitId", event.orgUnitId().toString(),
-						"assignmentId", event.assignmentId().toString(),
-						"assignmentType", event.assignmentType(),
-						"effectiveFrom", event.effectiveFrom().toString(),
-						"effectiveTo", event.effectiveTo() == null ? null : event.effectiveTo().toString(),
-						"occurredAt", event.occurredAt().toString()));
+			session.executeWriteWithoutResult(tx -> apply(tx, event));
+		}
+	}
 
-				if (event.workSiteId() != null) {
-					tx.run(MERGE_WORKS_AT, Values.parameters(
-							"employeeId", event.employeeId().toString(),
-							"workSiteId", event.workSiteId().toString(),
-							"occurredAt", event.occurredAt().toString()));
-				}
-
-				if (event.managerId() != null) {
-					tx.run(MERGE_REPORTS_TO, Values.parameters(
-							"employeeId", event.employeeId().toString(),
-							"managerId", event.managerId().toString(),
-							"occurredAt", event.occurredAt().toString()));
-				}
-
-				return null;
-			});
+	static void apply(TransactionContext tx, EmployeeAssignmentChanged event) {
+		String tenant = event.tenantId().toString(), employee = event.employeeId().toString();
+		long at = GraphKeys.nanos(event.occurredAt());
+		GraphKeys.adopt(tx, "Employee", employee, tenant);
+		GraphKeys.adopt(tx, "OrgUnit", event.orgUnitId().toString(), tenant);
+		Map<String, Object> assigned = new HashMap<>();
+		assigned.put("tenantId", tenant); assigned.put("employeeId", employee); assigned.put("orgUnitId", event.orgUnitId().toString());
+		assigned.put("assignmentId", event.assignmentId().toString()); assigned.put("assignmentType", event.assignmentType());
+		assigned.put("effectiveFrom", event.effectiveFrom().toString());
+		assigned.put("effectiveTo", event.effectiveTo() == null ? null : event.effectiveTo().toString()); assigned.put("at", at);
+		tx.run(MERGE_ASSIGNED_TO, assigned);
+		if (event.workSiteId() != null) {
+			GraphKeys.adopt(tx, "WorkSite", event.workSiteId().toString(), tenant);
+			tx.run(MERGE_WORKS_AT, Map.of("tenantId", tenant, "employeeId", employee, "workSiteId", event.workSiteId().toString(), "at", at));
+		}
+		if (event.managerId() != null) {
+			GraphKeys.adopt(tx, "Employee", event.managerId().toString(), tenant);
+			tx.run(MERGE_REPORTS_TO, Map.of("tenantId", tenant, "employeeId", employee, "managerId", event.managerId().toString(), "at", at));
 		}
 	}
 }

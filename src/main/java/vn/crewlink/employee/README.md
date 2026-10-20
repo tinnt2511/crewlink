@@ -15,6 +15,7 @@ Module **Employee** quản lý toàn bộ vòng đời và quá trình công tá
   ```java
   public record EmployeeAssignmentChanged(
       UUID assignmentId,
+      UUID tenantId,
       UUID employeeId,
       UUID orgUnitId,
       UUID positionId,
