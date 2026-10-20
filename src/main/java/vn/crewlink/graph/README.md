@@ -14,7 +14,7 @@ Module `graph` là một consumer thuần túy (chỉ lắng nghe event), **khô
 - `vn.crewlink.employee.EmployeeAssignmentChanged`
 - `vn.crewlink.roster.{SkillChanged, LineChanged, EmployeeSkillsChanged, ShiftSlotChanged, SwapWantChanged}`
 - `vn.crewlink.attendance.OvertimeMonthChanged`
-- `vn.crewlink.payroll.FormulaChanged`, `vn.crewlink.workflow.DelegationChanged`, `vn.crewlink.leave.LeaveDecided`
+- `vn.crewlink.payroll.FormulaChanged`, `vn.crewlink.workflow.DelegationChanged`, `vn.crewlink.leave.LeaveDecided`, `vn.crewlink.policy.PolicyChanged`
 
 Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint truy vấn nằm ở `graph.internal`.
 
@@ -119,6 +119,16 @@ Trả `ApproverChain{orgUnitId, approvers[{level, orgUnitName, approverEmployeeI
 - **Chưa có:** `Policy`/`APPLIES`/`INCLUDES` (chưa có aggregate chính sách, issue #78): `employeesAffected` là số nhân viên ACTIVE của công ty và `scope = TENANT`.
   `DEPENDS_ON` theo phiên bản mới nhất nên `impact`/`cycles` phản ánh cấu hình hiện hành; chỉ `order` theo ngày.
 - Frontend: tab "Phân tích tác động" ở trang Bảng lương (crewlink-web).
+
+### 2d-quinquies. Chính sách theo cấp (issue #57, #78)
+`GET /api/graph/tenants/{t}/policies/resolve?employeeId&type&date=` (`GRAPH_POLICY_QUERY`, ADMIN/HR): chính sách cụ thể nhất — cá nhân > vị trí > đơn vị gần nhất (đi lên `PARENT_OF`) > công ty —
+kèm `candidates` (mọi lượt gán hiệu lực, cụ thể nhất trước) với `level`, `targetId`, `depth`, `assignmentId`, `effectiveFrom/To` làm nguồn gốc. 404 nếu không có chính sách nào.
+- Mô hình: `(:Policy)-[:APPLIES_TO {assignmentId, level, effectiveFrom, effectiveTo}]->(:Employee|:Position|:OrgUnit|:Company)`, `(:Employee)-[:HOLDS {assignmentId, effectiveFrom, effectiveTo}]->(:Position)`.
+  `PolicyChanged` mang trạng thái đầy đủ nên cạnh được thay thế cả tập; `HOLDS` một cạnh cho mỗi điều động như `ASSIGNED_TO` (điều động mới đóng cạnh đang mở).
+- **Khớp bộ phân giải tham chiếu:** `policy.PolicyQuery.resolve` (Postgres) và API này cho cùng kết quả — test so sánh 180 tổ hợp (nhân viên × loại × ngày) trên dữ liệu ngẫu nhiên và trên kịch bản gỡ dần từng cấp.
+  "Engine lương" hiện không dùng chính sách nên chuẩn đối chiếu là bộ phân giải Postgres này.
+- Cây tổ chức dùng cây hiện tại (đồ thị không giữ lịch sử `PARENT_OF`); bộ phân giải Postgres đi theo cây tại đúng ngày. Hai bên chỉ khác nhau khi cây đã đổi giữa các ngày được so sánh.
+- Đối soát phủ `Policy`, `APPLIES_TO` và `HOLDS` (`PolicyQuery.snapshot()`, `AssignmentState.positionId`).
 
 ### 2e. Đối soát đêm (`GraphReconciliationService`)
 `@Scheduled` 02:15 (cấu hình `crewlink.graph.reconcile-cron`) và `POST /api/graph/reconcile` (`GRAPH_RECONCILE`). Quy trình:

@@ -16,6 +16,7 @@ leave
 notification
 attendance
 roster
+policy
 integration
 graph
 salary

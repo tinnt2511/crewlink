@@ -74,14 +74,27 @@ public class EmployeeQuery {
 		return jdbc.query("SELECT id, tenant_id FROM employees", (rs, n) -> new EmployeeRef(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)));
 	}
 
-	public record AssignmentState(UUID assignmentId, UUID tenantId, UUID employeeId, UUID orgUnitId, UUID workSiteId,
+	public record AssignmentState(UUID assignmentId, UUID tenantId, UUID employeeId, UUID orgUnitId, UUID positionId, UUID workSiteId,
 			UUID managerId, String assignmentType, LocalDate effectiveFrom, LocalDate effectiveTo) {}
 	/** Toàn bộ lịch sử điều động, cũ trước mới sau, dạng đầy đủ như {@link EmployeeAssignmentChanged}; dùng đối soát. */
 	public java.util.List<AssignmentState> assignmentSnapshot() {
-		return jdbc.query("SELECT a.id, e.tenant_id, a.employee_id, a.org_unit_id, a.work_site_id, a.manager_id, a.assignment_type, "
+		return jdbc.query("SELECT a.id, e.tenant_id, a.employee_id, a.org_unit_id, a.position_id, a.work_site_id, a.manager_id, a.assignment_type, "
 				+ "a.effective_from, a.effective_to FROM employee_assignments a JOIN employees e ON e.id = a.employee_id "
 				+ "ORDER BY a.effective_from, a.created_at", (rs, n) -> new AssignmentState(rs.getObject(1, UUID.class),
 				rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getObject(4, UUID.class), rs.getObject(5, UUID.class),
-				rs.getObject(6, UUID.class), rs.getString(7), rs.getObject(8, LocalDate.class), rs.getObject(9, LocalDate.class)));
+				rs.getObject(6, UUID.class), rs.getObject(7, UUID.class), rs.getString(8), rs.getObject(9, LocalDate.class), rs.getObject(10, LocalDate.class)));
+	}
+
+	/** Vị trí đang giữ tại một ngày (rỗng nếu chưa có điều động hiệu lực). */
+	public java.util.Optional<UUID> positionAt(UUID employeeId, LocalDate date) {
+		return jdbc.query("SELECT position_id FROM employee_assignments WHERE employee_id = ? AND effective_from <= ? "
+				+ "AND (effective_to IS NULL OR effective_to > ?)", (rs, n) -> rs.getObject(1, UUID.class), employeeId, date, date)
+				.stream().findFirst();
+	}
+	/** Công ty sở hữu vị trí (qua đơn vị của vị trí); 404 nếu không có. */
+	public UUID tenantOfPosition(UUID positionId) {
+		return jdbc.query("SELECT u.tenant_id FROM positions p JOIN org_units u ON u.id = p.org_unit_id WHERE p.id = ?",
+				(rs, n) -> rs.getObject(1, UUID.class), positionId).stream().findFirst()
+				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy vị trí: " + positionId));
 	}
 }

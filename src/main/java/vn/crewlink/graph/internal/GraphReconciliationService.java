@@ -20,6 +20,8 @@ import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.organization.OrgUnitChanged;
 import vn.crewlink.organization.OrganizationQuery;
 import vn.crewlink.organization.WorkSiteChanged;
+import vn.crewlink.policy.PolicyChanged;
+import vn.crewlink.policy.PolicyQuery;
 import vn.crewlink.roster.RosterQuery;
 
 /**
@@ -37,7 +39,7 @@ class GraphReconciliationService {
 	private static final Logger log = LoggerFactory.getLogger(GraphReconciliationService.class);
 	/** Khóa định danh node/cạnh trong Neo4j; cùng định dạng với khóa dựng từ snapshot Postgres để so sánh tập (không bù trừ số lượng). */
 	private static final String NODE_KEYS = """
-			MATCH (n) WHERE (n:Skill OR n:Line OR n:ShiftSlot OR n:OrgUnit OR n:WorkSite) AND n.tenantId IS NOT NULL AND n.at IS NOT NULL
+			MATCH (n) WHERE (n:Skill OR n:Line OR n:ShiftSlot OR n:OrgUnit OR n:WorkSite OR n:Policy) AND n.tenantId IS NOT NULL AND n.at IS NOT NULL
 			RETURN head(labels(n)) + ':' + n.id AS k
 			""";
 	private static final String EDGE_KEYS = """
@@ -46,6 +48,10 @@ class GraphReconciliationService {
 			RETURN type(r) + ':' + a.id + '>' + b.id AS k
 			UNION ALL
 			MATCH (a)-[r:ASSIGNED_TO]->(b) RETURN 'ASSIGNED_TO:' + a.id + '>' + b.id + '>' + coalesce(r.assignmentId, '') AS k
+			UNION ALL
+			MATCH (a)-[r:HOLDS]->(b) RETURN 'HOLDS:' + a.id + '>' + b.id + '>' + coalesce(r.assignmentId, '') AS k
+			UNION ALL
+			MATCH (a)-[r:APPLIES_TO]->(b) RETURN 'APPLIES_TO:' + a.id + '>' + b.id + '>' + coalesce(r.assignmentId, '') AS k
 			UNION ALL
 			MATCH (a)-[r:HAS_SKILL]->(b) RETURN 'HAS_SKILL:' + a.id + '>' + b.id + '>' + toString(r.level) AS k
 			UNION ALL
@@ -58,6 +64,9 @@ class GraphReconciliationService {
 	private static final String PRUNE_ORG_NODES = """
 			MATCH (n) WHERE (n:OrgUnit OR n:WorkSite) AND n.tenantId IS NOT NULL AND NOT n.id IN $ids AND coalesce(n.at, -1) < $snapshotAt
 			DETACH DELETE n
+			""";
+	private static final String PRUNE_POLICIES = """
+			MATCH (p:Policy) WHERE p.tenantId IS NOT NULL AND coalesce(p.at, -1) < $snapshotAt DETACH DELETE p
 			""";
 	private static final String PRUNE_EMPLOYEES = """
 			MATCH (e:Employee) WHERE e.tenantId IS NOT NULL AND NOT e.id IN $ids AND coalesce(e.at, -1) < $snapshotAt
@@ -74,10 +83,11 @@ class GraphReconciliationService {
 	private final Neo4jReader neo4j;
 	private final Driver driver;
 	private final ScopeCache scopeCache;
+	private final PolicyQuery policyQuery;
 	GraphReconciliationService(RosterQuery roster, OrganizationQuery organization, EmployeeQuery employees,
-			RosterProjector projector, Neo4jReader neo4j, Driver driver, ScopeCache scopeCache) {
+			RosterProjector projector, Neo4jReader neo4j, Driver driver, ScopeCache scopeCache, PolicyQuery policyQuery) {
 		this.roster = roster; this.organization = organization; this.employees = employees; this.projector = projector;
-		this.neo4j = neo4j; this.driver = driver; this.scopeCache = scopeCache;
+		this.neo4j = neo4j; this.driver = driver; this.scopeCache = scopeCache; this.policyQuery = policyQuery;
 	}
 
 	@Scheduled(cron = "${crewlink.graph.reconcile-cron:0 15 2 * * *}", zone = "Asia/Ho_Chi_Minh")
@@ -99,6 +109,7 @@ class GraphReconciliationService {
 		List<OrganizationQuery.WorkSiteState> sites = organization.workSiteSnapshot();
 		List<EmployeeQuery.AssignmentState> assignments = employees.assignmentSnapshot();
 		List<OrganizationQuery.HeadSpan> heads = organization.headSnapshot();
+		List<PolicyChanged> policies = policyQuery.snapshot();
 		List<String> employeeIds = employees.employeeRefs().stream().map(e -> e.id().toString()).toList();
 
 		Set<String> pgNodes = new HashSet<>(), pgEdges = new HashSet<>();
@@ -115,6 +126,11 @@ class GraphReconciliationService {
 			pgEdges.add("ASSIGNED_TO:" + a.employeeId() + ">" + a.orgUnitId() + ">" + a.assignmentId());
 			if (a.workSiteId() != null) pgEdges.add("WORKS_AT:" + a.employeeId() + ">" + a.workSiteId());
 			if (a.managerId() != null) pgEdges.add("REPORTS_TO:" + a.employeeId() + ">" + a.managerId());
+			if (a.positionId() != null) pgEdges.add("HOLDS:" + a.employeeId() + ">" + a.positionId() + ">" + a.assignmentId());
+		}
+		for (PolicyChanged p : policies) {
+			pgNodes.add("Policy:" + p.policyId());
+			p.assignments().forEach(x -> pgEdges.add("APPLIES_TO:" + p.policyId() + ">" + x.targetId() + ">" + x.assignmentId()));
 		}
 		Set<String> neoNodes = keys(NODE_KEYS), neoEdges = keys(EDGE_KEYS);
 		int orphans = neo4j.read(ORPHAN_EMPLOYEES, Map.of("ids", employeeIds, "snapshotAt", snapshotAt)).getFirst().get("c").asInt();
@@ -122,10 +138,21 @@ class GraphReconciliationService {
 		if (drift != 0) log.info("Đối soát Neo4j lệch {}: node [{}], cạnh [{}], mồ côi {}", drift, sample(pgNodes, neoNodes), sample(pgEdges, neoEdges), orphans);
 
 		projector.rebuild(rosterSnapshot, snapshotTime);
+		rebuildPolicies(policies, snapshotTime);
 		rebuildOrganization(units, sites, assignments, heads, employeeIds, snapshotTime);
 		units.stream().map(OrganizationQuery.OrgUnitState::tenantId).distinct().forEach(scopeCache::invalidate); // cây/điều động có thể đã được sửa
 		return new ReconcileReport(drift, pgNodes.size(), pgEdges.size(), neoNodes.size(), neoEdges.size(),
 				keys(NODE_KEYS).size(), keys(EDGE_KEYS).size());
+	}
+
+	private void rebuildPolicies(List<PolicyChanged> policies, Instant snapshotTime) {
+		try (Session session = driver.session()) {
+			for (PolicyChanged p : policies) session.executeWriteWithoutResult(tx -> PolicyProjector.apply(tx, p));
+			session.executeWriteWithoutResult(tx -> tx.run(PRUNE_POLICIES, Map.of("snapshotAt", GraphKeys.nanos(snapshotTime))));
+		}
+		catch (org.neo4j.driver.exceptions.ServiceUnavailableException | org.neo4j.driver.exceptions.SessionExpiredException ex) {
+			throw new GraphUnavailableException("Neo4j không khả dụng", ex);
+		}
 	}
 
 	private Set<String> keys(String cypher) {
@@ -169,7 +196,7 @@ class GraphReconciliationService {
 			// Lịch sử xếp cũ → mới: guard dùng <= nên bản ghi sau (mới hơn) ghi đè thuộc tính cạnh.
 			for (var a : assignments)
 				session.executeWriteWithoutResult(tx -> EmployeeAssignmentProjector.apply(tx, new EmployeeAssignmentChanged(a.assignmentId(),
-						a.tenantId(), a.employeeId(), a.orgUnitId(), null, a.workSiteId(), a.managerId(), a.assignmentType(),
+						a.tenantId(), a.employeeId(), a.orgUnitId(), a.positionId(), a.workSiteId(), a.managerId(), a.assignmentType(),
 						a.effectiveFrom(), a.effectiveTo(), snapshotTime)));
 			long snapshotAt = GraphKeys.nanos(snapshotTime);
 			session.executeWriteWithoutResult(tx -> {

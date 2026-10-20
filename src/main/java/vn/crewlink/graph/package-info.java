@@ -5,5 +5,5 @@
  * {@link vn.crewlink.graph.GraphPermissions} là API công khai duy nhất (khai báo quyền); các endpoint truy vấn
  * (gợi ý thay ca, chuỗi đổi ca vòng, điểm đơn lẻ kỹ năng) nằm ở {@code graph.internal}.
  */
-@vn.crewlink.platform.RequiredModules({"organization", "employee", "roster", "attendance", "iam", "workflow", "payroll", "leave"})
+@vn.crewlink.platform.RequiredModules({"organization", "employee", "roster", "attendance", "iam", "workflow", "payroll", "leave", "policy"})
 package vn.crewlink.graph;

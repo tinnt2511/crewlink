@@ -38,6 +38,20 @@ class EmployeeAssignmentProjector {
 			SET r.at = $at
 			""";
 
+	/** Vị trí đang giữ: một cạnh cho mỗi điều động (khóa assignmentId) để giữ lịch sử, như ASSIGNED_TO. */
+	private static final String MERGE_HOLDS = """
+			MERGE (e:Employee {tenantId: $tenantId, id: $employeeId})
+			MERGE (pos:Position {tenantId: $tenantId, id: $positionId})
+			MERGE (e)-[h:HOLDS {assignmentId: $assignmentId}]->(pos)
+			WITH h WHERE coalesce(h.at, -1) <= $at
+			SET h.effectiveFrom = $effectiveFrom, h.effectiveTo = $effectiveTo, h.at = $at
+			""";
+	private static final String CLOSE_OPEN_HOLDS = """
+			MATCH (e:Employee {tenantId: $tenantId, id: $employeeId})-[h:HOLDS]->(:Position)
+			WHERE h.assignmentId <> $assignmentId AND h.effectiveTo IS NULL AND coalesce(h.at, -1) < $at
+			SET h.effectiveTo = $effectiveFrom
+			""";
+
 	private static final String MERGE_REPORTS_TO = """
 			MERGE (e:Employee {tenantId: $tenantId, id: $employeeId})
 			MERGE (m:Employee {tenantId: $tenantId, id: $managerId})
@@ -85,6 +99,11 @@ class EmployeeAssignmentProjector {
 		assigned.put("effectiveTo", event.effectiveTo() == null ? null : event.effectiveTo().toString()); assigned.put("at", at);
 		tx.run(MERGE_ASSIGNED_TO, assigned);
 		tx.run(CLOSE_OPEN_ASSIGNMENTS, assigned);
+		if (event.positionId() != null) {
+			assigned.put("positionId", event.positionId().toString());
+			tx.run(CLOSE_OPEN_HOLDS, assigned);
+			tx.run(MERGE_HOLDS, assigned);
+		}
 		if (event.workSiteId() != null) {
 			GraphKeys.adopt(tx, "WorkSite", event.workSiteId().toString(), tenant);
 			tx.run(MERGE_WORKS_AT, Map.of("tenantId", tenant, "employeeId", employee, "workSiteId", event.workSiteId().toString(), "at", at));

@@ -24,6 +24,8 @@ public final class AuditEntityTypes {
 	public static final String PAYROLL_RUN = "PAYROLL_RUN";
 	public static final String ZK_DEVICE = "ZK_DEVICE";
 	public static final String ZK_PIN = "ZK_PIN";
+	public static final String POLICY = "POLICY";
+	public static final String POLICY_ASSIGNMENT = "POLICY_ASSIGNMENT";
 	public static final String ROSTER_SKILL = "ROSTER_SKILL";
 	public static final String ROSTER_LINE = "ROSTER_LINE";
 	public static final String ROSTER_SKILL_PROFILE = "ROSTER_SKILL_PROFILE";
