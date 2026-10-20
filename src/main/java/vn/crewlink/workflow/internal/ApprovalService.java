@@ -116,17 +116,22 @@ class ApprovalService implements ApprovalGateway {
 		if (step == null) {
 			return;
 		}
+		String stepKey = "workflow:task:" + request.getId() + ":step:" + request.getCurrentStep();
+		Map<String, String> params = Map.of(
+				"documentType", request.getDocumentType(),
+				"currentStep", String.valueOf(request.getCurrentStep()));
+		Map<String, String> data = Map.of("path", "/workflow");
 		notifications.notify(new NotificationCommand(
-				request.getTenantId(),
-				step.getApproverUserId(),
-				"TASK_ASSIGNED",
-				Map.of(
-						"documentType", request.getDocumentType(),
-						"currentStep", String.valueOf(request.getCurrentStep())),
-				Map.of("path", "/workflow"),
-				null,
-				"workflow:task:" + request.getId() + ":step:" + request.getCurrentStep(),
-				null));
+				request.getTenantId(), step.getApproverUserId(), "TASK_ASSIGNED",
+				params, data, null, stepKey, null));
+		for (ApprovalDelegation delegation : delegations.activeForPrincipal(
+				request.getTenantId(), step.getApproverUserId(), LocalDate.now())) {
+			UUID delegate = delegation.getDelegateUserId();
+			if (delegate.equals(step.getApproverUserId())) continue;
+			notifications.notify(new NotificationCommand(
+					request.getTenantId(), delegate, "TASK_ASSIGNED",
+					params, data, null, stepKey + ":delegate:" + delegate, null));
+		}
 	}
 
 	private ApprovalRequest find(UUID tenantId, UUID id) {

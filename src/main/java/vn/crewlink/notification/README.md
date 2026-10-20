@@ -2,14 +2,21 @@
 
 Gửi thông báo cho đúng một `users.id` và giữ chuông web trên Postgres. Mail và push đi qua Firebase. Producer gọi `vn.crewlink.platform.NotificationService`, không import `notification.internal` và không dùng Firebase SDK.
 
-Producer nghiệp vụ:
+Producer nghiệp vụ (cùng TX, chỉ `platform.NotificationService`):
 
-- **workflow** → `TASK_ASSIGNED` khi giao việc duyệt (submit / advance). Seed
-  `V47` + `V50` (`IN_APP,PUSH,MAIL`).
+- **workflow** → `TASK_ASSIGNED` khi giao việc duyệt (submit / advance), gồm
+  cả delegate active. Seed `V47` + `V50`. `DELEGATION_GRANTED` khi tạo ủy
+  quyền (`V53`).
 - **leave** → `LEAVE_DECISION` khi đơn phép APPROVED/REJECTED. Seed
-  `V48`/`V49`/`V50` (`IN_APP,PUSH,MAIL`), params `outcome`, `kind`,
-  `startDate`, `endDate`.
+  `V48`/`V49`/`V50`, params `outcome`, `kind`, `startDate`, `endDate`.
+- **attendance** → `EXPLANATION_DECISION` khi duyệt giải trình; timesheet
+  `TIMESHEET_AWAITING_MANAGER` / `TIMESHEET_RETURNED`; dispute
+  `DISPUTE_SUBMITTED` / `DISPUTE_RESOLVED`. Seed `V53`. Map
+  employee→user qua `UserDirectory`; không có user thì bỏ qua notify.
+- **contract** → `SIGNATURE_REQUESTED` / `CONTRACT_SIGNED` (`V53`,
+  `path=/contracts`).
 
+Chưa gắn job hết hạn hợp đồng (`CONTRACT_EXPIRY`), điều động, IAM.
 - **chat** → `CHAT_MESSAGE` khi có tin nhắn 1-1 mới (listener `ChatMessageSent`
   sau commit). Seed `V55` chỉ kênh `PUSH` — chat có danh sách hội thoại và số
   chưa đọc riêng nên không ghi chuông IN_APP. Params `senderName`, `preview`;
@@ -27,7 +34,8 @@ Chưa gắn job hết hạn hợp đồng, điều động, IAM. Chưa có API e
 - MAIL xong = document Firestore `mail/{messageId}` đã tạo. Không chờ `delivery.state`.
 - Firebase tắt (`DisabledFirebaseGateway` / message chứa `"Firebase đang tắt"`):
   MAIL ghi `SKIPPED_DISABLED`, **không** `failMail`/`return` — tiếp tục PUSH + IN_APP.
-- Lỗi mail thật (Admin SDK / thiếu email): `FAILED`, chờ 2s / 30s / 60s, rồi `DEAD`.
+- Không có email người nhận: MAIL `SKIPPED_NO_EMAIL`, vẫn ghi IN_APP (giống PUSH không token).
+- Lỗi mail thật (Admin SDK): `FAILED`, chờ 2s / 30s / 60s, rồi `DEAD`.
   `scheduled_at` không bị ghi đè. Listener không ném lỗi để Modulith không dùng backoff riêng.
 - PUSH lỗi hoặc không token không chặn history. Không token ghi `SKIPPED_NO_TOKEN`.
 - IN_APP xong = dòng history. FCM data message sau đó chỉ đánh thức tab đang mở. Lỗi tín hiệu không xóa history.

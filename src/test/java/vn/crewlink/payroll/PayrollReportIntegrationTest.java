@@ -54,7 +54,9 @@ class PayrollReportIntegrationTest extends AbstractIntegrationTest {
 		hire(e2, "R2", "Trần Thị B", LocalDate.of(2024, 5, 1), null, unitB, null, level);
 		hire(e3, "R3", "Lê C", LocalDate.of(2024, 1, 1), LocalDate.of(2026, 7, 15), unitB, null, level);
 		for (String code : PERMISSIONS) {
-			jdbc.update("INSERT INTO permissions (id, code, name, module_name) VALUES (?, ?, ?, 'payroll') ON CONFLICT (code) DO NOTHING", UUID.randomUUID(), code, code);
+			String module = code.equals("EMPLOYEE_REPORT") ? "employee" : "payroll";
+			jdbc.update("INSERT INTO permissions (id, code, name, module_name) VALUES (?, ?, ?, ?) ON CONFLICT (code) DO NOTHING",
+					UUID.randomUUID(), code, code, module);
 			UUID permission = jdbc.queryForObject("SELECT id FROM permissions WHERE code = ?", UUID.class, code);
 			for (UUID role : new UUID[] { HR, ADMIN })
 				jdbc.update("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?) ON CONFLICT DO NOTHING", role, permission);

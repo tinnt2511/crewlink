@@ -1,7 +1,9 @@
 package vn.crewlink.workflow;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -150,9 +152,21 @@ class WorkflowIntegrationTest extends AbstractIntegrationTest {
 		var granted = rest.postForEntity(delegations(), auth(firstToken, delegation), Map.class);
 		assertThat(granted.getStatusCode()).as("response: %s", granted.getBody()).isEqualTo(HttpStatus.CREATED);
 		String delegationId = (String) granted.getBody().get("id");
+		await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+			assertThat(jdbc.queryForObject(
+					"SELECT count(*) FROM notification_history WHERE recipient_user_id = ? AND template_code = ?",
+					Integer.class, delegate, "DELEGATION_GRANTED")).isEqualTo(1));
 		// DelegationChanged → Neo4j: (:Employee)-[:DELEGATES_TO {delegationId}]->(:Employee), đang hiệu lực.
 		org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(20)).untilAsserted(() -> assertThat(delegationActive(delegationId, principalEmployee, delegateEmployee)).isEqualTo(Boolean.TRUE));
 		String requestId = submit();
+		await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+			assertThat(jdbc.queryForObject(
+					"SELECT count(*) FROM notification_history WHERE recipient_user_id = ? AND template_code = ?",
+					Integer.class, first, "TASK_ASSIGNED")).isGreaterThanOrEqualTo(1);
+			assertThat(jdbc.queryForObject(
+					"SELECT count(*) FROM notification_history WHERE recipient_user_id = ? AND template_code = ?",
+					Integer.class, delegate, "TASK_ASSIGNED")).isGreaterThanOrEqualTo(1);
+		});
 		assertThat(decide(requestId, delegateToken, "APPROVED", "Duyệt thay"))
 				.containsEntry("status", "APPROVED");
 		Map<String, Object> audit = (Map<String, Object>) rest.exchange(requests() + "/" + requestId + "/history",

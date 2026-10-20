@@ -13,6 +13,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -25,9 +26,12 @@ import vn.crewlink.audit.AuditActions;
 import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.employee.EmployeeQuery;
+import vn.crewlink.iam.UserDirectory;
 import vn.crewlink.organization.OrganizationQuery;
 import vn.crewlink.organization.OrganizationSettings;
 import vn.crewlink.platform.BusinessConflictException;
+import vn.crewlink.platform.NotificationCommand;
+import vn.crewlink.platform.NotificationService;
 import vn.crewlink.platform.SettingService;
 
 /**
@@ -49,13 +53,31 @@ class TimesheetReviewService {
 	private final AttendanceMonthGuard guard;
 	private final AuditTrail audit;
 	private final org.springframework.context.ApplicationEventPublisher events;
+	private final NotificationService notifications;
+	private final UserDirectory users;
 	TimesheetReviewService(TimesheetReviewRepository reviews, TimesheetDisputeRepository disputes,
 			DailyAttendanceRepository daily, AttendanceMonthClosureRepository closures, OrganizationQuery organizations,
 			EmployeeQuery employees, SettingService settings, AttendanceAccess access, AttendanceMonthGuard guard, AuditTrail audit,
-			org.springframework.context.ApplicationEventPublisher events) {
+			org.springframework.context.ApplicationEventPublisher events, NotificationService notifications, UserDirectory users) {
 		this.reviews = reviews; this.disputes = disputes; this.daily = daily; this.closures = closures;
 		this.organizations = organizations; this.employees = employees; this.settings = settings;
 		this.access = access; this.guard = guard; this.audit = audit; this.events = events;
+		this.notifications = notifications; this.users = users;
+	}
+
+	private Optional<UUID> userOfEmployee(UUID employeeId) {
+		if (employeeId == null) return Optional.empty();
+		return Optional.ofNullable(users.usersOfEmployees(List.of(employeeId)).get(employeeId));
+	}
+
+	private void notifyUser(UUID tenantId, UUID userId, String template, Map<String, String> params, String idempotency) {
+		if (userId == null) return;
+		notifications.notify(new NotificationCommand(
+				tenantId, userId, template, params, Map.of("path", "/attendance"), null, idempotency, null));
+	}
+
+	private void notifyEmployee(UUID tenantId, UUID employeeId, String template, Map<String, String> params, String idempotency) {
+		userOfEmployee(employeeId).ifPresent(userId -> notifyUser(tenantId, userId, template, params, idempotency));
 	}
 
 	private record Authority(boolean head, boolean ancestorHead, boolean hr) {}
@@ -184,6 +206,13 @@ class TimesheetReviewService {
 		r.teamConfirm(access.userId(), onBehalf, hash(rows), Instant.now().plusSeconds(hours * 3600L));
 		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_REVIEW, r.getId(), AuditActions.TEAM_CONFIRMED, Set.of("orgUnitId", "year", "month", "onBehalfReason"));
 		events.publishEvent(new vn.crewlink.attendance.TimesheetReviewChanged(tenantId, unitId, year, month, "TEAM_CONFIRMED", r.getDisputeUntil(), Instant.now()));
+		LocalDate end = ym.atEndOfMonth();
+		String period = String.format("%02d/%d", month, year);
+		String unitName = organizations.unitNameAt(unitId, end) != null ? organizations.unitNameAt(unitId, end) : unitId.toString();
+		organizations.parentAt(unitId, end).flatMap(parent -> organizations.headAt(parent, end))
+				.ifPresent(headEmployeeId -> notifyEmployee(tenantId, headEmployeeId, "TIMESHEET_AWAITING_MANAGER",
+						Map.of("orgUnitName", unitName, "period", period),
+						"timesheet:await-manager:" + r.getId()));
 		return view(tenantId, unitId, ym);
 	}
 
@@ -222,6 +251,13 @@ class TimesheetReviewService {
 		r.reopen(access.userId(), request.reason());
 		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_REVIEW, r.getId(), AuditActions.RETURNED, Set.of("orgUnitId", "year", "month", "returnReason"));
 		events.publishEvent(new vn.crewlink.attendance.TimesheetReviewChanged(tenantId, unitId, year, month, "RETURNED", null, Instant.now()));
+		LocalDate end = ym.atEndOfMonth();
+		String period = String.format("%02d/%d", month, year);
+		String unitName = organizations.unitNameAt(unitId, end) != null ? organizations.unitNameAt(unitId, end) : unitId.toString();
+		String reason = request.reason() == null || request.reason().isBlank() ? "—" : request.reason().trim();
+		organizations.headAt(unitId, end).ifPresent(headEmployeeId -> notifyEmployee(tenantId, headEmployeeId, "TIMESHEET_RETURNED",
+				Map.of("orgUnitName", unitName, "period", period, "reason", reason),
+				"timesheet:returned:" + r.getId()));
 		return view(tenantId, unitId, ym);
 	}
 
@@ -257,7 +293,12 @@ class TimesheetReviewService {
 		TimesheetDispute saved = disputes.save(new TimesheetDispute(tenantId, unitId, employeeId, date, request.reason()));
 		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_DISPUTE, saved.getId(), AuditActions.SUBMITTED, Set.of("workDate", "reason"));
 		events.publishEvent(new vn.crewlink.attendance.TimesheetDisputeChanged(tenantId, saved.getId(), unitId, employeeId, date, "SUBMITTED", Instant.now()));
-		return view(saved, employees.summary(employeeId));
+		EmployeeQuery.Summary employee = employees.summary(employeeId);
+		String code = employee.code() != null ? employee.code() : employeeId.toString();
+		organizations.headAt(unitId, date).ifPresent(headEmployeeId -> notifyEmployee(tenantId, headEmployeeId, "DISPUTE_SUBMITTED",
+				Map.of("workDate", date.toString(), "employeeCode", code),
+				"dispute:submitted:" + saved.getId()));
+		return view(saved, employee);
 	}
 
 	@Transactional
@@ -277,6 +318,9 @@ class TimesheetReviewService {
 		if (request.outcome().equals("ACCEPTED"))
 			reviews.findByTenantIdAndOrgUnitIdAndYearAndMonth(tenantId, d.getOrgUnitId(), ym.getYear(), ym.getMonthValue())
 					.filter(r -> !r.getStatus().equals("PENDING_TEAM")).ifPresent(r -> r.reopen(access.userId(), "Khiếu nại công được chấp nhận"));
+		notifyEmployee(tenantId, d.getEmployeeId(), "DISPUTE_RESOLVED",
+				Map.of("workDate", d.getWorkDate().toString(), "outcome", request.outcome()),
+				"dispute:resolved:" + d.getId() + ":" + request.outcome());
 		return view(d, employees.summary(d.getEmployeeId()));
 	}
 

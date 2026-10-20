@@ -61,24 +61,25 @@ class NotificationDispatcher {
 		MessageRow row = load(messageId);
 		Map<String, Object> results = new LinkedHashMap<>();
 		if (row.channels().contains("MAIL")) {
-			try {
-				String email = emailOf(row.recipientUserId());
-				if (email == null || email.isBlank()) {
-					throw new IllegalStateException("Không có email người nhận");
-				}
-				firebase.createMail(row.id(), email, row.title(), row.body(), pathOf(row.data()));
-				results.put("MAIL", Map.of("status", "SENT", "ref", "mail/" + row.id()));
-			} catch (RuntimeException ex) {
-				if (isFirebaseDisabled(ex)) {
-					results.put("MAIL", Map.of("status", "SKIPPED_DISABLED"));
-				} else {
-					Throwable root = ex;
-					while (root.getCause() != null && root.getCause() != root) {
-						root = root.getCause();
+			String email = emailOf(row.recipientUserId());
+			if (email == null || email.isBlank()) {
+				results.put("MAIL", Map.of("status", "SKIPPED_NO_EMAIL"));
+			} else {
+				try {
+					firebase.createMail(row.id(), email, row.title(), row.body(), pathOf(row.data()));
+					results.put("MAIL", Map.of("status", "SENT", "ref", "mail/" + row.id()));
+				} catch (RuntimeException ex) {
+					if (isFirebaseDisabled(ex)) {
+						results.put("MAIL", Map.of("status", "SKIPPED_DISABLED"));
+					} else {
+						Throwable root = ex;
+						while (root.getCause() != null && root.getCause() != root) {
+							root = root.getCause();
+						}
+						log.warn("MAIL lỗi message {}: {} | root={}", row.id(), ex.toString(), root.toString());
+						failMail(row);
+						return;
 					}
-					log.warn("MAIL lỗi message {}: {} | root={}", row.id(), ex.toString(), root.toString());
-					failMail(row);
-					return;
 				}
 			}
 		}

@@ -20,8 +20,11 @@ import vn.crewlink.contract.ContractPermissions;
 import vn.crewlink.contract.ContractSettings;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.iam.DataScopeService;
+import vn.crewlink.iam.UserDirectory;
 import vn.crewlink.organization.OrganizationQuery;
 import vn.crewlink.platform.BusinessConflictException;
+import vn.crewlink.platform.NotificationCommand;
+import vn.crewlink.platform.NotificationService;
 import vn.crewlink.platform.SettingService;
 import vn.crewlink.storage.FileAccessType;
 import vn.crewlink.storage.FileCategory;
@@ -46,16 +49,19 @@ class ContractService {
 	private final JdbcTemplate jdbc;
 	private final ContractRecordPolicy policy;
 	private final SignatureGateway signatures;
+	private final NotificationService notifications;
+	private final UserDirectory users;
 	ContractService(ContractTemplateRepository templates, ContractDocumentRepository documents,
 			ContractExpiryAlertRepository alerts, ContractMapper mapper, ContractRenderer renderer,
 			EmployeeQuery employees, OrganizationQuery organizations, StorageService storage,
 			DataScopeService scopes, SettingService settings, AuditTrail audit, JdbcTemplate jdbc,
-			ContractRecordPolicy policy, SignatureGateway signatures) {
+			ContractRecordPolicy policy, SignatureGateway signatures, NotificationService notifications,
+			UserDirectory users) {
 		this.templates = templates; this.documents = documents; this.alerts = alerts;
 		this.mapper = mapper; this.renderer = renderer; this.employees = employees;
 		this.organizations = organizations; this.storage = storage; this.scopes = scopes;
 		this.settings = settings; this.audit = audit; this.jdbc = jdbc; this.policy = policy;
-		this.signatures = signatures;
+		this.signatures = signatures; this.notifications = notifications; this.users = users;
 	}
 	@Transactional
 	TemplateView addTemplate(UUID tenantId, TemplateRequest request) {
@@ -119,6 +125,10 @@ class ContractService {
 		UUID requestId = signatures.request(tenantId, "CONTRACT", id, document.getGeneratedFileId(), signerUserId);
 		document.pendingSignature(requestId);
 		audit.record(tenantId, AuditEntityTypes.CONTRACT, id, AuditActions.SIGNATURE_REQUESTED, Set.of("signatureRequestId", "status"));
+		notifications.notify(new NotificationCommand(
+				tenantId, signerUserId, "SIGNATURE_REQUESTED",
+				Map.of(), Map.of("path", "/contracts"), null,
+				"contract:sign-req:" + requestId, null));
 		return mapper.toView(document);
 	}
 	@ApplicationModuleListener
@@ -131,6 +141,13 @@ class ContractService {
 			throw new BusinessConflictException("Kết quả ký không khớp yêu cầu hiện tại");
 		document.signed(event.signedFileId());
 		audit.record(event.tenantId(), AuditEntityTypes.CONTRACT, document.getId(), AuditActions.SIGNED, Set.of("status", "signedFileId"));
+		UUID employeeUserId = users.usersOfEmployees(List.of(document.getEmployeeId())).get(document.getEmployeeId());
+		if (employeeUserId != null) {
+			notifications.notify(new NotificationCommand(
+					event.tenantId(), employeeUserId, "CONTRACT_SIGNED",
+					Map.of(), Map.of("path", "/contracts"), null,
+					"contract:signed:" + document.getId(), null));
+		}
 	}
 	@Transactional(readOnly = true)
 	ContractView get(UUID tenantId, UUID id) {

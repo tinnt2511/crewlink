@@ -1,7 +1,9 @@
 package vn.crewlink.attendance;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -33,6 +35,7 @@ class TimesheetReviewIntegrationTest extends AbstractIntegrationTest {
 	@Autowired PasswordEncoder passwords;
 	@Autowired SettingService settings;
 	private UUID tenant, site, parentUnit, unit, teamLead, manager, worker;
+	private UUID leadUser, managerUser, workerUser;
 	private String hrToken, leadToken, managerToken, workerToken;
 	private YearMonth month;
 	private LocalDate day, badDay;
@@ -60,8 +63,10 @@ class TimesheetReviewIntegrationTest extends AbstractIntegrationTest {
 		// HR có đủ quyền; tổ trưởng/quản lý/nhân viên chỉ có quyền xác nhận + chấm công, quyền thực tế do cây tổ chức quyết định.
 		grant(HR_ROLE, "ATTENDANCE_READ", "ATTENDANCE_CONFIGURE", "ATTENDANCE_CLOSE", "ATTENDANCE_CONFIRM", "ATTENDANCE_PUNCH");
 		grant(EMPLOYEE_ROLE, "ATTENDANCE_CONFIRM", "ATTENDANCE_PUNCH");
-		hrToken = login(null, HR_ROLE); leadToken = login(teamLead, EMPLOYEE_ROLE);
-		managerToken = login(manager, EMPLOYEE_ROLE); workerToken = login(worker, EMPLOYEE_ROLE);
+		hrToken = login(null, HR_ROLE).token();
+		var leadLogin = login(teamLead, EMPLOYEE_ROLE); leadUser = leadLogin.userId(); leadToken = leadLogin.token();
+		var managerLogin = login(manager, EMPLOYEE_ROLE); managerUser = managerLogin.userId(); managerToken = managerLogin.token();
+		var workerLogin = login(worker, EMPLOYEE_ROLE); workerUser = workerLogin.userId(); workerToken = workerLogin.token();
 		UUID shift = UUID.randomUUID();
 		jdbc.update("INSERT INTO attendance_shift_patterns (id, tenant_id, code, name, mode, shift_start, shift_end, created_at, updated_at) "
 				+ "VALUES (?, ?, 'HC', 'HC', 'FIXED', '08:00', '17:00', now(), now())", shift, tenant);
@@ -80,13 +85,21 @@ class TimesheetReviewIntegrationTest extends AbstractIntegrationTest {
 			jdbc.update("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?) ON CONFLICT DO NOTHING", role, permission);
 		}
 	}
-	private String login(UUID employee, UUID role) {
+	private record Login(UUID userId, String token) {}
+	private Login login(UUID employee, UUID role) {
 		UUID id = UUID.randomUUID();
 		String phone = "09" + (10000000L + Math.abs(id.getLeastSignificantBits() % 90000000L));
 		jdbc.update("INSERT INTO users (id, phone, password_hash, employee_id, status) VALUES (?, ?, ?, ?, 'ACTIVE')", id, phone, passwords.encode("Pass@123"), employee);
 		jdbc.update("INSERT INTO role_assignments (id, user_id, role_id, scope_type, scope_id, valid_from) VALUES (?, ?, ?, 'COMPANY', ?, ?)",
 				UUID.randomUUID(), id, role, tenant, LocalDate.now().minusDays(1));
-		return (String) rest.postForEntity("/api/auth/login", Map.of("phone", phone, "password", "Pass@123"), Map.class).getBody().get("accessToken");
+		String token = (String) rest.postForEntity("/api/auth/login", Map.of("phone", phone, "password", "Pass@123"), Map.class).getBody().get("accessToken");
+		return new Login(id, token);
+	}
+	private void awaitHistory(UUID recipient, String template) {
+		await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+			assertThat(jdbc.queryForObject(
+					"SELECT count(*) FROM notification_history WHERE recipient_user_id = ? AND template_code = ?",
+					Integer.class, recipient, template)).isGreaterThanOrEqualTo(1));
 	}
 	private void punch(LocalDate d, String time, String direction) {
 		Instant at = d.atTime(LocalTime.parse(time)).atZone(ZONE).toInstant();
@@ -124,12 +137,15 @@ class TimesheetReviewIntegrationTest extends AbstractIntegrationTest {
 		// Nhân viên chỉ thấy khiếu nại của mình; khiếu nại mở chặn xác nhận.
 		var dispute = rest.postForEntity(base() + "/disputes", as(workerToken, Map.of("workDate", day.toString(), "reason", "Ra trễ do họp")), Map.class);
 		assertThat(dispute.getStatusCode()).as("%s", dispute.getBody()).isEqualTo(HttpStatus.CREATED);
+		awaitHistory(leadUser, "DISPUTE_SUBMITTED");
 		assertThat(post(review("team-confirm"), leadToken, Map.of())).isEqualTo(HttpStatus.CONFLICT);
 		assertThat(post(base() + "/disputes/" + dispute.getBody().get("id") + "/resolve", workerToken, Map.of("outcome", "REJECTED", "note", "x"))).isEqualTo(HttpStatus.FORBIDDEN);
 		assertThat(post(base() + "/disputes/" + dispute.getBody().get("id") + "/resolve", leadToken, Map.of("outcome", "REJECTED", "note", "Dữ liệu đúng"))).isEqualTo(HttpStatus.OK);
+		awaitHistory(workerUser, "DISPUTE_RESOLVED");
 
 		assertThat(post(review("team-confirm"), leadToken, Map.of())).isEqualTo(HttpStatus.OK);
 		assertThat(myReview(leadToken)).containsEntry("status", "TEAM_CONFIRMED");
+		awaitHistory(managerUser, "TIMESHEET_AWAITING_MANAGER");
 		assertThat(post(review("manager-confirm"), leadToken, Map.of())).isEqualTo(HttpStatus.FORBIDDEN); // tổ trưởng không tự duyệt cấp 2
 		assertThat(post(review("manager-confirm"), managerToken, Map.of())).isEqualTo(HttpStatus.CONFLICT); // còn trong hạn khiếu nại
 		// Khiếu nại được chấp nhận trong hạn: xác nhận cũ bị hủy, phải xác nhận lại.
@@ -146,6 +162,7 @@ class TimesheetReviewIntegrationTest extends AbstractIntegrationTest {
 		recalc();
 		assertThat(post(review("manager-confirm"), managerToken, Map.of())).isEqualTo(HttpStatus.CONFLICT);
 		assertThat(post(review("return"), managerToken, Map.of("reason", "Công đã đổi"))).isEqualTo(HttpStatus.OK);
+		awaitHistory(leadUser, "TIMESHEET_RETURNED");
 		assertThat(post(review("team-confirm"), leadToken, Map.of())).isEqualTo(HttpStatus.OK);
 		jdbc.update("UPDATE attendance_timesheet_reviews SET dispute_until = now() - interval '1 minute' WHERE org_unit_id = ?", unit);
 

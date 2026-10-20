@@ -159,5 +159,9 @@ class AttendanceIntegrationTest extends AbstractIntegrationTest {
 		await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
 			assertThat(jdbc.queryForObject("SELECT status FROM attendance_explanations WHERE id = ?",
 					String.class, explanationId)).isEqualTo("APPROVED"));
+		await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+			assertThat(jdbc.queryForObject(
+					"SELECT count(*) FROM notification_history WHERE recipient_user_id = ? AND template_code = ?",
+					Integer.class, user, "EXPLANATION_DECISION")).isEqualTo(1));
 	}
 }

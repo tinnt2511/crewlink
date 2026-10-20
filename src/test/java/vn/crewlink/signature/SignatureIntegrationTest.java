@@ -51,8 +51,9 @@ class SignatureIntegrationTest extends AbstractIntegrationTest {
 	private UUID employee;
 	private UUID signer;
 	private String token;
+	private UUID employeeUser;
 	@BeforeEach void seed() {
-		tenant = UUID.randomUUID(); employee = UUID.randomUUID(); signer = UUID.randomUUID();
+		tenant = UUID.randomUUID(); employee = UUID.randomUUID(); signer = UUID.randomUUID(); employeeUser = UUID.randomUUID();
 		jdbc.update("INSERT INTO tenants (id, code, name) VALUES (?, ?, ?)", tenant, "SIG-" + tenant, "Công ty");
 		jdbc.update("INSERT INTO employees (id, tenant_id, code, full_name, hired_at, status) VALUES (?, ?, 'E1', 'Nguyễn A', ?, 'ACTIVE')",
 				employee, tenant, LocalDate.of(2024, 1, 1));
@@ -67,6 +68,9 @@ class SignatureIntegrationTest extends AbstractIntegrationTest {
 				signer, phone, passwords.encode("Pass@123"));
 		jdbc.update("INSERT INTO role_assignments (id, user_id, role_id, scope_type, scope_id, valid_from) VALUES (?, ?, ?, 'COMPANY', ?, ?)",
 				UUID.randomUUID(), signer, HR, tenant, LocalDate.now().minusDays(1));
+		String empPhone = "08" + Math.abs(employeeUser.getLeastSignificantBits() % 100000000L);
+		jdbc.update("INSERT INTO users (id, phone, password_hash, employee_id, status) VALUES (?, ?, ?, ?, 'ACTIVE')",
+				employeeUser, empPhone, passwords.encode("Pass@123"), employee);
 		var login = rest.postForEntity("/api/auth/login", Map.of("phone", phone, "password", "Pass@123"), Map.class);
 		assertThat(login.getStatusCode()).isEqualTo(HttpStatus.OK);
 		token = (String) login.getBody().get("accessToken");
@@ -88,6 +92,10 @@ class SignatureIntegrationTest extends AbstractIntegrationTest {
 				auth(Map.of("signerUserId", signer)), Map.class);
 		assertThat(started.getStatusCode()).as("%s", started.getBody()).isEqualTo(HttpStatus.OK);
 		assertThat(started.getBody().get("status")).isEqualTo("PENDING_SIGNATURE");
+		await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+			assertThat(jdbc.queryForObject(
+					"SELECT count(*) FROM notification_history WHERE recipient_user_id = ? AND template_code = ?",
+					Integer.class, signer, "SIGNATURE_REQUESTED")).isEqualTo(1));
 		String requestId = (String) started.getBody().get("signatureRequestId");
 		String signPath = "/api/signatures/tenants/" + tenant + "/requests/" + requestId;
 		var finished = rest.postForEntity(signPath + "/poll", auth(null), Map.class);
@@ -98,6 +106,10 @@ class SignatureIntegrationTest extends AbstractIntegrationTest {
 			assertThat(updated.getBody().get("status")).isEqualTo("SIGNED");
 			assertThat(updated.getBody().get("signedFileId")).isEqualTo(finished.getBody().get("signedFileId"));
 		});
+		await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+			assertThat(jdbc.queryForObject(
+					"SELECT count(*) FROM notification_history WHERE recipient_user_id = ? AND template_code = ?",
+					Integer.class, employeeUser, "CONTRACT_SIGNED")).isEqualTo(1));
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_entries WHERE aggregate_type = 'CONTRACT' AND aggregate_id = ? AND action = 'SIGNED'",
 				Integer.class, UUID.fromString(id))).isEqualTo(1);
 		assertThat(rest.postForEntity(signPath + "/poll", auth(null), Map.class).getBody().get("status"))

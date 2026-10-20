@@ -2,12 +2,15 @@ package vn.crewlink.workflow.internal;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.platform.BusinessConflictException;
+import vn.crewlink.platform.NotificationCommand;
+import vn.crewlink.platform.NotificationService;
 import vn.crewlink.workflow.DelegationChanged;
 import vn.crewlink.workflow.WorkflowPermissions;
 
@@ -16,6 +19,12 @@ class DelegationService {
 	private final DelegationRepository delegations;
 	private final WorkflowMapper mapper;
 	private final WorkflowAccess access;
+	private final NotificationService notifications;
+	DelegationService(DelegationRepository delegations, WorkflowMapper mapper, WorkflowAccess access,
+			NotificationService notifications) {
+		this.delegations = delegations; this.mapper = mapper; this.access = access;
+		this.notifications = notifications;
+  }
 	private final ApplicationEventPublisher events;
 	DelegationService(DelegationRepository delegations, WorkflowMapper mapper, WorkflowAccess access, ApplicationEventPublisher events) {
 		this.delegations = delegations; this.mapper = mapper; this.access = access; this.events = events;
@@ -32,6 +41,12 @@ class DelegationService {
 		access.requireEligibleApprover(request.delegateUserId(), tenantId);
 		ApprovalDelegation saved = delegations.save(new ApprovalDelegation(tenantId, principal,
 				request.delegateUserId(), request.effectiveFrom(), request.effectiveTo(), request.reason()));
+		String toDate = request.effectiveTo() == null ? "—" : request.effectiveTo().toString();
+		notifications.notify(new NotificationCommand(
+				tenantId, request.delegateUserId(), "DELEGATION_GRANTED",
+				Map.of("fromDate", request.effectiveFrom().toString(), "toDate", toDate),
+				Map.of("path", "/workflow"), null,
+				"workflow:delegation:" + saved.getId(), null));
 		publish(saved, false);
 		return mapper.toResponse(saved);
 	}

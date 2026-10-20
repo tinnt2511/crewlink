@@ -2,6 +2,7 @@ package vn.crewlink.attendance.internal;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
@@ -15,6 +16,8 @@ import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.platform.BusinessConflictException;
+import vn.crewlink.platform.NotificationCommand;
+import vn.crewlink.platform.NotificationService;
 import vn.crewlink.workflow.ApprovalFinished;
 import vn.crewlink.workflow.ApprovalGateway;
 
@@ -29,12 +32,14 @@ class ExplanationService {
 	private final AuditTrail audit;
 	private final AttendanceMonthGuard guard;
 	private final DailyAttendanceService daily;
+	private final NotificationService notifications;
 	ExplanationService(AttendanceExplanationRepository explanations, AttendanceMonthClosureRepository closures,
 			AttendanceMapper mapper, AttendanceAccess access, EmployeeQuery employees,
-			ApprovalGateway approvals, AuditTrail audit, AttendanceMonthGuard guard, DailyAttendanceService daily) {
+			ApprovalGateway approvals, AuditTrail audit, AttendanceMonthGuard guard, DailyAttendanceService daily,
+			NotificationService notifications) {
 		this.explanations = explanations; this.closures = closures; this.mapper = mapper;
 		this.access = access; this.employees = employees; this.approvals = approvals; this.audit = audit;
-		this.guard = guard; this.daily = daily;
+		this.guard = guard; this.daily = daily; this.notifications = notifications;
 	}
 	@Transactional
 	ExplanationView submit(UUID tenantId, ExplanationRequest request) {
@@ -68,5 +73,16 @@ class ExplanationService {
 		explanation.finished(event.outcome());
 		audit.record(event.tenantId(), AuditEntityTypes.ATTENDANCE_EXPLANATION, explanation.getId(), event.outcome(), Set.of("status"));
 		daily.recalculate(event.tenantId(), explanation.getEmployeeId(), explanation.getWorkDate(), explanation.getWorkDate(), false);
+		if (event.requesterUserId() != null) {
+			notifications.notify(new NotificationCommand(
+					event.tenantId(),
+					event.requesterUserId(),
+					"EXPLANATION_DECISION",
+					Map.of("outcome", event.outcome(), "workDate", explanation.getWorkDate().toString()),
+					Map.of("path", "/attendance"),
+					null,
+					"explanation:decision:" + explanation.getId() + ":" + event.outcome(),
+					null));
+		}
 	}
 }

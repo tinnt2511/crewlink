@@ -744,22 +744,25 @@ Checklist đóng. Không còn quyết định mở cho vòng build module. Phạ
 
 ---
 
-## 11. ⚪ Phụ lục — Trigger nghiệp vụ (ngoài vòng build)
+## 11. 🟡 Phụ lục — Trigger nghiệp vụ
 
-Để phase sau. Vòng build module không làm các việc này:
+Vòng producer submit/approve (2026-10-15) đã gắn: `TASK_ASSIGNED` (+ delegate),
+`LEAVE_DECISION`, `EXPLANATION_DECISION`, `DELEGATION_GRANTED`, timesheet/dispute
+(`TIMESHEET_*`, `DISPUTE_*`), `SIGNATURE_REQUESTED` / `CONTRACT_SIGNED` (seed `V53`).
 
-- Không sửa `ContractService.scanExpiry`. Lối D8 vẫn là job gọi `notify`, nhưng job chỉ có `employeeId`. Chưa có API công khai employee → `users.id`. Nhân viên không có tài khoản không được làm fail cả scan (một transaction cho mọi tenant).
-- Không thêm query đó trên package gốc `iam` trong vòng này, vì chưa có producer dùng.
+Còn ngoài vòng:
+
+- Không sửa `ContractService.scanExpiry`. Lối D8 vẫn là job gọi `notify`, nhưng job chỉ có `employeeId`. Map qua `UserDirectory` khi làm; nhân viên không có tài khoản không được làm fail cả scan.
 - Không seed template `CONTRACT_EXPIRY`. Mục 3.1.7 có title và param `name`, `dueOn`, chưa khóa `path`.
-- Các dòng dưới là ví dụ, chưa phải scope.
+- `ASSIGNMENT_CHANGED`, `SECURITY_ALERT`, payroll lock.
 
 | Nguồn | Sự kiện / hành động | type đề xuất | Kênh mặc định |
 |---|---|---|---|
 | Contract | Expiry alert job | `CONTRACT_EXPIRY` | IN_APP + MAIL |
 | Employee | Reassign | `ASSIGNMENT_CHANGED` | IN_APP + PUSH |
-| Leave | Approved / Rejected | `LEAVE_DECISION` | IN_APP + PUSH + MAIL |
+| Leave | Approved / Rejected | `LEAVE_DECISION` | IN_APP + PUSH + MAIL ✅ |
 | IAM | Password / security | `SECURITY_ALERT` | MAIL + PUSH |
-| Workflow | Task assigned | `TASK_ASSIGNED` | IN_APP + PUSH |
+| Workflow | Task assigned | `TASK_ASSIGNED` | IN_APP + PUSH + MAIL ✅ |
 
 ---
 
@@ -793,7 +796,8 @@ Checklist đóng. Không còn quyết định mở cho vòng build module. Phạ
 | 2026-10-03 | Chốt vòng build | Mục 3, 5, 7, 9, 10 → 🟢. Copy preference bằng Flyway, không bằng `crew upgrade`. Retry 2s/30s/60s do scheduler; listener mail lỗi không ném. Producer, API employee → user và seed `CONTRACT_EXPIRY` để mục 11. ECC được chạy full round theo mục 9 |
 | 2026-10-03 | Architect và workflow | `docs/notification-build-architect.md`, `docs/notification-build-workflow.md`. Vòng ECC bắt đầu từ lát test của workflow |
 | 2026-10-03 | Implement vòng build | Module `vn.crewlink.notification`, SPI `NotificationService`, migration V32, REST `/api/notifications/me`. Mục 11 vẫn ngoài vòng |
+| 2026-10-15 | ECC producer mục 11 | Gắn notify submit/approve (workflow/leave/attendance/contract) + seed `V53` (đổi từ V52 sau khi main lấy V52 cho attendance web punch). `CONTRACT_EXPIRY` / scanExpiry vẫn ngoài |
 
 ---
 
-*Mục 2, 3, 4, 5, 7, 8, 9 đã 🟢. Vòng implementation theo mục 9. Mục 11 vẫn ngoài vòng.*
+*Mục 2, 3, 4, 5, 7, 8, 9 đã 🟢. Mục 11 một phần (submit/approve); còn expiry/scan/assignment/IAM.*
