@@ -14,6 +14,7 @@ Module `graph` là một consumer thuần túy (chỉ lắng nghe event), **khô
 - `vn.crewlink.employee.EmployeeAssignmentChanged`
 - `vn.crewlink.roster.{SkillChanged, LineChanged, EmployeeSkillsChanged, ShiftSlotChanged, SwapWantChanged}`
 - `vn.crewlink.attendance.OvertimeMonthChanged`
+- `vn.crewlink.payroll.FormulaChanged`, `vn.crewlink.workflow.DelegationChanged`
 
 Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint truy vấn nằm ở `graph.internal`.
 
@@ -76,9 +77,29 @@ Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint 
   sau commit và event chưa xử lý được Spring Modulith giữ lại trong `event_publication`.
 
 ### 2e. Đối soát đêm (`GraphReconciliationService`)
-`@Scheduled` 02:15 (cấu hình `crewlink.graph.reconcile-cron`). So số node (Skill/Line/ShiftSlot) và cạnh
-(HAS_SKILL/REQUIRES/ROSTERED/WANTS_SWAP active) với `RosterQuery.snapshot()`, áp lại snapshot (idempotent) rồi xóa node/cạnh dư
-có `at` cũ hơn snapshot. **Chưa đối soát** node OrgUnit/WorkSite/Employee vì organization/employee chưa có API snapshot công khai.
+`@Scheduled` 02:15 (cấu hình `crewlink.graph.reconcile-cron`) và `POST /api/graph/reconcile` (`GRAPH_RECONCILE`). Quy trình:
+1. Dựng **tập khóa** node/cạnh từ snapshot Postgres (`RosterQuery.snapshot()`, `OrganizationQuery.orgUnitSnapshot()/workSiteSnapshot()`,
+   `EmployeeQuery.assignmentSnapshot()/employeeRefs()`) và tập khóa tương ứng trong Neo4j; `driftBefore` = kích thước hiệu đối xứng
+   (không bù trừ số lượng) + số node Employee mồ côi (có trong Neo4j, không còn trong Postgres).
+2. Áp lại snapshot bằng chính logic projector (idempotent), rồi xóa node/cạnh dư có `at` **cũ hơn mốc snapshot** — nên thứ do event mới hơn
+   tạo ra trong lúc đối soát không bị xóa nhầm. Node Employee có `at` (lần cuối bất kỳ event/đối soát chạm tới) để phân biệt.
+- Phủ: Skill, Line, ShiftSlot, OrgUnit, WorkSite; HAS_SKILL, REQUIRES, ROSTERED, WANTS_SWAP, PARENT_OF, ASSIGNED_TO, WORKS_AT, REPORTS_TO; Employee mồ côi.
+- Chưa phủ: PayComponent/FormulaVersion/DEPENDS_ON và DELEGATES_TO (payroll/workflow chưa có API snapshot công khai); node Employee thiếu trong
+  Neo4j không tính lệch vì node chỉ sinh khi nhân viên xuất hiện trong một quan hệ. Đối soát chạy toàn hệ thống, chưa tách theo tenant.
+
+### 2f. Event thanh toán & ủy quyền
+- `payroll.FormulaChanged` → `PayrollProjector`: `(:FormulaVersion {version, formula, refs, effectiveFrom, effectiveTo})-[:OF]->(:PayComponent {code, name, kind, version, refs})`
+  và `(:PayComponent)-[:DEPENDS_ON]->(:PayComponent)` theo biến của phiên bản mới nhất (cho phát hiện vòng lặp/phân tích tác động ở #56).
+  Cạnh dựng từ cả hai phía nên transaction được tuần tự hóa theo tenant qua node `(:GraphLock {id: tenantId})` (hai transaction đồng thời
+  sẽ không thấy dữ liệu chưa commit của nhau và cùng bỏ lỡ cạnh). Thêm phiên bản mới phát thêm event cho phiên bản cũ vừa đóng hiệu lực.
+- `workflow.DelegationChanged` → `DelegationProjector`: `(:Employee)-[:DELEGATES_TO {delegationId, effectiveFrom, effectiveTo, active}]->(:Employee)`.
+  Event theo user nên quy về nhân viên qua `iam.UserDirectory.employeesOfUsers`; user không gắn nhân viên thì bỏ qua (có log). Thu hồi giữ cạnh với `active=false`.
+- **Chưa làm:** `PolicyChanged` (chưa có aggregate chính sách; thuộc #57) và `PunchLogReceived` (`AttendancePunchAccepted` cố ý không mang
+  thiết bị/GPS, chưa có cột thiết bị trên log chấm công; thuộc #55).
+
+### 2g. Độ trễ đồng bộ (`GET /api/graph/sync-latency?minutes=60`, `GRAPH_RECONCILE`)
+p50/p95/max của `completion_date − publication_date` trong outbox `event_publication` cho listener thuộc module graph, kèm số publication chưa
+hoàn tất. Test `GraphSyncIntegrationTest` bắn 50 event và khẳng định p95 ≤ 5 giây.
 
 ### 3. Cơ Chế Idempotent & Sequence Guard (Bảo Đảm Thứ Tự):
 Mỗi câu lệnh Cypher `MERGE` đều sử dụng guard `at`:

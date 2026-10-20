@@ -67,4 +67,21 @@ public class EmployeeQuery {
 		}, tenantId, date, date);
 		return result;
 	}
+
+	public record EmployeeRef(UUID id, UUID tenantId) {}
+	/** Mọi nhân viên (id, tenant) để đối soát read model đồ thị phát hiện node không còn trong Postgres. */
+	public java.util.List<EmployeeRef> employeeRefs() {
+		return jdbc.query("SELECT id, tenant_id FROM employees", (rs, n) -> new EmployeeRef(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)));
+	}
+
+	public record AssignmentState(UUID assignmentId, UUID tenantId, UUID employeeId, UUID orgUnitId, UUID workSiteId,
+			UUID managerId, String assignmentType, LocalDate effectiveFrom, LocalDate effectiveTo) {}
+	/** Toàn bộ lịch sử điều động, cũ trước mới sau, dạng đầy đủ như {@link EmployeeAssignmentChanged}; dùng đối soát. */
+	public java.util.List<AssignmentState> assignmentSnapshot() {
+		return jdbc.query("SELECT a.id, e.tenant_id, a.employee_id, a.org_unit_id, a.work_site_id, a.manager_id, a.assignment_type, "
+				+ "a.effective_from, a.effective_to FROM employee_assignments a JOIN employees e ON e.id = a.employee_id "
+				+ "ORDER BY a.effective_from, a.created_at", (rs, n) -> new AssignmentState(rs.getObject(1, UUID.class),
+				rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getObject(4, UUID.class), rs.getObject(5, UUID.class),
+				rs.getObject(6, UUID.class), rs.getString(7), rs.getObject(8, LocalDate.class), rs.getObject(9, LocalDate.class)));
+	}
 }

@@ -19,8 +19,10 @@ class ShiftReplacementController {
 	private final ShiftReplacementService replacements;
 	private final SkillRiskService risks;
 	private final GraphReconciliationService reconciliation;
-	ShiftReplacementController(ShiftReplacementService replacements, SkillRiskService risks, GraphReconciliationService reconciliation) {
-		this.replacements = replacements; this.risks = risks; this.reconciliation = reconciliation;
+	private final SyncLatencyService latency;
+	ShiftReplacementController(ShiftReplacementService replacements, SkillRiskService risks, GraphReconciliationService reconciliation,
+			SyncLatencyService latency) {
+		this.replacements = replacements; this.risks = risks; this.reconciliation = reconciliation; this.latency = latency;
 	}
 
 	@GetMapping("/tenants/{tenantId}/roster/slots/{slotId}/replacements")
@@ -41,6 +43,10 @@ class ShiftReplacementController {
 	@GetMapping("/tenants/{tenantId}/roster/skill-risks")
 	@PreAuthorize("hasAuthority('" + GRAPH_ROSTER_QUERY + "')")
 	List<SkillRisk> skillRisks(@PathVariable UUID tenantId) { return risks.report(tenantId); }
+
+	@GetMapping("/sync-latency")
+	@PreAuthorize("hasAuthority('" + GRAPH_RECONCILE + "')")
+	SyncLatencyService.SyncLatency syncLatency(@RequestParam(defaultValue = "60") int minutes) { return latency.latency(minutes); }
 
 	@PostMapping("/reconcile")
 	@PreAuthorize("hasAuthority('" + GRAPH_RECONCILE + "')")

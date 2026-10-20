@@ -51,6 +51,10 @@ thúc request để consumer sau này có thể dùng `@ApplicationModuleListene
 qua transactional outbox. Hiện chưa có module tài liệu nghe event, vì vậy
 chưa có projector Neo4j hoặc thay đổi trạng thái chứng từ cụ thể.
 
+`DelegationChanged(tenantId, delegationId, principalUserId, delegateUserId, effectiveFrom, effectiveTo, revoked, occurredAt)` được publish trong
+transaction tạo/thu hồi ủy quyền; module graph chiếu thành cạnh `(:Employee)-[:DELEGATES_TO]->(:Employee)` (xem Graph). Định danh theo user,
+không chứa lý do ủy quyền.
+
 | Method | Path (prefix `/api/workflow/tenants/{tenantRef}`) | Quyền | Hành vi |
 |---|---|---|---|
 | GET/POST | `/flows` | `WORKFLOW_READ` / `WORKFLOW_CONFIGURE` + COMPANY scope | Liệt kê/tạo bản nháp. |

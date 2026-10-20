@@ -28,6 +28,10 @@ Bộ mẫu chuẩn gồm lương theo công (cộng ngày nghỉ hưởng lươn
 
 ## II. Public API & event
 
+**`FormulaChanged`** (root package): phát trong transaction tạo thành phần, thêm phiên bản công thức (kèm một event cho phiên bản cũ vừa đóng hiệu lực) và áp bộ mẫu chuẩn.
+Payload: `tenantId, componentId, code, name, kind, versionId, version, formula, variables[], effectiveFrom, effectiveTo, occurredAt`. `variables` là biến công thức
+tham chiếu (mã thành phần khác hoặc biến hệ thống). Module graph chiếu thành `PayComponent`/`FormulaVersion`/`DEPENDS_ON` (xem Graph).
+
 - `PayrollPermissions` (package gốc). Không có domain event phát ra; không module nào khác phụ thuộc payroll.
 - Payroll **đọc** qua API công khai của module khác: `AttendanceMonthQuery` (attendance), `SalaryQuery` (salary), `LegalParameterQuery` (catalog), `EmployeeQuery` (employee, thêm `activeSummaries`/`summaries`). Phụ thuộc đã khai báo trong `ModuleDependencyValidator`.
 

@@ -19,4 +19,12 @@ final class GraphKeys {
 		tx.run("MATCH (n:" + label + " {id: $id}) WHERE n.tenantId IS NULL SET n.tenantId = $tenantId",
 				Map.of("id", id, "tenantId", tenantId));
 	}
+
+	/** Đánh dấu node Employee vừa được event/đối soát chạm tới (dùng để dọn node mồ côi mà không xóa nhầm node mới). */
+	static void touchEmployees(TransactionContext tx, String tenantId, java.util.Collection<String> ids, long at) {
+		if (ids.isEmpty()) return;
+		tx.run("MATCH (n:Employee {tenantId: $tenantId}) WHERE n.id IN $ids "
+				+ "SET n.at = CASE WHEN coalesce(n.at, -1) < $at THEN $at ELSE n.at END",
+				Map.of("tenantId", tenantId, "ids", new java.util.ArrayList<>(ids), "at", at));
+	}
 }

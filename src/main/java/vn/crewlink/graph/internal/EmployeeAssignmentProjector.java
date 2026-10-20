@@ -81,5 +81,8 @@ class EmployeeAssignmentProjector {
 			GraphKeys.adopt(tx, "Employee", event.managerId().toString(), tenant);
 			tx.run(MERGE_REPORTS_TO, Map.of("tenantId", tenant, "employeeId", employee, "managerId", event.managerId().toString(), "at", at));
 		}
+		java.util.List<String> touched = new java.util.ArrayList<>(java.util.List.of(employee));
+		if (event.managerId() != null) touched.add(event.managerId().toString());
+		GraphKeys.touchEmployees(tx, tenant, touched, at);
 	}
 }

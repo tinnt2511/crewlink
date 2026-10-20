@@ -149,6 +149,7 @@ class RosterProjector {
 		e.levels().forEach((skill, level) -> levels.add(Map.of("skillId", skill.toString(), "level", level)));
 		tx.run(EMPLOYEE_SKILLS, Map.of("employeeId", e.employeeId().toString(), "tenantId", e.tenantId().toString(),
 				"levels", levels, "at", nanos(e.occurredAt())));
+		GraphKeys.touchEmployees(tx, e.tenantId().toString(), List.of(e.employeeId().toString()), nanos(e.occurredAt()));
 	}
 	private static void apply(org.neo4j.driver.TransactionContext tx, ShiftSlotChanged e) {
 		for (java.util.UUID member : e.memberIds()) GraphKeys.adopt(tx, "Employee", member.toString(), e.tenantId().toString());
@@ -157,11 +158,13 @@ class RosterProjector {
 				"hours", (e.endAt().getEpochSecond() - e.startAt().getEpochSecond()) / 3600.0,
 				"lineId", e.lineId().toString(), "memberIds", e.memberIds().stream().map(java.util.UUID::toString).toList(),
 				"at", nanos(e.occurredAt())));
+		GraphKeys.touchEmployees(tx, e.tenantId().toString(), e.memberIds().stream().map(java.util.UUID::toString).toList(), nanos(e.occurredAt()));
 	}
 	private static void apply(org.neo4j.driver.TransactionContext tx, SwapWantChanged e) {
 		GraphKeys.adopt(tx, "Employee", e.employeeId().toString(), e.tenantId().toString());
 		tx.run(SWAP_WANT, Map.of("employeeId", e.employeeId().toString(), "tenantId", e.tenantId().toString(),
 				"slotId", e.slotId().toString(), "date", e.workDate().toString(), "active", e.active(), "at", nanos(e.occurredAt())));
+		GraphKeys.touchEmployees(tx, e.tenantId().toString(), List.of(e.employeeId().toString()), nanos(e.occurredAt()));
 	}
 	private static void apply(org.neo4j.driver.TransactionContext tx, OvertimeMonthChanged e) {
 		GraphKeys.adopt(tx, "Employee", e.employeeId().toString(), e.tenantId().toString());
@@ -169,5 +172,6 @@ class RosterProjector {
 		tx.run(OVERTIME, Map.of("employeeId", e.employeeId().toString(), "tenantId", e.tenantId().toString(),
 				"monthKey", month, "hoursKey", otKey(month), "atKey", otAtKey(month),
 				"hours", e.otMinutes() / 60.0, "at", nanos(e.occurredAt())));
+		GraphKeys.touchEmployees(tx, e.tenantId().toString(), List.of(e.employeeId().toString()), nanos(e.occurredAt()));
 	}
 }

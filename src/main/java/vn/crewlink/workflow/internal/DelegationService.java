@@ -4,9 +4,11 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.platform.BusinessConflictException;
+import vn.crewlink.workflow.DelegationChanged;
 import vn.crewlink.workflow.WorkflowPermissions;
 
 @Service
@@ -14,8 +16,9 @@ class DelegationService {
 	private final DelegationRepository delegations;
 	private final WorkflowMapper mapper;
 	private final WorkflowAccess access;
-	DelegationService(DelegationRepository delegations, WorkflowMapper mapper, WorkflowAccess access) {
-		this.delegations = delegations; this.mapper = mapper; this.access = access;
+	private final ApplicationEventPublisher events;
+	DelegationService(DelegationRepository delegations, WorkflowMapper mapper, WorkflowAccess access, ApplicationEventPublisher events) {
+		this.delegations = delegations; this.mapper = mapper; this.access = access; this.events = events;
 	}
 	@Transactional
 	DelegationResponse create(UUID tenantId, DelegationRequest request) {
@@ -27,8 +30,10 @@ class DelegationService {
 		if (request.effectiveTo() != null && !request.effectiveTo().isAfter(request.effectiveFrom()))
 			throw new IllegalArgumentException("Ngày kết thúc phải sau ngày bắt đầu");
 		access.requireEligibleApprover(request.delegateUserId(), tenantId);
-		return mapper.toResponse(delegations.save(new ApprovalDelegation(tenantId, principal,
-				request.delegateUserId(), request.effectiveFrom(), request.effectiveTo(), request.reason())));
+		ApprovalDelegation saved = delegations.save(new ApprovalDelegation(tenantId, principal,
+				request.delegateUserId(), request.effectiveFrom(), request.effectiveTo(), request.reason()));
+		publish(saved, false);
+		return mapper.toResponse(saved);
 	}
 	@Transactional(readOnly = true)
 	List<DelegationResponse> mine(UUID tenantId) {
@@ -43,5 +48,10 @@ class DelegationService {
 				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy ủy quyền: " + id));
 		if (delegation.getRevokedAt() != null) throw new BusinessConflictException("Ủy quyền đã được thu hồi");
 		delegation.revoke();
+		publish(delegation, true);
+	}
+	private void publish(ApprovalDelegation d, boolean revoked) {
+		events.publishEvent(new DelegationChanged(d.getTenantId(), d.getId(), d.getPrincipalUserId(), d.getDelegateUserId(),
+				d.getEffectiveFrom(), d.getEffectiveTo(), revoked, java.time.Instant.now()));
 	}
 }

@@ -25,6 +25,7 @@ class WorkflowIntegrationTest extends AbstractIntegrationTest {
 	@Autowired TestRestTemplate rest;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PasswordEncoder passwords;
+	@Autowired org.neo4j.driver.Driver neo4j;
 	private UUID tenantId;
 	private UUID requester, first, second, delegate;
 	private String requesterToken, firstToken, secondToken, delegateToken;
@@ -68,6 +69,20 @@ class WorkflowIntegrationTest extends AbstractIntegrationTest {
 	private String flows() { return base() + "/flows"; }
 	private String requests() { return base() + "/requests"; }
 	private String delegations() { return base() + "/delegations"; }
+	private UUID linkEmployee(UUID user, String code) {
+		UUID employee = UUID.randomUUID();
+		jdbc.update("INSERT INTO employees (id, tenant_id, code, full_name, hired_at, status) VALUES (?, ?, ?, ?, ?, 'ACTIVE')",
+				employee, tenantId, code, "Nhân viên " + code, LocalDate.of(2020, 1, 1));
+		jdbc.update("UPDATE users SET employee_id = ? WHERE id = ?", employee, user);
+		return employee;
+	}
+	private Boolean delegationActive(String delegationId, UUID principal, UUID delegate) {
+		try (var session = neo4j.session()) {
+			var rows = session.run("MATCH (a:Employee {tenantId: $t, id: $a})-[r:DELEGATES_TO {delegationId: $d}]->(b:Employee {tenantId: $t, id: $b}) RETURN r.active AS active",
+					Map.of("t", tenantId.toString(), "a", principal.toString(), "b", delegate.toString(), "d", delegationId)).list();
+			return rows.isEmpty() ? null : rows.getFirst().get("active").asBoolean();
+		}
+	}
 
 	@Test
 	void acceptsTenantCodeInWorkflowUrls() {
@@ -128,12 +143,15 @@ class WorkflowIntegrationTest extends AbstractIntegrationTest {
 	@Test
 	void delegationLetsNamedSubstituteApproveAndRecordsBothActors() {
 		String flowId = flow(List.of(first)); activate(flowId, LocalDate.now());
+		UUID principalEmployee = linkEmployee(first, "DLG1"), delegateEmployee = linkEmployee(delegate, "DLG2");
 		Map<String, Object> delegation = new HashMap<>();
 		delegation.put("delegateUserId", delegate); delegation.put("effectiveFrom", LocalDate.now().toString());
 		delegation.put("effectiveTo", LocalDate.now().plusDays(2).toString()); delegation.put("reason", "Quản lý vắng mặt");
 		var granted = rest.postForEntity(delegations(), auth(firstToken, delegation), Map.class);
 		assertThat(granted.getStatusCode()).as("response: %s", granted.getBody()).isEqualTo(HttpStatus.CREATED);
 		String delegationId = (String) granted.getBody().get("id");
+		// DelegationChanged → Neo4j: (:Employee)-[:DELEGATES_TO {delegationId}]->(:Employee), đang hiệu lực.
+		org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(20)).untilAsserted(() -> assertThat(delegationActive(delegationId, principalEmployee, delegateEmployee)).isEqualTo(Boolean.TRUE));
 		String requestId = submit();
 		assertThat(decide(requestId, delegateToken, "APPROVED", "Duyệt thay"))
 				.containsEntry("status", "APPROVED");
@@ -145,6 +163,7 @@ class WorkflowIntegrationTest extends AbstractIntegrationTest {
 				auth(firstToken, null), Void.class).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
 		assertThat(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM approval_delegations WHERE id = ?",
 				Boolean.class, UUID.fromString(delegationId))).isTrue();
+		org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(20)).untilAsserted(() -> assertThat(delegationActive(delegationId, principalEmployee, delegateEmployee)).isEqualTo(Boolean.FALSE));
 		String next = submit();
 		assertThat(rest.postForEntity(requests() + "/" + next + "/decisions",
 				auth(delegateToken, Map.of("decision", "APPROVED")), Map.class).getStatusCode())

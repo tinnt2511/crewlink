@@ -9,12 +9,14 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.audit.AuditActions;
 import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.iam.DataScopeService;
+import vn.crewlink.payroll.FormulaChanged;
 import vn.crewlink.payroll.PayrollPermissions;
 import vn.crewlink.platform.BusinessConflictException;
 
@@ -24,9 +26,10 @@ class ComponentService {
 	private final PayComponentVersionRepository versions;
 	private final PayrollAccess access;
 	private final AuditTrail audit;
+	private final ApplicationEventPublisher events;
 	ComponentService(PayComponentRepository components, PayComponentVersionRepository versions,
-			PayrollAccess access, AuditTrail audit) {
-		this.components = components; this.versions = versions; this.access = access; this.audit = audit;
+			PayrollAccess access, AuditTrail audit, ApplicationEventPublisher events) {
+		this.components = components; this.versions = versions; this.access = access; this.audit = audit; this.events = events;
 	}
 
 	@Transactional(readOnly = true)
@@ -51,8 +54,8 @@ class ComponentService {
 		validateFormula(tenantId, request.code(), request.formula());
 		PayComponent component = components.save(new PayComponent(tenantId, request.code(), request.name(),
 				request.kind(), request.sortOrder() == null ? 0 : request.sortOrder()));
-		versions.save(new PayComponentVersion(tenantId, component.getId(), 1, request.formula().trim(),
-				request.effectiveFrom(), access.userId()));
+		publish(component, versions.save(new PayComponentVersion(tenantId, component.getId(), 1, request.formula().trim(),
+				request.effectiveFrom(), access.userId())));
 		audit.record(tenantId, AuditEntityTypes.PAYROLL_COMPONENT, component.getId(), AuditActions.CREATED, Set.of("code", "name", "kind", "formula", "effectiveFrom"));
 		return view(component);
 	}
@@ -71,11 +74,12 @@ class ComponentService {
 			latest.closeAt(request.effectiveFrom());
 			// Exclusion constraint cần thấy bản cũ đã đóng trước khi insert bản mới.
 			versions.saveAndFlush(latest);
+			publish(component, latest); // phiên bản cũ vừa đóng hiệu lực
 		} else if (latest.getEffectiveTo().isAfter(request.effectiveFrom())) {
 			throw new BusinessConflictException("Ngày hiệu lực chồng lấn phiên bản hiện có");
 		}
-		versions.save(new PayComponentVersion(tenantId, componentId, latest.getVersion() + 1,
-				request.formula().trim(), request.effectiveFrom(), access.userId()));
+		publish(component, versions.save(new PayComponentVersion(tenantId, componentId, latest.getVersion() + 1,
+				request.formula().trim(), request.effectiveFrom(), access.userId())));
 		audit.record(tenantId, AuditEntityTypes.PAYROLL_COMPONENT, componentId, AuditActions.VERSION_ADDED, Set.of("formula", "effectiveFrom"));
 		return view(component);
 	}
@@ -100,7 +104,7 @@ class ComponentService {
 				{ "bhxh_doanh_nghiep", "BHXH/BHYT/BHTN doanh nghiệp đóng", "INFO", "40", "ROUND(luong_cb * tl_bhxh_dn)" } };
 		for (String[] row : template) {
 			PayComponent component = components.save(new PayComponent(tenantId, row[0], row[1], row[2], Integer.parseInt(row[3])));
-			versions.save(new PayComponentVersion(tenantId, component.getId(), 1, row[4], effectiveFrom, access.userId()));
+			publish(component, versions.save(new PayComponentVersion(tenantId, component.getId(), 1, row[4], effectiveFrom, access.userId())));
 			audit.record(tenantId, AuditEntityTypes.PAYROLL_COMPONENT, component.getId(), AuditActions.CREATED, Set.of("code", "name", "kind", "formula", "effectiveFrom"));
 		}
 		return list(tenantId);
@@ -120,6 +124,13 @@ class ComponentService {
 			if (!PayrollVariables.isSystem(variable) && !graph.containsKey(variable))
 				throw new IllegalArgumentException("Biến không tồn tại: " + variable);
 		Formula.topologicalOrder(graph);
+	}
+
+	private void publish(PayComponent component, PayComponentVersion version) {
+		events.publishEvent(new FormulaChanged(component.getTenantId(), component.getId(), component.getCode(), component.getName(),
+				component.getKind(), version.getId(), version.getVersion(), version.getFormula(),
+				List.copyOf(Formula.parse(version.getFormula()).variables()), version.getEffectiveFrom(), version.getEffectiveTo(),
+				java.time.Instant.now()));
 	}
 
 	private ComponentView view(PayComponent c) {

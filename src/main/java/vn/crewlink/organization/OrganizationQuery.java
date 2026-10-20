@@ -94,4 +94,28 @@ public class OrganizationQuery {
 	public String workSiteName(UUID id) {
 		return jdbc.query("SELECT name FROM work_sites WHERE id = ?", (rs, n) -> rs.getString(1), id).stream().findFirst().orElse(null);
 	}
+
+	/** Phiên bản mới nhất của mỗi đơn vị, dạng đầy đủ như {@link OrgUnitChanged}; dùng đối soát read model đồ thị. */
+	public record OrgUnitState(UUID id, UUID tenantId, String code, UUID parentId, String name, UUID headEmployeeId,
+			LocalDate effectiveFrom, LocalDate effectiveTo) {}
+	public List<OrgUnitState> orgUnitSnapshot() {
+		return jdbc.query("""
+				SELECT DISTINCT ON (u.id) u.id, u.tenant_id, u.code, v.parent_id, v.name, v.head_employee_id, v.effective_from, v.effective_to
+				FROM org_units u JOIN org_unit_versions v ON v.org_unit_id = u.id
+				ORDER BY u.id, v.effective_from DESC
+				""", (rs, n) -> new OrgUnitState(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+				rs.getObject(4, UUID.class), rs.getString(5), rs.getObject(6, UUID.class), rs.getObject(7, LocalDate.class),
+				rs.getObject(8, LocalDate.class)));
+	}
+
+	/** Mọi đơn vị kể cả đơn vị chưa có phiên bản (không có trong {@link #orgUnitSnapshot()}); dùng để không dọn nhầm node đồ thị. */
+	public List<UUID> orgUnitIds() { return jdbc.query("SELECT id FROM org_units", (rs, n) -> rs.getObject(1, UUID.class)); }
+
+	public record WorkSiteState(UUID id, UUID tenantId, String name, String address, java.math.BigDecimal lat,
+			java.math.BigDecimal lng, Integer radiusM, String status) {}
+	public List<WorkSiteState> workSiteSnapshot() {
+		return jdbc.query("SELECT id, tenant_id, name, address, lat, lng, radius_m, status FROM work_sites",
+				(rs, n) -> new WorkSiteState(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+						rs.getString(4), rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getObject(7, Integer.class), rs.getString(8)));
+	}
 }
