@@ -24,7 +24,7 @@ import vn.crewlink.policy.PolicyTypes;
 /**
  * Chính sách cụ thể nhất trên đồ thị: cá nhân > vị trí > đơn vị gần nhất (đi lên {@code PARENT_OF}) > công ty, kèm nguồn gốc
  * (cấp nào, đối tượng nào, hiệu lực từ ngày nào, cách bao nhiêu cấp). Kết quả cùng hình dạng và cùng thứ tự với bộ phân giải tham chiếu
- * trên Postgres ({@code PolicyQuery.resolve}); khác biệt chỉ có thể do read model trễ hoặc cây tổ chức đã đổi (đồ thị chỉ giữ cây hiện tại).
+ * trên Postgres ({@code PolicyQuery.resolve}), kể cả cây tổ chức đã đổi giữa các ngày (cạnh cha theo hiệu lực); khác biệt chỉ có thể do read model trễ.
  */
 @Service
 class PolicyResolutionService {
@@ -37,6 +37,7 @@ class PolicyResolutionService {
 			""";
 	private static final String ANCESTORS = """
 			MATCH path = (anc:OrgUnit)-[:PARENT_OF*0..12]->(u:OrgUnit {tenantId: $tenantId, id: $unitId})
+			WHERE all(r IN relationships(path) WHERE r.effectiveFrom <= $date AND (r.effectiveTo IS NULL OR r.effectiveTo > $date))
 			RETURN anc.id AS id, length(path) AS depth ORDER BY depth
 			""";
 	private static final String CANDIDATES = """
@@ -62,7 +63,7 @@ class PolicyResolutionService {
 		String position = context.isEmpty() ? null : context.getFirst().get("positionId").asString(null);
 		Map<String, Integer> depthOfUnit = new HashMap<>();
 		if (unit != null)
-			for (Record r : neo4j.read(ANCESTORS, Map.of("tenantId", tenant, "unitId", unit))) depthOfUnit.putIfAbsent(r.get("id").asString(), r.get("depth").asInt());
+			for (Record r : neo4j.read(ANCESTORS, Map.of("tenantId", tenant, "unitId", unit, "date", day))) depthOfUnit.putIfAbsent(r.get("id").asString(), r.get("depth").asInt());
 		List<String> targets = new ArrayList<>(List.of(employee, tenant));
 		if (position != null) targets.add(position);
 		targets.addAll(depthOfUnit.keySet());

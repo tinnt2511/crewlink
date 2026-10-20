@@ -30,7 +30,7 @@ import vn.crewlink.iam.DataScopeService;
  *   <li>Một người chỉ xuất hiện một lần trong chuỗi (trưởng nhiều cấp liên tiếp không lặp). Nhân viên không còn ACTIVE bị loại.</li>
  * </ul>
  * Ngày hiệu lực của điều động, trưởng đơn vị và ủy quyền là khoảng nửa mở [from, to); kỳ nghỉ đóng [from, to].
- * Đồ thị chỉ giữ cây tổ chức hiện tại (PARENT_OF), nên chuỗi cho ngày quá khứ vẫn đi theo cây hiện tại.
+ * Cây tổ chức đi theo đúng ngày: mỗi cạnh PARENT_OF/MANAGES chỉ có hiệu lực trong khoảng của phiên bản đơn vị tương ứng.
  */
 @Service
 class ApproverChainService {
@@ -43,6 +43,7 @@ class ApproverChainService {
 	private static final String ANCESTORS = """
 			MATCH (u:OrgUnit {tenantId: $tenantId, id: $unitId})
 			MATCH path = (anc:OrgUnit)-[:PARENT_OF*0..12]->(u)
+			WHERE all(r IN relationships(path) WHERE r.effectiveFrom <= $date AND (r.effectiveTo IS NULL OR r.effectiveTo > $date))
 			WITH anc, length(path) AS level
 			RETURN level, anc.id AS unitId, anc.name AS unitName,
 			       [(m:Employee)-[mg:MANAGES]->(anc) WHERE mg.effectiveFrom <= $date AND (mg.effectiveTo IS NULL OR mg.effectiveTo > $date) | m.id] AS managers

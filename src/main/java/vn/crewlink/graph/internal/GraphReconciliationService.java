@@ -57,9 +57,13 @@ class GraphReconciliationService {
 			RETURN head(labels(n)) + ':' + n.id AS k
 			""";
 	private static final String EDGE_KEYS = """
-			MATCH (a)-[r]->(b) WHERE a.tenantId = $tenantId AND (type(r) IN ['ROSTERED', 'PARENT_OF', 'WORKS_AT', 'REPORTS_TO', 'MANAGES', 'OF', 'DEPENDS_ON']
+			MATCH (a)-[r]->(b) WHERE a.tenantId = $tenantId AND (type(r) IN ['ROSTERED', 'WORKS_AT', 'REPORTS_TO', 'OF', 'DEPENDS_ON']
 			   OR (type(r) = 'WANTS_SWAP' AND r.active = true) OR (type(r) = 'ON_LEAVE' AND r.active = true))
 			RETURN type(r) + ':' + a.id + '>' + b.id AS k
+			UNION ALL
+			MATCH (a)-[r:PARENT_OF]->(b) WHERE a.tenantId = $tenantId RETURN 'PARENT_OF:' + a.id + '>' + b.id + '>' + coalesce(r.versionId, '') AS k
+			UNION ALL
+			MATCH (a)-[r:MANAGES]->(b) WHERE a.tenantId = $tenantId RETURN 'MANAGES:' + a.id + '>' + b.id + '>' + coalesce(r.versionId, '') AS k
 			UNION ALL
 			MATCH (a)-[r:ASSIGNED_TO]->(b) WHERE a.tenantId = $tenantId RETURN 'ASSIGNED_TO:' + a.id + '>' + b.id + '>' + coalesce(r.assignmentId, '') AS k
 			UNION ALL
@@ -165,10 +169,9 @@ class GraphReconciliationService {
 		String tenant = tenantId.toString();
 		Map<String, Object> params = Map.of("tenantId", tenant);
 		RosterQuery.Snapshot rosterSnapshot = roster.snapshot(tenantId);
-		List<OrganizationQuery.OrgUnitState> units = organization.orgUnitSnapshot(tenantId);
+		List<OrganizationQuery.OrgUnitVersionState> versions = organization.orgUnitVersionSnapshot(tenantId);
 		List<OrganizationQuery.WorkSiteState> sites = organization.workSiteSnapshot(tenantId);
 		List<EmployeeQuery.AssignmentState> assignments = employees.assignmentSnapshot(tenantId);
-		List<OrganizationQuery.HeadSpan> heads = organization.headSnapshot(tenantId);
 		List<PolicyChanged> policies = policyQuery.snapshot(tenantId);
 		List<FormulaChanged> formulas = payroll.formulas(tenantId);
 		List<DelegationChanged> delegationEvents = delegations.snapshot(tenantId);
@@ -185,9 +188,13 @@ class GraphReconciliationService {
 		rosterSnapshot.profiles().forEach(x -> x.levels().forEach((skill, level) -> pgEdges.add("HAS_SKILL:" + x.employeeId() + ">" + skill + ">" + level)));
 		rosterSnapshot.slots().forEach(x -> { pgNodes.add("ShiftSlot:" + x.slotId()); x.memberIds().forEach(m -> pgEdges.add("ROSTERED:" + m + ">" + x.slotId())); });
 		rosterSnapshot.wants().forEach(x -> pgEdges.add("WANTS_SWAP:" + x.employeeId() + ">" + x.slotId()));
-		units.forEach(u -> { pgNodes.add("OrgUnit:" + u.id()); if (u.parentId() != null) pgEdges.add("PARENT_OF:" + u.parentId() + ">" + u.id()); });
+		// Cây theo hiệu lực: mỗi phiên bản đơn vị một cạnh cha và (nếu có) một cạnh trưởng, khóa theo versionId.
+		for (var v : versions) {
+			pgNodes.add("OrgUnit:" + v.unitId());
+			if (v.parentId() != null) pgEdges.add("PARENT_OF:" + v.parentId() + ">" + v.unitId() + ">" + v.versionId());
+			if (v.headEmployeeId() != null) pgEdges.add("MANAGES:" + v.headEmployeeId() + ">" + v.unitId() + ">" + v.versionId());
+		}
 		sites.forEach(w -> pgNodes.add("WorkSite:" + w.id()));
-		heads.forEach(h -> pgEdges.add("MANAGES:" + h.headEmployeeId() + ">" + h.orgUnitId()));
 		for (var a : assignments) {
 			pgEdges.add("ASSIGNED_TO:" + a.employeeId() + ">" + a.orgUnitId() + ">" + a.assignmentId());
 			if (a.workSiteId() != null) pgEdges.add("WORKS_AT:" + a.employeeId() + ">" + a.workSiteId());
@@ -225,7 +232,7 @@ class GraphReconciliationService {
 
 		projector.rebuild(tenantId, rosterSnapshot, snapshotTime);
 		rebuildPolicies(tenantId, policies);
-		rebuildOrganization(tenantId, units, sites, assignments, heads, employeeIds, allOrgIds, snapshotTime);
+		rebuildOrganization(tenantId, versions, sites, assignments, employeeIds, allOrgIds, snapshotTime);
 		rebuildPayrollAndPeople(tenantId, formulas, delegationEvents, employeeOfUser, absences, snapshotTime);
 		for (UUID run : runsToRebuild) lineage.rebuildRun(tenantId, run);
 		scopeCache.invalidate(tenantId); // cây/điều động có thể đã được sửa
@@ -301,23 +308,18 @@ class GraphReconciliationService {
 	}
 
 	/** Dựng lại event từ snapshot và áp bằng chính logic projector rồi dọn phần dư cũ hơn mốc snapshot. */
-	private void rebuildOrganization(UUID tenantId, List<OrganizationQuery.OrgUnitState> units, List<OrganizationQuery.WorkSiteState> sites,
-			List<EmployeeQuery.AssignmentState> assignments, List<OrganizationQuery.HeadSpan> heads, List<String> employeeIds, List<String> orgIds,
-			Instant snapshotTime) {
+	private void rebuildOrganization(UUID tenantId, List<OrganizationQuery.OrgUnitVersionState> versions, List<OrganizationQuery.WorkSiteState> sites,
+			List<EmployeeQuery.AssignmentState> assignments, List<String> employeeIds, List<String> orgIds, Instant snapshotTime) {
 		try (Session session = driver.session()) {
-			for (var u : units) {
-				session.executeWriteWithoutResult(tx -> OrgUnitProjector.apply(tx, new OrgUnitChanged(u.id(), u.tenantId(), u.code(), null,
-						u.parentId(), u.name(), u.headEmployeeId(), u.effectiveFrom(), u.effectiveTo(), snapshotTime)));
+			// Toàn bộ lịch sử phiên bản cũ → mới (cùng một mốc `at`, nên phiên bản mới nhất ghi đè thuộc tính node; cạnh cha/trưởng mỗi phiên bản một cạnh).
+			for (var v : versions) {
+				session.executeWriteWithoutResult(tx -> OrgUnitProjector.apply(tx, new OrgUnitChanged(v.unitId(), v.tenantId(), v.code(), v.versionId(),
+						v.parentId(), v.name(), v.headEmployeeId(), v.effectiveFrom(), v.effectiveTo(), snapshotTime)));
 			}
 			for (var w : sites) {
 				session.executeWriteWithoutResult(tx -> OrgUnitProjector.apply(tx, new WorkSiteChanged(w.id(), w.tenantId(), w.name(),
 						w.address(), w.lat(), w.lng(), w.radiusM(), w.status(), snapshotTime)));
 			}
-			// Lịch sử trưởng đơn vị cũ → mới (ngoài phiên bản mới nhất mà OrgUnitChanged ở trên đã áp).
-			long headAt = GraphKeys.nanos(snapshotTime);
-			for (var h : heads)
-				session.executeWriteWithoutResult(tx -> OrgUnitProjector.manages(tx, h.tenantId().toString(), h.orgUnitId().toString(),
-						h.headEmployeeId().toString(), h.effectiveFrom().toString(), h.effectiveTo() == null ? null : h.effectiveTo().toString(), headAt));
 			// Lịch sử xếp cũ → mới: guard dùng <= nên bản ghi sau (mới hơn) ghi đè thuộc tính cạnh.
 			for (var a : assignments)
 				session.executeWriteWithoutResult(tx -> EmployeeAssignmentProjector.apply(tx, new EmployeeAssignmentChanged(a.assignmentId(),

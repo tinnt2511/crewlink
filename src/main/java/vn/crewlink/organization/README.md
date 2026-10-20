@@ -100,7 +100,7 @@ Tất cả các type ở package gốc `vn.crewlink.organization` là Public API
 
 Sự kiện `OrgUnitChanged` và `WorkSiteChanged` được đồng bộ một chiều sang Neo4j bởi `OrgUnitProjector` trong module `graph`:
 - `MERGE (o:OrgUnit {id: $orgUnitId})`
-- Cập nhật cạnh `[:PARENT_OF]` và xóa quan hệ cha cũ nếu có điều chỉnh phân cấp.
+- Mỗi phiên bản đơn vị một cạnh `[:PARENT_OF {versionId, effectiveFrom, effectiveTo}]` (và `[:MANAGES]` cho trưởng đơn vị); đổi cha đóng cạnh cũ chứ không xóa, để tra cứu theo ngày đi đúng cây của ngày đó (xem README graph, mục 2c-bis).
 - `MERGE (w:WorkSite {id: $workSiteId})`
 
 ---
@@ -232,3 +232,5 @@ Dùng cấu hình triển khai (không phải `SettingKey`) vì đây là thuộ
 không thuộc về một tenant hay user. `OrganizationQuery` thêm `companyMode()`,
 `firstCompany()` và `company(UUID)`. Endpoint tổng hợp nằm ở module employee
 (`GET /api/me/company-context`, xem README employee) vì cần tenant của nhân viên.
+
+`OrganizationQuery.orgUnitVersionSnapshot(tenantId)` trả toàn bộ lịch sử phiên bản đơn vị (cha, tên, trưởng, hiệu lực) cho đối soát đồ thị theo tenant; `tenantIds()` liệt kê các công ty.

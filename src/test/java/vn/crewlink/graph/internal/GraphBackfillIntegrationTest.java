@@ -28,4 +28,21 @@ class GraphBackfillIntegrationTest extends AbstractIntegrationTest {
 			session.run("MATCH (n) WHERE n.id IN [$e, $o] DETACH DELETE n", Map.of("e", employee, "o", unit)).consume();
 		}
 	}
+
+	@Test void legacyParentAndManagerEdgesGetAVersionKeyAndAnOpenWindow() {
+		String tenant = UUID.randomUUID().toString(), parent = UUID.randomUUID().toString(), child = UUID.randomUUID().toString(), head = UUID.randomUUID().toString();
+		try (var session = neo4j.session()) { // cạnh do phiên bản cũ tạo: không versionId, PARENT_OF không có khoảng hiệu lực
+			session.run("CREATE (p:OrgUnit {tenantId: $t, id: $p}), (c:OrgUnit {tenantId: $t, id: $c}), (e:Employee {tenantId: $t, id: $h}) "
+					+ "CREATE (p)-[:PARENT_OF {at: 1}]->(c) CREATE (e)-[:MANAGES {effectiveFrom: '2020-01-01', at: 1}]->(c)", Map.of("t", tenant, "p", parent, "c", child, "h", head)).consume();
+			for (String statement : GraphConstraints.BACKFILL) session.run(statement).consume();
+			var row = session.run("MATCH (:OrgUnit {id: $p})-[r:PARENT_OF]->(:OrgUnit {id: $c}) MATCH (:Employee {id: $h})-[m:MANAGES]->(:OrgUnit {id: $c}) "
+					+ "RETURN r.versionId AS pv, r.effectiveFrom AS pf, r.effectiveTo AS pt, m.versionId AS mv, m.effectiveFrom AS mf", Map.of("p", parent, "c", child, "h", head)).single();
+			assertThat(row.get("pv").asString()).isEqualTo("legacy");
+			assertThat(row.get("pf").asString()).isEqualTo("0001-01-01");   // coi là đang hiệu lực từ đầu để ngày quá khứ vẫn tra được
+			assertThat(row.get("pt").isNull()).isTrue();
+			assertThat(row.get("mv").asString()).isEqualTo("legacy");
+			assertThat(row.get("mf").asString()).isEqualTo("2020-01-01");    // giữ nguyên khoảng sẵn có
+			session.run("MATCH (n) WHERE n.id IN [$p, $c, $h] DETACH DELETE n", Map.of("p", parent, "c", child, "h", head)).consume();
+		}
+	}
 }

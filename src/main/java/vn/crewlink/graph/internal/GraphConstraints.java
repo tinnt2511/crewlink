@@ -26,6 +26,9 @@ class GraphConstraints implements ApplicationRunner {
 			// Thống nhất guard: projector cũ so sánh occurredAt (chuỗi ISO), nay dùng at (epoch nano).
 			"MATCH (n) WHERE (n:OrgUnit OR n:WorkSite) AND n.at IS NULL AND n.occurredAt IS NOT NULL SET n.at = " + EPOCH_NANOS.formatted("n"),
 			"MATCH ()-[r]->() WHERE type(r) IN ['PARENT_OF', 'ASSIGNED_TO', 'WORKS_AT', 'REPORTS_TO'] AND r.at IS NULL AND r.occurredAt IS NOT NULL SET r.at = " + EPOCH_NANOS.formatted("r"),
+			// Cây tổ chức theo hiệu lực: cạnh cũ (chưa có phiên bản) được coi là đang hiệu lực từ đầu; đối soát sẽ dựng lại lịch sử đầy đủ rồi dọn cạnh 'legacy'.
+			"MATCH ()-[r:PARENT_OF]->() WHERE r.versionId IS NULL SET r.versionId = 'legacy', r.effectiveFrom = '0001-01-01', r.effectiveTo = null",
+			"MATCH ()-[r:MANAGES]->() WHERE r.versionId IS NULL SET r.versionId = 'legacy'",
 			// Tenant suy ra từ node lân cận đã có tenant.
 			"MATCH (e:Employee)-[:ASSIGNED_TO]->(o:OrgUnit) WHERE e.tenantId IS NULL AND o.tenantId IS NOT NULL SET e.tenantId = o.tenantId",
 			"MATCH (o:OrgUnit)-[:PARENT_OF]-(p:OrgUnit) WHERE o.tenantId IS NULL AND p.tenantId IS NOT NULL SET o.tenantId = p.tenantId",

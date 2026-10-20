@@ -33,7 +33,7 @@ Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint 
   - `(:OrgUnit {tenantId, id, code, name, effectiveFrom, effectiveTo, at})`
   - `(:WorkSite {tenantId, id, name, address, lat, lng, radiusM, status, at})`
 - **Relationships**:
-  - `(:OrgUnit)-[:PARENT_OF {at}]->(:OrgUnit)`
+  - `(:OrgUnit)-[:PARENT_OF {versionId, effectiveFrom, effectiveTo, at}]->(:OrgUnit)` — **mỗi phiên bản đơn vị một cạnh** (xem 2c-bis)
   - `(:Employee)-[:ASSIGNED_TO {assignmentId, assignmentType, effectiveFrom, effectiveTo, at}]->(:OrgUnit)`
   - `(:Employee)-[:WORKS_AT {at}]->(:WorkSite)`
   - `(:Employee)-[:REPORTS_TO {at}]->(:Employee)`
@@ -60,6 +60,14 @@ Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint 
   tenant được **adopt** (gán tenant) ngay khi có event mới (`GraphKeys.adopt`) trước khi MERGE — không sinh bản sao.
 - Index: `Employee(tenantId)`, `ShiftSlot(tenantId, date)`. Neo4j chưa sẵn sàng lúc khởi động chỉ cảnh báo.
 
+### 2c-bis. Cây tổ chức theo hiệu lực (issue #84)
+- **Mỗi phiên bản đơn vị một cạnh cha** `(:OrgUnit)-[:PARENT_OF {versionId, effectiveFrom, effectiveTo}]->(:OrgUnit)` (không có cạnh nếu phiên bản không có cha) và **một cạnh trưởng** `(:Employee)-[:MANAGES {versionId, effectiveFrom, effectiveTo}]->(:OrgUnit)`
+  (nếu có trưởng). Đổi cha/trưởng **đóng** cạnh cũ (`effectiveTo` = ngày hiệu lực của phiên bản mới) thay vì xóa; một người làm trưởng hai giai đoạn rời nhau là hai cạnh, không bị gộp thành một khoảng liên tục.
+- **Event đến sai thứ tự:** sau mỗi `OrgUnitChanged`, cạnh còn mở nào đã có cạnh mới hơn (theo `effectiveFrom`, hòa thì theo `at`) được đóng tại ngày của cạnh mới hơn kế tiếp; phiên bản mới không có cha/trưởng cũng đóng cạnh cũ. Event cũ chưa mang `versionId` dùng khóa `v:{effectiveFrom}`.
+- **Truy vấn theo ngày:** người duyệt (`ApproverChainService`) và chính sách (`PolicyResolutionService`) chỉ đi qua cạnh `PARENT_OF` có hiệu lực tại ngày tra cứu; phạm vi (`ScopeService`) tính giao của khoảng ngày cần xem, thời gian quản lý, mọi cạnh cha trên đường từ gốc và thời gian điều động.
+- **Đối soát:** `OrganizationQuery.orgUnitVersionSnapshot` trả TOÀN BỘ lịch sử phiên bản; khóa so sánh `PARENT_OF:cha>con>versionId`, `MANAGES:trưởng>đơn vị>versionId`; cạnh không còn trong Postgres bị dọn như các cạnh tổ chức khác.
+- **Backfill dữ liệu cũ khi khởi động** (`GraphConstraints`): cạnh `PARENT_OF` cũ (chưa có phiên bản) được gán `versionId = 'legacy'`, `effectiveFrom = '0001-01-01'`, mở (coi là đang hiệu lực từ đầu); cạnh `MANAGES` cũ gán `versionId = 'legacy'`, giữ khoảng sẵn có. Lần đối soát tiếp theo dựng lại lịch sử đầy đủ rồi dọn cạnh `legacy`.
+
 ### 2d. Truy vấn (`/api/graph`, quyền `GRAPH_ROSTER_QUERY`, scope công ty)
 | Method | Path | Mô tả |
 |---|---|---|
@@ -85,8 +93,7 @@ Trả `ApproverChain{orgUnitId, approvers[{level, orgUnitName, approverEmployeeI
 - Trưởng có ủy quyền đang hiệu lực (`DELEGATES_TO.active`, `[from, to)`) → người được ủy quyền duyệt thay (phải ACTIVE, không nghỉ, không phải người
   đề nghị); trưởng đang nghỉ (`ON_LEAVE` active, `[from, to]`) mà không có người thay dùng được → bị bỏ qua; ủy quyền không dùng được và trưởng không nghỉ → trưởng.
 - Khoảng hiệu lực của điều động, trưởng đơn vị, ủy quyền là nửa mở `[from, to)` (khớp Postgres); kỳ nghỉ đóng `[from, to]`.
-- Giới hạn: đồ thị chỉ giữ cây tổ chức hiện tại (`PARENT_OF`), nên chuỗi cho ngày quá khứ đi theo cây hiện tại; cạnh `ASSIGNED_TO`/`MANAGES` giữ một khoảng
-  hiệu lực cho mỗi cặp (nhân viên, đơn vị) / (trưởng, đơn vị) — quay lại cùng một đơn vị làm khoảng cũ bị thay bởi khoảng mới nhất.
+- Cây tổ chức đi theo đúng ngày (`PARENT_OF` và `MANAGES` theo phiên bản, xem 2c-bis); `ASSIGNED_TO` có một cạnh cho mỗi điều động (khóa `assignmentId`) nên lịch sử đầy đủ, kể cả quay lại cùng đơn vị.
 - Dữ liệu mới được chiếu cho việc này: `MANAGES` (từ `OrgUnitChanged.headEmployeeId`; đổi trưởng đóng trưởng cũ), đóng `ASSIGNED_TO` đang mở khi có điều động
   mới (service không phát event cho bản ghi bị đóng), `ON_LEAVE`→`LeavePeriod` (từ `LeaveDecided`, chỉ `LeaveKinds.ABSENCE`; từ chối/hủy → `active=false`).
   Đối soát phủ `MANAGES` (lịch sử trưởng từ `OrganizationQuery.headSnapshot()`).
@@ -96,9 +103,9 @@ Trả `ApproverChain{orgUnitId, approvers[{level, orgUnitName, approverEmployeeI
 - **API công khai:** `vn.crewlink.graph.ScopeQuery.employeesManagedBy(tenantId, managerEmployeeId, from, to)` → `Set<UUID>` mã nhân viên trong phạm vi. Module khác
   lọc dữ liệu của mình bằng `WHERE employee_id = ANY (?)`; Neo4j không lưu dữ liệu công/lương. Neo4j lỗi → `GraphUnavailableException` (public): bên gọi phải **từ chối**, không cấp quyền rộng.
 - **Thuật toán (một Cypher):** các đơn vị người này quản lý (`MANAGES`) trong khoảng ngày → mọi đơn vị cháu (`PARENT_OF*0..12`) → nhân viên có `ASSIGNED_TO` trùng khoảng
-  ngày. Một nhân viên chỉ thuộc phạm vi khi ba khoảng (ngày cần xem, thời gian quản lý, thời gian điều động) giao nhau, nửa mở `[from, to)`; nên người điều chuyển tạm
+  ngày. Một nhân viên chỉ thuộc phạm vi khi bốn khoảng — ngày cần xem, thời gian quản lý, **mọi cạnh cha trên đường từ gốc tới đơn vị** và thời gian điều động — cùng giao nhau, nửa mở `[from, to)`; nên người điều chuyển tạm
   chỉ xuất hiện ở đơn vị nhận trong đúng khoảng điều chuyển và người đã chuyển đi biến mất sau ngày chuyển. `ASSIGNED_TO` có một cạnh cho mỗi điều động (khóa `assignmentId`).
-  Cây tổ chức dùng cây hiện tại. `from`/`to` bao gồm hai đầu, tối đa 367 ngày.
+  Cây tổ chức theo đúng ngày: nhân viên của một đơn vị chỉ thuộc phạm vi trong khoảng mà đường cha từ gốc tới đơn vị đó còn hiệu lực. `from`/`to` bao gồm hai đầu, tối đa 367 ngày.
 - **Cache Redis** `graph:scope:{tenant}:v{ver}:{manager}:{from}:{to}`, TTL `crewlink.graph.scope-cache-ttl` (mặc định `PT10S`). Vô hiệu hóa theo tenant bằng `INCR graph:scope:ver:{tenant}` ngay sau khi
   projector `OrgUnitChanged`/`EmployeeAssignmentChanged` (và đối soát) ghi xong Neo4j. Redis lỗi → bỏ qua cache (degrade). TTL 10 giây là lưới an toàn cho tiêu chí "đổi cây có hiệu lực ≤ 10 giây" kể cả khi lúc vô hiệu hóa Redis lỗi.
 - **REST** (`/api/graph/tenants/{t}/scope`): `GET ?managerEmployeeId&from&to` (`GRAPH_SCOPE_QUERY`, ADMIN/HR, scope công ty) và `GET /me?from&to` (`GRAPH_SCOPE_SELF`, nhân viên gắn với tài khoản).
@@ -127,7 +134,7 @@ kèm `candidates` (mọi lượt gán hiệu lực, cụ thể nhất trước) 
   `PolicyChanged` mang trạng thái đầy đủ nên cạnh được thay thế cả tập; `HOLDS` một cạnh cho mỗi điều động như `ASSIGNED_TO` (điều động mới đóng cạnh đang mở).
 - **Khớp bộ phân giải tham chiếu:** `policy.PolicyQuery.resolve` (Postgres) và API này cho cùng kết quả — test so sánh 180 tổ hợp (nhân viên × loại × ngày) trên dữ liệu ngẫu nhiên và trên kịch bản gỡ dần từng cấp.
   "Engine lương" hiện không dùng chính sách nên chuẩn đối chiếu là bộ phân giải Postgres này.
-- Cây tổ chức dùng cây hiện tại (đồ thị không giữ lịch sử `PARENT_OF`); bộ phân giải Postgres đi theo cây tại đúng ngày. Hai bên chỉ khác nhau khi cây đã đổi giữa các ngày được so sánh.
+- Cây tổ chức đi theo đúng ngày cả ở đồ thị lẫn Postgres (`parentAt`), nên hai bên khớp kể cả khi cây đã đổi giữa các ngày được so sánh (test `OrgTreeHistoryIntegrationTest`).
 - Đối soát phủ `Policy`, `APPLIES_TO` và `HOLDS` (`PolicyQuery.snapshot()`, `AssignmentState.positionId`).
 
 ### 2d-sexies. Truy vết dòng lương (issue #59)
