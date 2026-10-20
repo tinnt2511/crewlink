@@ -104,6 +104,22 @@ Trả `ApproverChain{orgUnitId, approvers[{level, orgUnitName, approverEmployeeI
 - **REST** (`/api/graph/tenants/{t}/scope`): `GET ?managerEmployeeId&from&to` (`GRAPH_SCOPE_QUERY`, ADMIN/HR, scope công ty) và `GET /me?from&to` (`GRAPH_SCOPE_SELF`, nhân viên gắn với tài khoản).
 - **Chưa nối vào** chấm công/lương: hiện chỉ cung cấp API; các module đó cần gọi `ScopeQuery` khi bật enforcement scope (AGENTS.md mục 4 vẫn ghi chưa có scope enforcement).
 
+### 2d-quater. Đồ thị công thức lương (issue #56)
+`/api/graph/tenants/{t}/payroll` (quyền `GRAPH_PAYROLL_QUERY`, ADMIN/HR, scope công ty):
+- `GET /order?date=` — thứ tự tính các thành phần cho phiên bản **hiệu lực tại ngày** (mặc định hôm nay): đúng thuật toán của engine (DFS hậu thứ tự theo `sortOrder, code`, phụ thuộc theo thứ tự biến trong công thức),
+  nên khớp `payroll.PayrollComponentOrder.evaluationOrder` từng vị trí (test so sánh trên bộ mẫu chuẩn và trên công thức đổi phiên bản theo ngày). Trả thêm `unresolvedReferences`
+  (biến không phải thành phần hiệu lực cũng không phải biến hệ thống đã biết). Có vòng → 409 kèm đường đi.
+- `GET /cycles` — các vòng phụ thuộc đang có trong đồ thị (tối đa 5, mỗi vòng là một đường đi khép kín). Rỗng nghĩa là DAG.
+- `GET /impact?code=` — `code` là mã thành phần hoặc biến hệ thống: các thành phần phụ thuộc trực tiếp/gián tiếp (kèm cấp `depth`) và số nhân viên bị ảnh hưởng.
+- **Chặn lưu vòng lặp nằm ở payroll** (`ComponentService.validateFormula`, trả 400 kèm đường đi `a → b → a`), không phải ở Neo4j: Postgres là nguồn gốc và cấu hình lương không được hỏng khi
+  Neo4j lỗi hay trễ. Đồ thị là phân tích/kiểm tra trên read model.
+- Mô hình: `(:PayComponent {code, name, kind, sortOrder, version, refs})`, `(:FormulaVersion)-[:OF]->(:PayComponent)`, `(:PayComponent)-[:DEPENDS_ON]->(:PayComponent|:Variable)` theo phiên bản mới nhất,
+  `(:Variable {id = code})` cho biến hệ thống (event `FormulaChanged` mang `systemVariables`, `sortOrder`).
+- Duyệt đồ thị làm trong Java (O(V+E)), Cypher chỉ nạp cạnh/phiên bản: duyệt đường đi không giới hạn bằng Cypher nổ tổ hợp trên đồ thị dạng kim cương (test: 300 thành phần, mỗi cái phụ thuộc 3 cái trước, `impact` và `order` ≤ 1 giây).
+- **Chưa có:** `Policy`/`APPLIES`/`INCLUDES` (chưa có aggregate chính sách, issue #78): `employeesAffected` là số nhân viên ACTIVE của công ty và `scope = TENANT`.
+  `DEPENDS_ON` theo phiên bản mới nhất nên `impact`/`cycles` phản ánh cấu hình hiện hành; chỉ `order` theo ngày.
+- Frontend: tab "Phân tích tác động" ở trang Bảng lương (crewlink-web).
+
 ### 2e. Đối soát đêm (`GraphReconciliationService`)
 `@Scheduled` 02:15 (cấu hình `crewlink.graph.reconcile-cron`) và `POST /api/graph/reconcile` (`GRAPH_RECONCILE`). Quy trình:
 1. Dựng **tập khóa** node/cạnh từ snapshot Postgres (`RosterQuery.snapshot()`, `OrganizationQuery.orgUnitSnapshot()/workSiteSnapshot()`,

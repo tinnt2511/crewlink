@@ -51,14 +51,15 @@ class PayrollRunService {
 	private final AuditTrail audit;
 	private final JdbcTemplate jdbc;
 	private final org.springframework.context.ApplicationEventPublisher events;
+	private final ComponentOrderService order;
 	PayrollRunService(PayComponentRepository components, PayComponentVersionRepository versions,
 			PayrollRunRepository runs, PayslipRepository payslips, PayslipLineRepository lines,
 			AttendanceMonthQuery attendance, SalaryQuery salaries, LegalParameterQuery legal,
 			EmployeeQuery employees, PayrollAccess access, AuditTrail audit, JdbcTemplate jdbc,
-			org.springframework.context.ApplicationEventPublisher events) {
+			org.springframework.context.ApplicationEventPublisher events, ComponentOrderService order) {
 		this.components = components; this.versions = versions; this.runs = runs; this.payslips = payslips;
 		this.lines = lines; this.attendance = attendance; this.salaries = salaries; this.legal = legal;
-		this.employees = employees; this.access = access; this.audit = audit; this.jdbc = jdbc; this.events = events;
+		this.employees = employees; this.access = access; this.audit = audit; this.jdbc = jdbc; this.events = events; this.order = order;
 	}
 
 	/** Thành phần đã chọn version hiệu lực cuối kỳ, kèm công thức đã parse để dùng lại cho mọi nhân viên. */
@@ -209,24 +210,8 @@ class PayrollRunService {
 		return result;
 	}
 
-	/** Chọn version hiệu lực cuối kỳ cho từng thành phần và kiểm phụ thuộc trước khi tính bất kỳ nhân viên nào. */
 	private List<Step> steps(UUID tenantId, LocalDate periodEnd) {
-		Map<UUID, List<PayComponentVersion>> byComponent = new HashMap<>();
-		for (PayComponentVersion v : versions.findByTenantIdOrderByComponentIdAscVersionDesc(tenantId))
-			byComponent.computeIfAbsent(v.getComponentId(), k -> new ArrayList<>()).add(v);
-		Map<String, Step> byCode = new LinkedHashMap<>();
-		for (PayComponent component : components.findByTenantIdOrderBySortOrderAscCodeAsc(tenantId)) {
-			byComponent.getOrDefault(component.getId(), List.of()).stream().filter(v -> v.isEffectiveAt(periodEnd)).findFirst()
-					.ifPresent(v -> byCode.put(component.getCode(), new Step(component, v, Formula.parse(v.getFormula()))));
-		}
-		if (byCode.isEmpty()) throw new BusinessConflictException("Chưa cấu hình thành phần lương hiệu lực cho kỳ này");
-		Map<String, Set<String>> graph = new LinkedHashMap<>();
-		byCode.forEach((code, step) -> graph.put(code, step.formula().variables()));
-		for (var entry : graph.entrySet())
-			for (String variable : entry.getValue())
-				if (!PayrollVariables.isSystem(variable) && !graph.containsKey(variable))
-					throw new BusinessConflictException("Thành phần " + entry.getKey() + " tham chiếu " + variable + " chưa có hiệu lực trong kỳ");
-		return Formula.topologicalOrder(graph).stream().map(byCode::get).toList();
+		return order.resolve(tenantId, periodEnd).stream().map(r -> new Step(r.component(), r.version(), r.formula())).toList();
 	}
 
 	@Transactional

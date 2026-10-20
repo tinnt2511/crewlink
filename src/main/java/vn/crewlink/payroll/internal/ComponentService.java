@@ -127,9 +127,10 @@ class ComponentService {
 	}
 
 	private void publish(PayComponent component, PayComponentVersion version) {
+		Set<String> variables = Formula.parse(version.getFormula()).variables();
 		events.publishEvent(new FormulaChanged(component.getTenantId(), component.getId(), component.getCode(), component.getName(),
-				component.getKind(), version.getId(), version.getVersion(), version.getFormula(),
-				List.copyOf(Formula.parse(version.getFormula()).variables()), version.getEffectiveFrom(), version.getEffectiveTo(),
+				component.getKind(), component.getSortOrder(), version.getId(), version.getVersion(), version.getFormula(),
+				List.copyOf(variables), variables.stream().filter(PayrollVariables::isSystem).toList(), version.getEffectiveFrom(), version.getEffectiveTo(),
 				java.time.Instant.now()));
 	}
 

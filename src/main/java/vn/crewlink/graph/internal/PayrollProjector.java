@@ -29,7 +29,7 @@ class PayrollProjector {
 	private static final String COMPONENT = """
 			MERGE (c:PayComponent {tenantId: $tenantId, id: $componentId})
 			WITH c WHERE coalesce(c.at, -1) <= $at
-			SET c.code = $code, c.name = $name, c.kind = $kind, c.at = $at
+			SET c.code = $code, c.name = $name, c.kind = $kind, c.sortOrder = $sortOrder, c.at = $at
 			""";
 	private static final String VERSION = """
 			MERGE (v:FormulaVersion {tenantId: $tenantId, id: $versionId})
@@ -51,6 +51,14 @@ class PayrollProjector {
 			MATCH (d:PayComponent {tenantId: $tenantId, code: ref}) WHERE d <> c
 			MERGE (c)-[:DEPENDS_ON]->(d)
 			""";
+	/** Biến hệ thống mà phiên bản mới nhất dùng: {@code (:PayComponent)-[:DEPENDS_ON]->(:Variable)}; cạnh cũ đã bị DEPENDS_ON ở trên xóa. */
+	private static final String VARIABLES = """
+			MATCH (c:PayComponent {tenantId: $tenantId, id: $componentId}) WHERE c.version = $version
+			UNWIND $systemVariables AS code
+			MERGE (v:Variable {tenantId: $tenantId, id: code})
+			SET v.code = code
+			MERGE (c)-[:DEPENDS_ON]->(v)
+			""";
 	private static final String DEPENDED_BY = """
 			MATCH (c:PayComponent {tenantId: $tenantId, id: $componentId})
 			MATCH (o:PayComponent {tenantId: $tenantId}) WHERE $code IN o.refs AND o <> c
@@ -69,13 +77,14 @@ class PayrollProjector {
 	static void apply(TransactionContext tx, FormulaChanged e) {
 		Map<String, Object> p = new HashMap<>();
 		p.put("tenantId", e.tenantId().toString()); p.put("componentId", e.componentId().toString()); p.put("code", e.code());
-		p.put("name", e.name()); p.put("kind", e.kind()); p.put("versionId", e.versionId().toString()); p.put("version", e.version());
+		p.put("name", e.name()); p.put("kind", e.kind()); p.put("sortOrder", e.sortOrder()); p.put("systemVariables", e.systemVariables()); p.put("versionId", e.versionId().toString()); p.put("version", e.version());
 		p.put("formula", e.formula()); p.put("variables", e.variables()); p.put("effectiveFrom", e.effectiveFrom().toString());
 		p.put("effectiveTo", e.effectiveTo() == null ? null : e.effectiveTo().toString()); p.put("at", GraphKeys.nanos(e.occurredAt()));
 		tx.run(TENANT_LOCK, p);
 		tx.run(COMPONENT, p);
 		tx.run(VERSION, p);
 		tx.run(DEPENDS_ON, p);
+		tx.run(VARIABLES, p);
 		tx.run(DEPENDED_BY, p);
 	}
 }
