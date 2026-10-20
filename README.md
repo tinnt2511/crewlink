@@ -151,6 +151,7 @@ crewlink/
 ├── Makefile                  # Lệnh phát triển chuẩn POSIX
 ├── src/main/java/vn/crewlink/ # Backend Modular Monolith
 │   ├── notification/         # Chuông, mail, push — SPI NotificationService
+│   └── chat/                 # Chat 1-1: REST + WebSocket STOMP tại /ws, push qua notification
 │   ├── roster/               # Kỹ năng, dây chuyền, ô ca, nguyện vọng đổi ca (nguồn dữ liệu của đồ thị)
 │   ├── policy/               # Chính sách gán theo công ty/đơn vị/vị trí/cá nhân, hiệu lực theo ngày
 │   └── graph/                # Read model Neo4j: gợi ý thay ca, chuỗi đổi ca vòng, đối soát

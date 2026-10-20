@@ -14,6 +14,16 @@ Các type dưới đây là triển khai nội bộ; modifier `public` chỉ ph�
 - `vn.crewlink.iam.internal.user.User`, `UserRepository` (public giữa các sub-package `internal`).
 - `vn.crewlink.iam.internal.role.Role`, `Permission`, `RoleAssignment`.
 
+API công khai cho module khác: `vn.crewlink.iam.UserDirectory`.
+
+| Method | Trả về |
+|---|---|
+| `usersOfEmployees(employeeIds)` | nhân viên → tài khoản ACTIVE |
+| `usersWithPermission(tenantId, code)` | tài khoản có permission phạm vi COMPANY |
+| `contact(userId)` | phone, email của tài khoản |
+| `profiles(userIds)` | `Profile(userId, tenantId, fullName, avatarUrl, active)` cho module chat — không có phone/email vì để hiện cho người khác xem; `tenantId`/`fullName` null khi tài khoản chưa gắn nhân viên; tài khoản bị khoá vẫn trả về với `active = false` |
+| `searchActive(tenantId, excludeUserId, query, offset, limit)` | `DirectoryEntry(userId, fullName, avatarUrl, orgUnitName, positionTitle)` cho danh bạ chat — tài khoản ACTIVE đã gắn nhân viên, `tenantId` null thì không lọc công ty; `query` khớp một phần tên, không phân biệt hoa thường/dấu tiếng Việt (`translate()`, không cần `unaccent`); phòng ban/chức danh theo điều động chính đang hiệu lực |
+
 ---
 
 ## III. Chi Tiết Triển Khai Nội Bộ (`*.internal`)

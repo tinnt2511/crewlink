@@ -27,6 +27,22 @@ public interface StorageService {
 	);
 
 	/**
+	 * Lưu tệp đã gắn sẵn vào hồ sơ của module khác (vd. hội thoại chat). Quyền ghi do {@link RecordFilePolicy}
+	 * của {@code ownerModule} quyết định thay cho STORAGE_WRITE — người dùng thường không có STORAGE_WRITE nhưng vẫn
+	 * được đính kèm tệp vào hồ sơ mà họ tham gia. Tệp luôn là PRIVATE_SIGNED và đọc lại cũng qua policy đó.
+	 */
+	StoredFileResponse storeForRecord(
+			UUID tenantId,
+			String filename,
+			String contentType,
+			InputStream inputStream,
+			FileCategory category,
+			String ownerModule,
+			UUID ownerRecordId,
+			UUID uploadedBy
+	);
+
+	/**
 	 * Đọc nội dung tệp tin dưới dạng Resource (để stream về client).
 	 */
 	Resource loadAsResource(UUID fileId);

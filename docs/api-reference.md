@@ -331,6 +331,30 @@ curl -X POST http://localhost:8088/api/storage/files/upload \
 Audit mặc định `page=0`, `size=50`, giới hạn `size` tối đa 200. Response tìm kiếm
 gồm `items`, `totalElements`, `page`, `size`.
 
+## Chat 1-1
+
+Chỉ cần JWT hợp lệ, không cần permission — mọi tài khoản đăng nhập được đều chat được. Người ngoài hội thoại
+nhận `404` (không phải `403`).
+
+| Method | Endpoint | Body / tham số |
+|---|---|---|
+| GET | `/api/chat/contacts` | `q` (tìm theo tên, không dấu), `page`, `size` (≤ 50) — danh bạ đồng nghiệp cùng công ty |
+| GET | `/api/chat/conversations` | — |
+| POST | `/api/chat/conversations` | `{otherUserId}` — mở hoặc tạo hội thoại |
+| GET | `/api/chat/conversations/{id}/messages` | `before` (messageId), `limit` (1..100, mặc định 30) |
+| GET | `/api/chat/conversations/{id}/messages/search` | `q` |
+| POST | `/api/chat/conversations/{id}/messages` | `{content, type?, clientMsgId?}` → `201` |
+| POST | `/api/chat/conversations/{id}/attachments` | multipart `file` (≤ 10 MB; ảnh jpg/png/gif/webp, pdf, doc(x), xls(x), ppt(x), txt, csv, zip), `caption?`, `clientMsgId?` → `201` |
+| GET | `/api/chat/messages/{messageId}/attachment` | — → `{url, expiresAt, ...}` signed URL 10 phút, chỉ thành viên hội thoại |
+| POST | `/api/chat/conversations/{id}/read` | `{messageId}` → `204` |
+| POST | `/api/chat/conversations/{id}/hide` | — → `204` |
+| POST | `/api/chat/messages/{messageId}/recall` | — (chỉ người gửi, trong 24 giờ) |
+
+Realtime qua WebSocket STOMP tại `ws://localhost:8088/ws`: gửi header
+`Authorization: Bearer <accessToken>` trong khung CONNECT, gửi lên
+`/app/chat.send|read|typing|recall`, nhận ở `/user/queue/chat.messages|recalled|read|typing|errors`.
+Chi tiết payload ở [Chat README](../src/main/java/vn/crewlink/chat/README.md).
+
 ## Health và tài liệu liên quan
 
 ```http
@@ -342,4 +366,5 @@ theo module nằm ở các README: [IAM](../src/main/java/vn/crewlink/iam/README
 [Employee](../src/main/java/vn/crewlink/employee/README.md),
 [Organization](../src/main/java/vn/crewlink/organization/README.md),
 [Storage](../src/main/java/vn/crewlink/storage/README.md),
-[Workflow](../src/main/java/vn/crewlink/workflow/README.md).
+[Workflow](../src/main/java/vn/crewlink/workflow/README.md),
+[Chat](../src/main/java/vn/crewlink/chat/README.md).

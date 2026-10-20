@@ -26,6 +26,10 @@ Các module khác (Employee, Organization, Attendance...) chỉ giao tiếp vớ
 // Lưu trữ file từ InputStream
 StoredFileResponse store(UUID tenantId, String filename, String contentType, InputStream inputStream, long sizeBytes, FileCategory category, FileAccessType accessType, UUID uploadedBy);
 
+// Lưu + gắn ngay vào hồ sơ của module khác (PRIVATE_SIGNED). Quyền do RecordFilePolicy của ownerModule quyết định
+// thay cho STORAGE_WRITE — dùng cho chat: nhân viên thường đính kèm tệp vào hội thoại mình tham gia.
+StoredFileResponse storeForRecord(UUID tenantId, String filename, String contentType, InputStream inputStream, FileCategory category, String ownerModule, UUID ownerRecordId, UUID uploadedBy);
+
 // Đọc file dạng Spring Resource
 Resource loadAsResource(UUID fileId);
 Resource loadThumbnailAsResource(UUID fileId);
@@ -110,6 +114,11 @@ tạo signed URL hoặc xóa. `StorageService.bind` chỉ gắn một lần, ch�
 `RecordFilePolicy` để xác thực quyền đọc/ghi đối với record ID thực.
 Không có policy thì từ chối mặc định; không cho xóa file đã gắn hồ sơ.
 Các module khác chỉ gọi public API tại package gốc Storage.
+
+`StorageService.storeForRecord` lưu và gắn hồ sơ trong một bước: kiểm
+`RecordFilePolicy.canWrite` của module sở hữu **trước** khi ghi byte nào (không
+cần `STORAGE_WRITE`), tệp luôn `PRIVATE_SIGNED`. Policy đang có: `CHAT`
+(`chat.internal.ChatFilePolicy`, record = hội thoại, chỉ hai thành viên).
 
 `POST /api/storage/files/{fileId}/binding` nhận `tenantId`, `ownerModule` và
 `ownerRecordId` để liên kết một file riêng tư với hồ sơ. Endpoint gọi

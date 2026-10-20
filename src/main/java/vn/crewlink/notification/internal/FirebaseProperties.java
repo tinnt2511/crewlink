@@ -13,6 +13,20 @@ record FirebaseProperties(
 		String mailCollection,
 		String txCollection,
 		String tokenCollection,
-		String webOrigin
+		String webOrigin,
+		/** Cấu hình Firebase phía trình duyệt (không bí mật), trả cho web qua GET /api/notifications/push-config. */
+		Web web
 ) {
+
+	record Web(String apiKey, String authDomain, String projectId, String storageBucket, String messagingSenderId,
+			String appId, String vapidKey) {
+
+		boolean complete() {
+			return notBlank(apiKey) && notBlank(projectId) && notBlank(messagingSenderId) && notBlank(appId) && notBlank(vapidKey);
+		}
+
+		private static boolean notBlank(String value) {
+			return value != null && !value.isBlank();
+		}
+	}
 }

@@ -10,6 +10,11 @@ Producer nghiệp vụ:
   `V48`/`V49`/`V50` (`IN_APP,PUSH,MAIL`), params `outcome`, `kind`,
   `startDate`, `endDate`.
 
+- **chat** → `CHAT_MESSAGE` khi có tin nhắn 1-1 mới (listener `ChatMessageSent`
+  sau commit). Seed `V55` chỉ kênh `PUSH` — chat có danh sách hội thoại và số
+  chưa đọc riêng nên không ghi chuông IN_APP. Params `senderName`, `preview`;
+  data `{ "path": "/chat/{conversationId}" }`; idempotency `chat:message:{id}`.
+
 Chưa gắn job hết hạn hợp đồng, điều động, IAM. Chưa có API employee → user.
 
 ## Invariant
@@ -65,6 +70,7 @@ JWT. `tenantId` bắt buộc trên các GET/PUT/read. Không permission riêng. 
 | POST | `/api/notifications/me/read-all?tenantId=` |
 | GET | `/api/notifications/me/preferences?tenantId=` |
 | PUT | `/api/notifications/me/preferences?tenantId=` |
+| GET | `/api/notifications/push-config` — cấu hình Firebase cho trình duyệt `{enabled, web}`; `enabled=false` khi Firebase tắt hoặc thiếu `CREWLINK_FIREBASE_WEB_*` |
 | POST | `/api/notifications/me/push-tokens` |
 | DELETE | `/api/notifications/me/push-tokens?token=` |
 
@@ -88,6 +94,13 @@ Bật mail thật: `CREWLINK_FIREBASE_ENABLED=true` và một trong:
 - `CREWLINK_FIREBASE_CREDENTIALS_JSON` = nội dung JSON
 (+ Extension Trigger Email trên Firebase). Collection: `mail`,
 `notification_tx_logs`, `fcm_tokens`. Mail ghép `CREWLINK_WEB_ORIGIN` + `path`.
+
+Web push: điền `CREWLINK_FIREBASE_WEB_*` (Project settings > General > Web app; VAPID key ở Cloud Messaging >
+Web Push certificates). Web gọi `GET /push-config`, đăng ký service worker, lấy FCM token rồi `POST /me/push-tokens`.
+
+FCM gọi qua `NetHttpTransport` (java.net), không qua transport Apache mặc định của firebase-admin: Spring Boot
+ép `httpclient5` lên 5.4+, bản này tự giải nén gzip nên SDK giải nén lần hai và ném "Not in GZIP format" — tin
+vẫn tới thiết bị nhưng mọi push bị ghi `FAILED` và mất mã lỗi token chết. `AdminSdkFirebaseGatewayTest` giữ cấu hình này.
 
 ## Test
 

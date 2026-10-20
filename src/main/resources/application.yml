@@ -1,7 +1,16 @@
 server:
   port: ${SERVER_PORT:8088}
+  tomcat:
+    # Tomcat chỉ đọc bỏ 2MB thân request bị từ chối rồi cắt kết nối: tệp chat hơi quá 10MB khi đó nhận "broken pipe"
+    # thay vì 413. Đặt trên spring.servlet.multipart.max-request-size để client luôn đọc được 413.
+    max-swallow-size: ${CREWLINK_TOMCAT_MAX_SWALLOW_SIZE:12MB}
 
 spring:
+  servlet:
+    multipart:
+      # Mặc định của Spring chỉ 1MB; chat cho tệp tới 10MB (ChatAttachments.MAX_BYTES), request dư chỗ cho các field khác.
+      max-file-size: ${CREWLINK_UPLOAD_MAX_FILE_SIZE:10MB}
+      max-request-size: ${CREWLINK_UPLOAD_MAX_REQUEST_SIZE:11MB}
   application:
     name: crewlink
 
@@ -55,6 +64,10 @@ crewlink:
     encryption-key: ${CREWLINK_MFA_ENCRYPTION_KEY:}
   employee:
     national-id-key: ${CREWLINK_EMPLOYEE_NATIONAL_ID_KEY:}
+  chat:
+    ws:
+      # Origin được mở WebSocket /ws, phân tách bằng dấu phẩy (vd https://app.crewlink.vn).
+      allowed-origins: ${CREWLINK_CHAT_WS_ALLOWED_ORIGINS:*}
   jwt:
     # Dev-only mặc định — PHẢI override bằng JWT_SECRET ở mọi môi trường
     # ngoài local dev. Tối thiểu 256 bit cho HMAC-SHA256.
@@ -74,6 +87,16 @@ crewlink:
     tx-collection: ${CREWLINK_FIREBASE_TX_COLLECTION:notification_tx_logs}
     token-collection: ${CREWLINK_FCM_TOKEN_COLLECTION:fcm_tokens}
     web-origin: ${CREWLINK_WEB_ORIGIN:}
+    # Cấu hình Firebase cho trình duyệt (Project settings > General > Web app; VAPID ở Cloud Messaging > Web Push
+    # certificates). Không bí mật — web lấy qua GET /api/notifications/push-config. Trống thì web không bật push.
+    web:
+      api-key: ${CREWLINK_FIREBASE_WEB_API_KEY:}
+      auth-domain: ${CREWLINK_FIREBASE_WEB_AUTH_DOMAIN:}
+      project-id: ${CREWLINK_FIREBASE_WEB_PROJECT_ID:}
+      storage-bucket: ${CREWLINK_FIREBASE_WEB_STORAGE_BUCKET:}
+      messaging-sender-id: ${CREWLINK_FIREBASE_WEB_MESSAGING_SENDER_ID:}
+      app-id: ${CREWLINK_FIREBASE_WEB_APP_ID:}
+      vapid-key: ${CREWLINK_FIREBASE_WEB_VAPID_KEY:}
   notification:
     retry-delay-ms: ${CREWLINK_NOTIFICATION_RETRY_DELAY_MS:5000}
   object-storage:

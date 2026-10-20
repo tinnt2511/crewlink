@@ -14,9 +14,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.cloud.firestore.Firestore;
 import com.google.cloud.firestore.QueryDocumentSnapshot;
@@ -31,7 +31,6 @@ import com.google.firebase.messaging.Message;
  * Id document mail trùng id message để ghi lại không tạo document thứ hai.
  */
 @Component
-@EnableConfigurationProperties(FirebaseProperties.class)
 @ConditionalOnProperty(prefix = "crewlink.firebase", name = "enabled", havingValue = "true")
 class AdminSdkFirebaseGateway implements FirebaseGateway {
 
@@ -45,7 +44,13 @@ class AdminSdkFirebaseGateway implements FirebaseGateway {
 		try {
 			GoogleCredentials credentials = GoogleCredentials.fromStream(
 					new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
-			FirebaseOptions options = FirebaseOptions.builder().setCredentials(credentials).build();
+			// Transport mặc định của firebase-admin 9.x là Apache HttpClient 5, viết cho 5.3.x. Spring Boot ép lên 5.4+,
+			// bản này tự giải nén gzip nên google-http-client giải nén lần hai và báo "Not in GZIP format": FCM vẫn giao
+			// tin nhưng mọi lần gửi bị ghi FAILED và không đọc được mã lỗi token chết. NetHttpTransport (java.net) không dính.
+			FirebaseOptions options = FirebaseOptions.builder()
+					.setCredentials(credentials)
+					.setHttpTransport(new NetHttpTransport())
+					.build();
 			this.app = FirebaseApp.initializeApp(options, "crewlink-notification");
 			String database = properties.firestoreDatabase();
 			if (database == null || database.isBlank() || "(default)".equals(database)) {

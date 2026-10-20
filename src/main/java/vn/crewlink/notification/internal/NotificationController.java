@@ -25,10 +25,21 @@ class NotificationController {
 
 	private final NotificationInbox inbox;
 	private final NotificationService notifications;
+	private final FirebaseProperties firebase;
 
-	NotificationController(NotificationInbox inbox, NotificationService notifications) {
+	NotificationController(NotificationInbox inbox, NotificationService notifications, FirebaseProperties firebase) {
 		this.inbox = inbox;
 		this.notifications = notifications;
+		this.firebase = firebase;
+	}
+
+	/** Cấu hình Firebase cho trình duyệt (không bí mật). enabled = false thì web không đăng ký thông báo đẩy. */
+	record PushConfig(boolean enabled, FirebaseProperties.Web web) {}
+
+	@GetMapping("/push-config")
+	PushConfig pushConfig() {
+		FirebaseProperties.Web web = firebase.web();
+		return firebase.enabled() && web != null && web.complete() ? new PushConfig(true, web) : new PushConfig(false, null);
 	}
 
 	@GetMapping("/me")

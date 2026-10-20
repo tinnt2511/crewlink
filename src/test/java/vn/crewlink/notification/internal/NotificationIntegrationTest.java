@@ -442,6 +442,10 @@ class NotificationIntegrationTest extends AbstractIntegrationTest {
 		assertThat(rest.exchange("/api/notifications/me/push-tokens?token=tok-1", HttpMethod.DELETE, auth(), Void.class).getStatusCode())
 				.isEqualTo(HttpStatus.NO_CONTENT);
 		verify(firebase).deleteToken("tok-1");
+
+		// Firebase tắt trong test: web không nhận cấu hình và không bật thông báo đẩy.
+		assertThat(rest.exchange("/api/notifications/push-config", HttpMethod.GET, auth(), Map.class).getBody())
+				.containsEntry("enabled", false);
 	}
 
 	private void await(CountDownLatch latch) {

@@ -88,6 +88,41 @@ public class DefaultStorageService implements StorageService {
 			UUID uploadedBy
 	) {
 		scopes.requireCompany(StoragePermissions.STORAGE_WRITE, tenantId);
+		return toResponse(write(tenantId, originalFilename, declaredContentType, inputStream, category, accessType, uploadedBy));
+	}
+
+	@Override
+	@Transactional
+	public StoredFileResponse storeForRecord(
+			UUID tenantId,
+			String originalFilename,
+			String declaredContentType,
+			InputStream inputStream,
+			FileCategory category,
+			String ownerModule,
+			UUID ownerRecordId,
+			UUID uploadedBy
+	) {
+		if (ownerModule == null || !ownerModule.matches("[A-Z_]{2,80}") || ownerRecordId == null)
+			throw new IllegalArgumentException("Thông tin hồ sơ không hợp lệ");
+		// Kiểm quyền trước khi đọc/ghi byte nào để người ngoài hồ sơ không đẩy được rác lên storage.
+		if (!policy(ownerModule).canWrite(tenantId, ownerRecordId))
+			throw new AccessDeniedException("Không được gắn tệp vào hồ sơ");
+		StoredFile saved = write(tenantId, originalFilename, declaredContentType, inputStream, category,
+				FileAccessType.PRIVATE_SIGNED, uploadedBy);
+		saved.bind(ownerModule, ownerRecordId);
+		return toResponse(saved);
+	}
+
+	private StoredFile write(
+			UUID tenantId,
+			String originalFilename,
+			String declaredContentType,
+			InputStream inputStream,
+			FileCategory category,
+			FileAccessType accessType,
+			UUID uploadedBy
+	) {
 		byte[] fileBytes;
 		try {
 			fileBytes = inputStream.readAllBytes();
@@ -135,7 +170,7 @@ public class DefaultStorageService implements StorageService {
 		StoredFile saved = storedFileRepository.save(storedFile);
 		log.info("Successfully stored file [{}] with ID [{}] in tenant [{}]", safeFilename, saved.getId(), tenantId);
 
-		return toResponse(saved);
+		return saved;
 	}
 
 	@Override
