@@ -32,6 +32,7 @@ class DailyAttendanceIntegrationTest extends AbstractIntegrationTest {
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PasswordEncoder passwords;
 	@Autowired AttendanceIngest ingest;
+	@Autowired org.neo4j.driver.Driver neo4j;
 	private UUID tenant, employee, site;
 	private String token, shiftId;
 
@@ -114,6 +115,15 @@ class DailyAttendanceIntegrationTest extends AbstractIntegrationTest {
 		row = dayRow(day);
 		assertThat(row).containsEntry("otWeekdayMinutes", 120);
 		assertThat((List<?>) row.get("anomalies")).isEmpty();
+		// Tổng OT tháng được đồng bộ sang Neo4j (Employee.otHours_YYYY_MM) để gợi ý thay ca biết hạn mức OT.
+		String key = "otHours_" + String.format("%04d_%02d", day.getYear(), day.getMonthValue());
+		await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+			try (var session = neo4j.session()) {
+				Double hours = session.run("MATCH (e:Employee {id: $id}) RETURN e[$key] AS h", Map.of("id", employee.toString(), "key", key))
+						.single().get("h").asObject() instanceof Number n ? n.doubleValue() : null;
+				assertThat(hours).isEqualTo(2.0);
+			}
+		});
 	}
 
 	@Test void approvedLeaveAndExplanationResolveDaysAndForbiddenInputsAreRejected() {

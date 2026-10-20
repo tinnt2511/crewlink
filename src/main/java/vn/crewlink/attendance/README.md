@@ -51,6 +51,11 @@ PostgreSQL Testcontainers và Awaitility cho event giải trình. Chạy
 
 `AttendancePunchAccepted` được phát trong cùng transaction khi ghi punch mới; Spring Modulith chuyển tới subscriber sau commit. Bản ghi idempotent không phát lại event, tránh webhook trùng do client retry. `AttendanceReportQuery` là public API đọc các cột phi nhạy cảm để module integration xuất XLSX; kết quả giới hạn 100000 dòng. `AttendanceIngest` là contract cho adapter thiết bị xác thực từ module integration, không phải public unauthenticated HTTP endpoint.
 
+### `OvertimeMonthChanged` (đồng bộ OT tháng sang đồ thị)
+
+Sau mỗi lần `DailyAttendanceService.recalculate` lưu/xóa công ngày, service phát một event cho mỗi (nhân viên, tháng) bị ảnh hưởng trong cùng transaction:
+`OvertimeMonthChanged(tenantId, employeeId, year, month, otMinutes, occurredAt)`, trong đó `otMinutes` là **tổng tuyệt đối** OT tháng (ngày thường + nghỉ + lễ) đọc lại từ `attendance_daily` (tháng đã chốt bị bỏ qua vì không tính lại). Module `graph` ghi vào `Employee.otHours_YYYY_MM` / `otHoursMonth` để gợi ý thay ca biết ai còn hạn mức. Tính lại cả tenant sinh một event cho mỗi cặp nhân viên-tháng.
+
 ## Engine công ngày (TS-01, TS-02, TS-03)
 
 `V40__create_attendance_daily.sql` thêm `break_minutes`/`tolerance_minutes` cho mẫu ca, bảng `attendance_daily` (unique `employee_id, work_date`) và các cột tổng hợp OT/đêm/đi muộn/nghỉ phép vào `attendance_month_lines`.

@@ -150,7 +150,9 @@ crewlink/
 ├── crew                      # CLI script chính
 ├── Makefile                  # Lệnh phát triển chuẩn POSIX
 ├── src/main/java/vn/crewlink/ # Backend Modular Monolith
-│   └── notification/         # Chuông, mail, push — SPI NotificationService
+│   ├── notification/         # Chuông, mail, push — SPI NotificationService
+│   ├── roster/               # Kỹ năng, dây chuyền, ô ca, nguyện vọng đổi ca (nguồn dữ liệu của đồ thị)
+│   └── graph/                # Read model Neo4j: gợi ý thay ca, chuỗi đổi ca vòng, đối soát
 ├── src/main/resources/vn/crewlink/{module}/db/migration/
 └── docs/                     # Tài liệu thiết kế & sơ đồ kiến trúc
 
