@@ -283,7 +283,7 @@ class PayrollRunService {
 		Payslip slip = payslips.findByRunIdAndEmployeeId(run.getId(), employeeId)
 				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy phiếu lương"));
 		List<LineView> views = lines.findByPayslipIdOrderBySortOrder(slip.getId()).stream().map(l -> new LineView(
-				l.getComponentCode(), l.getComponentName(), l.getKind(), l.getValue(), l.getFormula(),
+				l.getId(), l.getComponentCode(), l.getComponentName(), l.getKind(), l.getValue(), l.getFormula(),
 				l.getFormulaVersion(), l.getInputs())).toList();
 		return new PayslipDetail(run.getId(), run.getYear(), run.getMonth(), run.getStatus(),
 				rows(run, List.of(slip)).get(0), views);

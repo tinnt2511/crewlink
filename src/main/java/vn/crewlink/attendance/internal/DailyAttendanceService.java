@@ -235,7 +235,7 @@ class DailyAttendanceService {
 		recalculate(event.tenantId(), event.employeeId(), event.startDate(), event.endDate(), false);
 	}
 
-	private ZoneId zone(UUID tenantId) {
+	ZoneId zone(UUID tenantId) {
 		return ZoneId.of(settings.getTenantSetting(tenantId, OrganizationSettings.COMPANY_TIMEZONE));
 	}
 }

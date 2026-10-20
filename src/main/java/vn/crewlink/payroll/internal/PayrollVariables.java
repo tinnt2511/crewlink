@@ -23,6 +23,9 @@ final class PayrollVariables {
 			new VariableView("phut_ve_som", "Tổng phút về sớm chưa có đơn"),
 			new VariableView("tl_bhxh_nv", "Tỷ lệ BHXH người lao động (0–1), từ tham số pháp lý"),
 			new VariableView("tl_bhxh_dn", "Tỷ lệ BHXH doanh nghiệp (0–1), từ tham số pháp lý"));
+	/** Biến lấy từ bảng công đã chốt: dòng lương dùng một trong các biến này truy vết được về bảng công. */
+	static final Set<String> ATTENDANCE = Set.of("cong_thuc_te", "gio_lam", "ngay_giai_trinh", "ngay_nghi_huong_luong", "ngay_vang",
+			"gio_ot_thuong", "gio_ot_nghi", "gio_ot_le", "gio_dem", "phut_di_muon", "phut_ve_som");
 	private static final Set<String> NAMES = ALL.stream().map(VariableView::name).collect(Collectors.toUnmodifiableSet());
 	static boolean isSystem(String name) { return NAMES.contains(name); }
 	private PayrollVariables() {}

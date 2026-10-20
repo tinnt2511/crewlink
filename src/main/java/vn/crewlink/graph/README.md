@@ -14,7 +14,7 @@ Module `graph` là một consumer thuần túy (chỉ lắng nghe event), **khô
 - `vn.crewlink.employee.EmployeeAssignmentChanged`
 - `vn.crewlink.roster.{SkillChanged, LineChanged, EmployeeSkillsChanged, ShiftSlotChanged, SwapWantChanged}`
 - `vn.crewlink.attendance.OvertimeMonthChanged`
-- `vn.crewlink.payroll.FormulaChanged`, `vn.crewlink.workflow.DelegationChanged`, `vn.crewlink.leave.LeaveDecided`, `vn.crewlink.policy.PolicyChanged`
+- `vn.crewlink.payroll.FormulaChanged`, `vn.crewlink.workflow.DelegationChanged`, `vn.crewlink.leave.LeaveDecided`, `vn.crewlink.policy.PolicyChanged`, `vn.crewlink.payroll.PayrollRunLocked`
 
 Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint truy vấn nằm ở `graph.internal`.
 
@@ -129,6 +129,23 @@ kèm `candidates` (mọi lượt gán hiệu lực, cụ thể nhất trước) 
   "Engine lương" hiện không dùng chính sách nên chuẩn đối chiếu là bộ phân giải Postgres này.
 - Cây tổ chức dùng cây hiện tại (đồ thị không giữ lịch sử `PARENT_OF`); bộ phân giải Postgres đi theo cây tại đúng ngày. Hai bên chỉ khác nhau khi cây đã đổi giữa các ngày được so sánh.
 - Đối soát phủ `Policy`, `APPLIES_TO` và `HOLDS` (`PolicyQuery.snapshot()`, `AssignmentState.positionId`).
+
+### 2d-sexies. Truy vết dòng lương (issue #59)
+- **Dựng khi khóa kỳ lương** (`LineageProjector`, nghe `PayrollRunLocked`; kỳ khóa và bảng công đã chốt bất biến nên ghi một lần, MERGE nên replay an toàn; tuần tự hóa theo tenant bằng `GraphLock`
+  cùng `PayrollProjector` vì dòng lương và phiên bản công thức được chiếu bởi hai transaction độc lập): `(:PayslipLine)-[:IN_RUN]->(:PayrollRun)`, `-[:USES_FORMULA]->(:FormulaVersion)`,
+  `-[:FROM_SNAPSHOT]->(:TimesheetSnapshot)-[:AGGREGATES]->(:DailyAttendance)-[:DERIVED_FROM]->(:PunchLog|:Request|:Roster)`, `(:Adjustment)-[:CORRECTS]->(:DailyAttendance)`, `-[:SETTLED_IN]->(:PayrollRun)`.
+  `USES_FORMULA` còn được nối khi event `FormulaChanged` tới sau lúc khóa; khi đọc, nếu chưa có cạnh thì tra theo (mã thành phần, phiên bản).
+- **Chỉ lưu khóa tham chiếu và nhãn** (mã, ngày, loại, hướng/nguồn log), tuyệt đối không số tiền, giá trị đầu vào hay số phút công: test kiểm danh sách thuộc tính cho phép của từng nhãn và không có thuộc tính số thực nào.
+- **Nguồn dữ liệu (không đọc bảng của module khác):** `payroll.PayrollLineageQuery` (khóa dòng lương + cờ `usesAttendance`, tính bắc cầu trong phiếu) và `attendance.AttendanceLineageQuery`.
+- **Phần dựng lại, không phải ghi lại:** hệ thống không lưu log/đơn nào đã tạo nên một ngày công. `AttendanceLineageQuery` dựng lại liên kết ngày → log/đơn/phân ca từ dữ liệu của tháng đã chốt (bất biến) bằng đúng hàm cửa sổ ngày của engine công
+  (`DailyCalculator.window`), nên không lệch cách tính. Liên kết ngày → phân ca và dòng công tháng → ngày công cũng được suy ra theo (nhân viên, tháng). `SETTLED_IN` suy ra từ quy tắc "điều chỉnh của tháng đã chốt được
+  quyết toán ở kỳ lương khóa của tháng đó": hệ thống không cho nhập/hủy log sau khi chốt công nên không có điều chỉnh muộn.
+- **Khối lượng:** nút log/đơn chỉ được tạo cho tháng của kỳ đã khóa (không phải mọi log), ghi theo lô 100 nhân viên. Việc này **khác** #77 (cạnh `PUNCHED_AT` gộp cho toàn bộ log, phục vụ phát hiện gian lận): hai issue không mâu thuẫn vì #77 không tạo nút cho từng log.
+- **API** (`/api/graph/tenants/{t}`): `GET /payslip-lines/{lineId}/lineage?depth=1..3` (`GRAPH_LINEAGE_QUERY`, ADMIN/HR; tầng 1 công thức + bảng công, 2 thêm ngày công, 3 thêm log/đơn/phân ca);
+  `GET /me/payslip-lines/{lineId}/lineage` (`GRAPH_LINEAGE_SELF`, chỉ dòng của chính mình — "Vì sao?" ở app nhân viên); `GET /attendance/affected-runs?adjustmentId=` hoặc `?employeeId&date=` (`GRAPH_LINEAGE_QUERY`):
+  chỉnh sửa/ngày công ảnh hưởng tới kỳ lương nào (kèm mã các dòng lương), rỗng nếu tháng đó chưa có kỳ lương khóa.
+- **Phạm vi truy vết:** dòng chỉ dùng biến lương cơ bản/phụ cấp/tham số pháp lý truy được về công thức (không có cạnh tới bảng công); hồ sơ lương và tham số pháp lý chưa được mô hình hóa trong đồ thị. Đối soát đêm chưa phủ nhóm nút này (kỳ khóa bất biến, dựng lại bằng cách phát lại `PayrollRunLocked`).
+- Hiệu năng (test `PayslipLineageIntegrationTest`): truy vết một dòng trên đồ thị ~36.000 nút của một tháng 300 nhân viên, p95 ≤ 500 ms (đo cả HTTP + JWT).
 
 ### 2e. Đối soát đêm (`GraphReconciliationService`)
 `@Scheduled` 02:15 (cấu hình `crewlink.graph.reconcile-cron`) và `POST /api/graph/reconcile` (`GRAPH_RECONCILE`). Quy trình:

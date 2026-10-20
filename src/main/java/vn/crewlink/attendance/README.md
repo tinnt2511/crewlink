@@ -56,6 +56,11 @@ PostgreSQL Testcontainers và Awaitility cho event giải trình. Chạy
 Sau mỗi lần `DailyAttendanceService.recalculate` lưu/xóa công ngày, service phát một event cho mỗi (nhân viên, tháng) bị ảnh hưởng trong cùng transaction:
 `OvertimeMonthChanged(tenantId, employeeId, year, month, otMinutes, occurredAt)`, trong đó `otMinutes` là **tổng tuyệt đối** OT tháng (ngày thường + nghỉ + lễ) đọc lại từ `attendance_daily` (tháng đã chốt bị bỏ qua vì không tính lại). Module `graph` ghi vào `Employee.otHours_YYYY_MM` / `otHoursMonth` để gợi ý thay ca biết ai còn hạn mức. Tính lại cả tenant sinh một event cho mỗi cặp nhân viên-tháng.
 
+### `AttendanceLineageQuery` (truy vết dòng lương)
+
+Public API chỉ đọc cho module graph: với tháng đã chốt, trả `Month(snapshotId, employeeId, days[])`; mỗi ngày có `dailyId`, các nguồn (log chấm công, đơn nghỉ/giải trình đã duyệt, dòng phân ca) và các điều chỉnh của HR (nhập tay, hủy log).
+Liên kết ngày → log/đơn không được lưu lúc tính công nên được dựng lại từ dữ liệu tháng đã chốt bằng `DailyCalculator.window` (cùng hàm cửa sổ ngày với engine). Không trả số phút công hay giá trị tính toán.
+
 ## Engine công ngày (TS-01, TS-02, TS-03)
 
 `V40__create_attendance_daily.sql` thêm `break_minutes`/`tolerance_minutes` cho mẫu ca, bảng `attendance_daily` (unique `employee_id, work_date`) và các cột tổng hợp OT/đêm/đi muộn/nghỉ phép vào `attendance_month_lines`.

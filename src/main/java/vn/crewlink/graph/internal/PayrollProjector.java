@@ -40,6 +40,12 @@ class PayrollProjector {
 			MERGE (c:PayComponent {tenantId: $tenantId, id: $componentId})
 			MERGE (v)-[:OF]->(c)
 			""";
+	/** Dòng lương đã truy vết có thể được dựng trước khi event công thức này tới (hai event độc lập): nối USES_FORMULA khi phiên bản xuất hiện. */
+	private static final String LINK_LINES = """
+			MATCH (v:FormulaVersion {tenantId: $tenantId, id: $versionId})
+			MATCH (pl:PayslipLine {tenantId: $tenantId, componentCode: $code, formulaVersion: $version})
+			MERGE (pl)-[:USES_FORMULA]->(v)
+			""";
 	private static final String DEPENDS_ON = """
 			MATCH (c:PayComponent {tenantId: $tenantId, id: $componentId})
 			WHERE coalesce(c.version, 0) <= $version
@@ -83,6 +89,7 @@ class PayrollProjector {
 		tx.run(TENANT_LOCK, p);
 		tx.run(COMPONENT, p);
 		tx.run(VERSION, p);
+		tx.run(LINK_LINES, p);
 		tx.run(DEPENDS_ON, p);
 		tx.run(VARIABLES, p);
 		tx.run(DEPENDED_BY, p);

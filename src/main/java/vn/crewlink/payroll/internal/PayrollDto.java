@@ -33,6 +33,6 @@ record RunView(UUID id, int year, int month, String status, BigDecimal standardD
 record PayslipRow(UUID employeeId, String employeeCode, String employeeName, String status, String errorMessage,
 		String note, BigDecimal gross, BigDecimal deductions, BigDecimal net, BigDecimal previousNet,
 		BigDecimal variancePercent, boolean flagged) {}
-record LineView(String componentCode, String componentName, String kind, BigDecimal value, String formula,
+record LineView(UUID id, String componentCode, String componentName, String kind, BigDecimal value, String formula,
 		int formulaVersion, Map<String, String> inputs) {}
 record PayslipDetail(UUID runId, int year, int month, String runStatus, PayslipRow summary, List<LineView> lines) {}
