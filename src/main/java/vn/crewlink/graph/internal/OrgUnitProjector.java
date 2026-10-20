@@ -44,6 +44,22 @@ class OrgUnitProjector {
 			    w.status = $status, w.at = $at
 			""";
 
+	/** Trưởng đơn vị có hiệu lực theo phiên bản: cạnh theo (trưởng, đơn vị); cùng một người giữ nguyên ngày bắt đầu sớm nhất. */
+	private static final String MERGE_MANAGES = """
+			MATCH (o:OrgUnit {tenantId: $tenantId, id: $orgUnitId})
+			MERGE (m:Employee {tenantId: $tenantId, id: $headId})
+			MERGE (m)-[r:MANAGES]->(o)
+			WITH r WHERE coalesce(r.at, -1) <= $at
+			SET r.effectiveFrom = CASE WHEN r.effectiveFrom IS NULL OR r.effectiveFrom > $effectiveFrom THEN $effectiveFrom ELSE r.effectiveFrom END,
+			    r.effectiveTo = $effectiveTo, r.at = $at
+			""";
+	/** Khi đổi trưởng, người cũ hết quản lý từ ngày hiệu lực của phiên bản mới (không có event riêng cho việc đóng). */
+	private static final String CLOSE_OTHER_MANAGERS = """
+			MATCH (m:Employee)-[r:MANAGES]->(o:OrgUnit {tenantId: $tenantId, id: $orgUnitId})
+			WHERE m.id <> $headId AND r.effectiveTo IS NULL AND coalesce(r.at, -1) < $at
+			SET r.effectiveTo = $effectiveFrom
+			""";
+
 	private final Driver driver;
 
 	OrgUnitProjector(Driver driver) {
@@ -73,11 +89,26 @@ class OrgUnitProjector {
 		params.put("code", event.code()); params.put("effectiveFrom", event.effectiveFrom().toString());
 		params.put("effectiveTo", event.effectiveTo() == null ? null : event.effectiveTo().toString()); params.put("at", at);
 		tx.run(MERGE_ORG_UNIT, params);
+		manages(tx, tenant, unit, event.headEmployeeId() == null ? null : event.headEmployeeId().toString(),
+				event.effectiveFrom().toString(), event.effectiveTo() == null ? null : event.effectiveTo().toString(), at);
 		if (event.parentId() != null) {
 			String parent = event.parentId().toString();
 			GraphKeys.adopt(tx, "OrgUnit", parent, tenant);
 			tx.run(DELETE_OLD_PARENT_IF_CHANGED, Map.of("tenantId", tenant, "childId", unit, "parentId", parent, "at", at));
 			tx.run(MERGE_PARENT_OF, Map.of("tenantId", tenant, "parentId", parent, "childId", unit, "at", at));
+		}
+	}
+
+	/** Đóng trưởng cũ rồi MERGE trưởng mới; {@code headId == null} nghĩa là đơn vị không còn trưởng từ {@code effectiveFrom}. */
+	static void manages(TransactionContext tx, String tenant, String unit, String headId, String effectiveFrom, String effectiveTo, long at) {
+		Map<String, Object> p = new HashMap<>();
+		p.put("tenantId", tenant); p.put("orgUnitId", unit); p.put("headId", headId == null ? "" : headId);
+		p.put("effectiveFrom", effectiveFrom); p.put("effectiveTo", effectiveTo); p.put("at", at);
+		tx.run(CLOSE_OTHER_MANAGERS, p);
+		if (headId != null) {
+			GraphKeys.adopt(tx, "Employee", headId, tenant);
+			tx.run(MERGE_MANAGES, p);
+			GraphKeys.touchEmployees(tx, tenant, java.util.List.of(headId), at);
 		}
 	}
 

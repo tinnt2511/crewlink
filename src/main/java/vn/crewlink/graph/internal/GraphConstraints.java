@@ -30,7 +30,7 @@ class GraphConstraints implements ApplicationRunner {
 			"MATCH (e:Employee)-[:ASSIGNED_TO]->(o:OrgUnit) WHERE e.tenantId IS NULL AND o.tenantId IS NOT NULL SET e.tenantId = o.tenantId",
 			"MATCH (o:OrgUnit)-[:PARENT_OF]-(p:OrgUnit) WHERE o.tenantId IS NULL AND p.tenantId IS NOT NULL SET o.tenantId = p.tenantId",
 			"MATCH (e:Employee)-[:WORKS_AT]->(w:WorkSite) WHERE e.tenantId IS NULL AND w.tenantId IS NOT NULL SET e.tenantId = w.tenantId");
-	static final List<String> LABELS = List.of("Employee", "OrgUnit", "WorkSite", "Skill", "Line", "ShiftSlot", "PayComponent", "FormulaVersion");
+	static final List<String> LABELS = List.of("Employee", "OrgUnit", "WorkSite", "Skill", "Line", "ShiftSlot", "PayComponent", "FormulaVersion", "LeavePeriod");
 	static final List<String> STATEMENTS;
 	static {
 		var statements = new java.util.ArrayList<String>();

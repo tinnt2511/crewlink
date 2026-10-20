@@ -143,7 +143,7 @@ class LeaveService {
 		audit.record(event.tenantId(), AuditEntityTypes.LEAVE_REQUEST, request.getId(), event.outcome(), Set.of("status"));
 		// Công ngày của các ngày trong đơn phải tính lại theo kết quả duyệt.
 		events.publishEvent(new vn.crewlink.leave.LeaveDecided(event.tenantId(), request.getEmployeeId(), request.getKind(),
-				request.getStartDate(), request.getEndDate(), event.outcome()));
+				request.getStartDate(), request.getEndDate(), event.outcome(), java.time.Instant.now()));
 		if (event.requesterUserId() != null) {
 			notifications.notify(new NotificationCommand(
 					event.tenantId(),

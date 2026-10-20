@@ -75,6 +75,7 @@ class GraphSyncIntegrationTest extends AbstractIntegrationTest {
 		jdbc.update("INSERT INTO work_sites (id, tenant_id, name, lat, lng, radius_m, status) VALUES (?, ?, 'Công trình', 10.0, 106.0, 200, 'ACTIVE')", site, tenant);
 		for (UUID e : List.of(boss, worker))
 			jdbc.update("INSERT INTO employees (id, tenant_id, code, full_name, hired_at, status) VALUES (?, ?, ?, 'Nhân viên', ?, 'ACTIVE')", e, tenant, "R" + e.toString().substring(0, 8), LocalDate.of(2020, 1, 1));
+		jdbc.update("UPDATE org_unit_versions SET head_employee_id = ? WHERE org_unit_id = ?", boss, child);
 		jdbc.update("INSERT INTO employee_assignments (id, employee_id, org_unit_id, position_id, work_site_id, manager_id, assignment_type, effective_from) VALUES (?, ?, ?, ?, ?, ?, 'PRIMARY', ?)",
 				UUID.randomUUID(), worker, child, position, site, boss, LocalDate.of(2024, 1, 1));
 		jdbc.update("INSERT INTO employee_assignments (id, employee_id, org_unit_id, position_id, assignment_type, effective_from) VALUES (?, ?, ?, ?, 'PRIMARY', ?)",
@@ -87,6 +88,7 @@ class GraphSyncIntegrationTest extends AbstractIntegrationTest {
 		assertThat(count("MATCH (:Employee {tenantId: $t, id: $w})-[:ASSIGNED_TO]->(:OrgUnit {id: $child}) RETURN count(*)", p)).isEqualTo(1);
 		assertThat(count("MATCH (:Employee {id: $w})-[:WORKS_AT]->(:WorkSite {tenantId: $t, id: $s}) RETURN count(*)", p)).isEqualTo(1);
 		assertThat(count("MATCH (:Employee {id: $w})-[:REPORTS_TO]->(:Employee {tenantId: $t, id: $b}) RETURN count(*)", p)).isEqualTo(1);
+		assertThat(count("MATCH (:Employee {tenantId: $t, id: $b})-[:MANAGES]->(:OrgUnit {id: $child}) RETURN count(*)", p)).isEqualTo(1);
 		assertThat(((Number) reconcile().get("driftBefore")).intValue()).isZero();
 
 		try (var session = neo4j.session()) { // làm lệch: mất node + cạnh, dư cạnh/node/nhân viên không có trong Postgres

@@ -5,7 +5,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice(assignableTypes = {ShiftReplacementController.class})
+@RestControllerAdvice(assignableTypes = {ShiftReplacementController.class, ApproverController.class})
 class GraphExceptionHandler {
 	@ExceptionHandler(GraphUnavailableException.class)
 	ProblemDetail handleUnavailable(GraphUnavailableException ex) {

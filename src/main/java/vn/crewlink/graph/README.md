@@ -14,7 +14,7 @@ Module `graph` là một consumer thuần túy (chỉ lắng nghe event), **khô
 - `vn.crewlink.employee.EmployeeAssignmentChanged`
 - `vn.crewlink.roster.{SkillChanged, LineChanged, EmployeeSkillsChanged, ShiftSlotChanged, SwapWantChanged}`
 - `vn.crewlink.attendance.OvertimeMonthChanged`
-- `vn.crewlink.payroll.FormulaChanged`, `vn.crewlink.workflow.DelegationChanged`
+- `vn.crewlink.payroll.FormulaChanged`, `vn.crewlink.workflow.DelegationChanged`, `vn.crewlink.leave.LeaveDecided`
 
 Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint truy vấn nằm ở `graph.internal`.
 
@@ -75,6 +75,22 @@ Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint 
 - OT: `otHours_YYYY_MM` lấy của tháng chứa ô ca; tháng chưa có dữ liệu coi là 0 giờ. Người thay được xem như làm **thêm** toàn bộ giờ ô ca.
 - Neo4j lỗi kết nối → `503 Service Unavailable` (`GraphUnavailableException`); chấm công/tính lương không bị ảnh hưởng vì projector chạy
   sau commit và event chưa xử lý được Spring Modulith giữ lại trong `event_publication`.
+
+### 2d-bis. Chuỗi người duyệt động (issue #53)
+`GET /api/graph/tenants/{t}/approvers?employeeId&date=&levels=3` (quyền `GRAPH_APPROVER_QUERY`, scope công ty; `date` mặc định hôm nay, `levels` 1..10).
+Trả `ApproverChain{orgUnitId, approvers[{level, orgUnitName, approverEmployeeId, code, fullName, managerEmployeeId, delegated, delegationId}]}`.
+- Đơn vị của người đề nghị = `ASSIGNED_TO` có hiệu lực tại ngày (điều chuyển tạm → đơn vị nhận). Đi lên bằng `PARENT_OF*0..12`, lấy trưởng
+  `MANAGES` có hiệu lực tại ngày. Đơn vị không có trưởng → leo lên cấp cha kế tiếp.
+- Người đề nghị là trưởng thì không tự duyệt (bỏ qua cấp đó). Mỗi người xuất hiện một lần. Nhân viên không ACTIVE bị loại.
+- Trưởng có ủy quyền đang hiệu lực (`DELEGATES_TO.active`, `[from, to)`) → người được ủy quyền duyệt thay (phải ACTIVE, không nghỉ, không phải người
+  đề nghị); trưởng đang nghỉ (`ON_LEAVE` active, `[from, to]`) mà không có người thay dùng được → bị bỏ qua; ủy quyền không dùng được và trưởng không nghỉ → trưởng.
+- Khoảng hiệu lực của điều động, trưởng đơn vị, ủy quyền là nửa mở `[from, to)` (khớp Postgres); kỳ nghỉ đóng `[from, to]`.
+- Giới hạn: đồ thị chỉ giữ cây tổ chức hiện tại (`PARENT_OF`), nên chuỗi cho ngày quá khứ đi theo cây hiện tại; cạnh `ASSIGNED_TO`/`MANAGES` giữ một khoảng
+  hiệu lực cho mỗi cặp (nhân viên, đơn vị) / (trưởng, đơn vị) — quay lại cùng một đơn vị làm khoảng cũ bị thay bởi khoảng mới nhất.
+- Dữ liệu mới được chiếu cho việc này: `MANAGES` (từ `OrgUnitChanged.headEmployeeId`; đổi trưởng đóng trưởng cũ), đóng `ASSIGNED_TO` đang mở khi có điều động
+  mới (service không phát event cho bản ghi bị đóng), `ON_LEAVE`→`LeavePeriod` (từ `LeaveDecided`, chỉ `LeaveKinds.ABSENCE`; từ chối/hủy → `active=false`).
+  Đối soát phủ `MANAGES` (lịch sử trưởng từ `OrganizationQuery.headSnapshot()`); chưa phủ `ON_LEAVE` và `DELEGATES_TO` (cần snapshot ở leave/workflow, xem #79).
+- Hiệu năng (test `ApproverChainIntegrationTest`): chuỗi 5 cấp trên cây 781 đơn vị / 5.000 nhân viên, p95 ≤ 50 ms (đo cả HTTP + JWT).
 
 ### 2e. Đối soát đêm (`GraphReconciliationService`)
 `@Scheduled` 02:15 (cấu hình `crewlink.graph.reconcile-cron`) và `POST /api/graph/reconcile` (`GRAPH_RECONCILE`). Quy trình:

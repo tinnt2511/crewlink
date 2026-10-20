@@ -25,9 +25,9 @@ import vn.crewlink.roster.RosterQuery;
  * Đối soát PostgreSQL → Neo4j: so số node/cạnh rồi áp lại snapshot Postgres (idempotent) và dọn phần dư.
  * <p>
  * Phủ: Skill, Line, ShiftSlot, OrgUnit, WorkSite; cạnh HAS_SKILL, REQUIRES, ROSTERED, WANTS_SWAP (active), PARENT_OF,
- * ASSIGNED_TO, WORKS_AT, REPORTS_TO; và node Employee mồ côi (có trong Neo4j nhưng không còn trong Postgres). Node
+ * MANAGES, ASSIGNED_TO, WORKS_AT, REPORTS_TO; và node Employee mồ côi (có trong Neo4j nhưng không còn trong Postgres). Node
  * Employee thiếu trong Neo4j không tính lệch vì node chỉ sinh khi nhân viên xuất hiện trong một quan hệ.
- * Chưa phủ: PayComponent/FormulaVersion và DELEGATES_TO (module payroll/workflow chưa có API snapshot công khai).
+ * Chưa phủ: PayComponent/FormulaVersion, DELEGATES_TO và ON_LEAVE/LeavePeriod (module payroll/workflow chưa có API snapshot công khai).
  * <p>
  * Phần dư chỉ bị xóa khi {@code at} cũ hơn mốc snapshot, nên node/cạnh do event mới hơn tạo ra trong lúc đối soát không bị xóa nhầm.
  */
@@ -40,7 +40,7 @@ class GraphReconciliationService {
 			RETURN head(labels(n)) + ':' + n.id AS k
 			""";
 	private static final String EDGE_KEYS = """
-			MATCH (a)-[r]->(b) WHERE type(r) IN ['ROSTERED', 'PARENT_OF', 'ASSIGNED_TO', 'WORKS_AT', 'REPORTS_TO']
+			MATCH (a)-[r]->(b) WHERE type(r) IN ['ROSTERED', 'PARENT_OF', 'ASSIGNED_TO', 'WORKS_AT', 'REPORTS_TO', 'MANAGES']
 			   OR (type(r) = 'WANTS_SWAP' AND r.active = true)
 			RETURN type(r) + ':' + a.id + '>' + b.id AS k
 			UNION ALL
@@ -61,7 +61,7 @@ class GraphReconciliationService {
 			DETACH DELETE e
 			""";
 	private static final String PRUNE_ORG_EDGES = """
-			MATCH ()-[r]->() WHERE type(r) IN ['PARENT_OF', 'ASSIGNED_TO', 'WORKS_AT', 'REPORTS_TO'] AND coalesce(r.at, -1) < $snapshotAt
+			MATCH ()-[r]->() WHERE type(r) IN ['PARENT_OF', 'ASSIGNED_TO', 'WORKS_AT', 'REPORTS_TO', 'MANAGES'] AND coalesce(r.at, -1) < $snapshotAt
 			DELETE r
 			""";
 	private final RosterQuery roster;
@@ -94,6 +94,7 @@ class GraphReconciliationService {
 		List<OrganizationQuery.OrgUnitState> units = organization.orgUnitSnapshot();
 		List<OrganizationQuery.WorkSiteState> sites = organization.workSiteSnapshot();
 		List<EmployeeQuery.AssignmentState> assignments = employees.assignmentSnapshot();
+		List<OrganizationQuery.HeadSpan> heads = organization.headSnapshot();
 		List<String> employeeIds = employees.employeeRefs().stream().map(e -> e.id().toString()).toList();
 
 		Set<String> pgNodes = new HashSet<>(), pgEdges = new HashSet<>();
@@ -105,6 +106,7 @@ class GraphReconciliationService {
 		rosterSnapshot.wants().forEach(x -> pgEdges.add("WANTS_SWAP:" + x.employeeId() + ">" + x.slotId()));
 		units.forEach(u -> { pgNodes.add("OrgUnit:" + u.id()); if (u.parentId() != null) pgEdges.add("PARENT_OF:" + u.parentId() + ">" + u.id()); });
 		sites.forEach(w -> pgNodes.add("WorkSite:" + w.id()));
+		heads.forEach(h -> pgEdges.add("MANAGES:" + h.headEmployeeId() + ">" + h.orgUnitId()));
 		for (var a : assignments) {
 			pgEdges.add("ASSIGNED_TO:" + a.employeeId() + ">" + a.orgUnitId());
 			if (a.workSiteId() != null) pgEdges.add("WORKS_AT:" + a.employeeId() + ">" + a.workSiteId());
@@ -116,7 +118,7 @@ class GraphReconciliationService {
 		if (drift != 0) log.info("Đối soát Neo4j lệch {}: node [{}], cạnh [{}], mồ côi {}", drift, sample(pgNodes, neoNodes), sample(pgEdges, neoEdges), orphans);
 
 		projector.rebuild(rosterSnapshot, snapshotTime);
-		rebuildOrganization(units, sites, assignments, employeeIds, snapshotTime);
+		rebuildOrganization(units, sites, assignments, heads, employeeIds, snapshotTime);
 		return new ReconcileReport(drift, pgNodes.size(), pgEdges.size(), neoNodes.size(), neoEdges.size(),
 				keys(NODE_KEYS).size(), keys(EDGE_KEYS).size());
 	}
@@ -140,7 +142,8 @@ class GraphReconciliationService {
 
 	/** Dựng lại event từ snapshot và áp bằng chính logic projector rồi dọn phần dư cũ hơn mốc snapshot. */
 	private void rebuildOrganization(List<OrganizationQuery.OrgUnitState> units, List<OrganizationQuery.WorkSiteState> sites,
-			List<EmployeeQuery.AssignmentState> assignments, List<String> employeeIds, Instant snapshotTime) {
+			List<EmployeeQuery.AssignmentState> assignments, List<OrganizationQuery.HeadSpan> heads, List<String> employeeIds,
+			Instant snapshotTime) {
 		// Giữ cả đơn vị chưa có phiên bản (chỉ là đích của điều động) để prune không xóa nhầm node cùng cạnh của chúng.
 		List<String> orgIds = new ArrayList<>(organization.orgUnitIds().stream().map(UUID::toString).toList());
 		try (Session session = driver.session()) {
@@ -153,6 +156,11 @@ class GraphReconciliationService {
 				session.executeWriteWithoutResult(tx -> OrgUnitProjector.apply(tx, new WorkSiteChanged(w.id(), w.tenantId(), w.name(),
 						w.address(), w.lat(), w.lng(), w.radiusM(), w.status(), snapshotTime)));
 			}
+			// Lịch sử trưởng đơn vị cũ → mới (ngoài phiên bản mới nhất mà OrgUnitChanged ở trên đã áp).
+			long headAt = GraphKeys.nanos(snapshotTime);
+			for (var h : heads)
+				session.executeWriteWithoutResult(tx -> OrgUnitProjector.manages(tx, h.tenantId().toString(), h.orgUnitId().toString(),
+						h.headEmployeeId().toString(), h.effectiveFrom().toString(), h.effectiveTo() == null ? null : h.effectiveTo().toString(), headAt));
 			// Lịch sử xếp cũ → mới: guard dùng <= nên bản ghi sau (mới hơn) ghi đè thuộc tính cạnh.
 			for (var a : assignments)
 				session.executeWriteWithoutResult(tx -> EmployeeAssignmentProjector.apply(tx, new EmployeeAssignmentChanged(a.assignmentId(),

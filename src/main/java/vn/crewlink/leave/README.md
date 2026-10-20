@@ -21,3 +21,7 @@ Module sở hữu đơn phép và các đơn tăng ca, công tác, đi muộn/v�
 ## Public API cho công ngày
 
 `LeaveQuery.approved(tenantId, employeeId?, from, to)` trả đơn **đã duyệt** giao khoảng ngày (loại, ngày, số phút) cho engine công ngày của `attendance`. `LeaveDecided` được phát sau khi đơn được duyệt/từ chối (cùng transaction với listener `ApprovalFinished`) để công ngày tính lại; event không mang lý do đơn.
+
+## Domain event `LeaveDecided`
+
+`LeaveDecided(tenantId, employeeId, kind, startDate, endDate, outcome, occurredAt)` phát khi đơn được duyệt/từ chối. Module công tính lại các ngày bị ảnh hưởng; module graph chiếu các loại làm vắng mặt (`LeaveKinds.ABSENCE`: ANNUAL, UNPAID, STATUTORY, BUSINESS_TRIP) thành `(:Employee)-[:ON_LEAVE]->(:LeavePeriod)` để tìm người duyệt thay. `occurredAt` là seq cho consumer idempotent.

@@ -45,6 +45,13 @@ class EmployeeAssignmentProjector {
 			SET r.at = $at
 			""";
 
+	/** Điều động mới đóng điều động đang mở của nhân viên (service chỉ phát event cho bản ghi mới, không cho bản ghi bị đóng). */
+	private static final String CLOSE_OPEN_ASSIGNMENTS = """
+			MATCH (e:Employee {tenantId: $tenantId, id: $employeeId})-[r:ASSIGNED_TO]->(:OrgUnit)
+			WHERE r.assignmentId <> $assignmentId AND r.effectiveTo IS NULL AND coalesce(r.at, -1) < $at
+			SET r.effectiveTo = $effectiveFrom
+			""";
+
 	private final Driver driver;
 
 	EmployeeAssignmentProjector(Driver driver) {
@@ -73,6 +80,7 @@ class EmployeeAssignmentProjector {
 		assigned.put("effectiveFrom", event.effectiveFrom().toString());
 		assigned.put("effectiveTo", event.effectiveTo() == null ? null : event.effectiveTo().toString()); assigned.put("at", at);
 		tx.run(MERGE_ASSIGNED_TO, assigned);
+		tx.run(CLOSE_OPEN_ASSIGNMENTS, assigned);
 		if (event.workSiteId() != null) {
 			GraphKeys.adopt(tx, "WorkSite", event.workSiteId().toString(), tenant);
 			tx.run(MERGE_WORKS_AT, Map.of("tenantId", tenant, "employeeId", employee, "workSiteId", event.workSiteId().toString(), "at", at));

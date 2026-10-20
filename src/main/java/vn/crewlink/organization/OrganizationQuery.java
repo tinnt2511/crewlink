@@ -111,6 +111,15 @@ public class OrganizationQuery {
 	/** Mọi đơn vị kể cả đơn vị chưa có phiên bản (không có trong {@link #orgUnitSnapshot()}); dùng để không dọn nhầm node đồ thị. */
 	public List<UUID> orgUnitIds() { return jdbc.query("SELECT id FROM org_units", (rs, n) -> rs.getObject(1, UUID.class)); }
 
+	public record HeadSpan(UUID orgUnitId, UUID tenantId, UUID headEmployeeId, LocalDate effectiveFrom, LocalDate effectiveTo) {}
+	/** Lịch sử trưởng đơn vị theo từng phiên bản (cũ → mới), chỉ các phiên bản có chỉ định trưởng; dùng đối soát cạnh MANAGES. */
+	public List<HeadSpan> headSnapshot() {
+		return jdbc.query("SELECT u.id, u.tenant_id, v.head_employee_id, v.effective_from, v.effective_to FROM org_units u "
+				+ "JOIN org_unit_versions v ON v.org_unit_id = u.id WHERE v.head_employee_id IS NOT NULL ORDER BY v.effective_from",
+				(rs, n) -> new HeadSpan(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class),
+						rs.getObject(4, LocalDate.class), rs.getObject(5, LocalDate.class)));
+	}
+
 	public record WorkSiteState(UUID id, UUID tenantId, String name, String address, java.math.BigDecimal lat,
 			java.math.BigDecimal lng, Integer radiusM, String status) {}
 	public List<WorkSiteState> workSiteSnapshot() {

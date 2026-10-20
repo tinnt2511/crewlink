@@ -11,10 +11,12 @@ import vn.crewlink.iam.Roles;
 public class GraphPermissions implements PermissionPatch {
 	public static final String GRAPH_ROSTER_QUERY = "GRAPH_ROSTER_QUERY";
 	public static final String GRAPH_RECONCILE = "GRAPH_RECONCILE";
+	public static final String GRAPH_APPROVER_QUERY = "GRAPH_APPROVER_QUERY";
 	@Override public String module() { return "graph"; }
 	@Override public List<PermissionDefinition> permissions() {
 		return List.of(
 				new PermissionDefinition(GRAPH_ROSTER_QUERY, "Gợi ý thay ca, chuỗi đổi ca vòng, báo cáo điểm đơn lẻ kỹ năng", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER)),
+				new PermissionDefinition(GRAPH_APPROVER_QUERY, "Tìm chuỗi người duyệt động theo cây tổ chức, nghỉ phép và ủy quyền", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER)),
 				new PermissionDefinition(GRAPH_RECONCILE, "Chạy đối soát PostgreSQL ↔ Neo4j", Set.of(Roles.ADMIN)));
 	}
 }
