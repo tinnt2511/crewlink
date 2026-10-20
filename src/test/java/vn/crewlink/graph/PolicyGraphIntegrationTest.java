@@ -115,7 +115,7 @@ class PolicyGraphIntegrationTest extends AbstractIntegrationTest {
 		return rest.exchange(graph() + "/resolve?employeeId=" + employee + "&type=" + type + "&date=" + date, HttpMethod.GET, auth(token, null), Map.class);
 	}
 	private void reconcile() {
-		assertThat(rest.exchange("/api/graph/reconcile", HttpMethod.POST, auth(token, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(token, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.OK);
 	}
 	/** Đồ thị phải trả đúng như bộ phân giải tham chiếu trên Postgres (kể cả khi không có chính sách nào: cùng 404). */
 	private void awaitSame(UUID employee, String type, LocalDate date) {

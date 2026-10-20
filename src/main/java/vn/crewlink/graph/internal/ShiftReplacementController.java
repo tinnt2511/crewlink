@@ -20,9 +20,10 @@ class ShiftReplacementController {
 	private final SkillRiskService risks;
 	private final GraphReconciliationService reconciliation;
 	private final SyncLatencyService latency;
+	private final vn.crewlink.iam.DataScopeService scopes;
 	ShiftReplacementController(ShiftReplacementService replacements, SkillRiskService risks, GraphReconciliationService reconciliation,
-			SyncLatencyService latency) {
-		this.replacements = replacements; this.risks = risks; this.reconciliation = reconciliation; this.latency = latency;
+			SyncLatencyService latency, vn.crewlink.iam.DataScopeService scopes) {
+		this.replacements = replacements; this.risks = risks; this.reconciliation = reconciliation; this.latency = latency; this.scopes = scopes;
 	}
 
 	@GetMapping("/tenants/{tenantId}/roster/slots/{slotId}/replacements")
@@ -48,7 +49,12 @@ class ShiftReplacementController {
 	@PreAuthorize("hasAuthority('" + GRAPH_RECONCILE + "')")
 	SyncLatencyService.SyncLatency syncLatency(@RequestParam(defaultValue = "60") int minutes) { return latency.latency(minutes); }
 
+	/** Đối soát một công ty (`tenantId`, cần quyền COMPANY của công ty đó) hoặc, khi bỏ trống, mọi công ty tuần tự. */
 	@PostMapping("/reconcile")
 	@PreAuthorize("hasAuthority('" + GRAPH_RECONCILE + "')")
-	ReconcileReport reconcile() { return reconciliation.reconcile(); }
+	ReconcileReport reconcile(@RequestParam(required = false) java.util.UUID tenantId) {
+		if (tenantId == null) return reconciliation.reconcileAll();
+		scopes.requireCompany(GRAPH_RECONCILE, tenantId);
+		return reconciliation.reconcile(tenantId);
+	}
 }

@@ -94,15 +94,18 @@ class LineageProjector {
 	}
 
 	@ApplicationModuleListener
-	void on(PayrollRunLocked event) {
-		var run = payroll.lines(event.tenantId(), event.runId());
+	void on(PayrollRunLocked event) { rebuildRun(event.tenantId(), event.runId()); }
+
+	/** Dựng (hoặc dựng lại, idempotent) đồ thị truy vết của một kỳ đã khóa; dùng cho event khóa kỳ và cho đối soát/backfill. */
+	void rebuildRun(UUID tenantId, UUID runId) {
+		var run = payroll.lines(tenantId, runId);
 		Map<UUID, List<PayrollLineageQuery.Line>> byEmployee = run.lines().stream().collect(Collectors.groupingBy(PayrollLineageQuery.Line::employeeId));
 		List<UUID> employees = new ArrayList<>(byEmployee.keySet());
 		for (int i = 0; i < employees.size(); i += CHUNK) {
 			List<UUID> chunk = employees.subList(i, Math.min(employees.size(), i + CHUNK));
-			var months = attendance.month(event.tenantId(), run.year(), run.month(), chunk);
+			var months = attendance.month(tenantId, run.year(), run.month(), chunk);
 			try (Session session = driver.session()) {
-				session.executeWriteWithoutResult(tx -> apply(tx, event.tenantId(), run, chunk.stream().flatMap(e -> byEmployee.get(e).stream()).toList(), months));
+				session.executeWriteWithoutResult(tx -> apply(tx, tenantId, run, chunk.stream().flatMap(e -> byEmployee.get(e).stream()).toList(), months));
 			}
 		}
 	}

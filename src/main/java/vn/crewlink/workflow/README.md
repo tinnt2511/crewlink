@@ -51,6 +51,8 @@ thúc request để consumer sau này có thể dùng `@ApplicationModuleListene
 qua transactional outbox. Hiện chưa có module tài liệu nghe event, vì vậy
 chưa có projector Neo4j hoặc thay đổi trạng thái chứng từ cụ thể.
 
+`workflow.DelegationQuery.snapshot(tenantId)` trả mọi ủy quyền của công ty (kể cả đã thu hồi) dạng `DelegationChanged` cho đối soát đồ thị.
+
 `DelegationChanged(tenantId, delegationId, principalUserId, delegateUserId, effectiveFrom, effectiveTo, revoked, occurredAt)` được publish trong
 transaction tạo/thu hồi ủy quyền; module graph chiếu thành cạnh `(:Employee)-[:DELEGATES_TO]->(:Employee)` (xem Graph). Định danh theo user,
 không chứa lý do ủy quyền.

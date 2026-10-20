@@ -57,7 +57,7 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 		jdbc.update("INSERT INTO tenants (id, code, name) VALUES (?, ?, 'Công ty')", tenant, "LIN-" + tenant);
 		for (UUID e : List.of(employee, other))
 			jdbc.update("INSERT INTO employees (id, tenant_id, code, full_name, hired_at, status) VALUES (?, ?, ?, 'NV', ?, 'ACTIVE')", e, tenant, "L" + e.toString().substring(0, 6), LocalDate.of(2024, 1, 1));
-		for (String code : new String[] {"PAYROLL_READ", "PAYROLL_CONFIGURE", "PAYROLL_RUN", "PAYROLL_LOCK", "PAYSLIP_VIEW", "ATTENDANCE_CONFIGURE", "ATTENDANCE_READ", "GRAPH_LINEAGE_QUERY", "GRAPH_LINEAGE_SELF"}) {
+		for (String code : new String[] {"PAYROLL_READ", "PAYROLL_CONFIGURE", "PAYROLL_RUN", "PAYROLL_LOCK", "PAYSLIP_VIEW", "ATTENDANCE_CONFIGURE", "ATTENDANCE_READ", "GRAPH_RECONCILE", "GRAPH_LINEAGE_QUERY", "GRAPH_LINEAGE_SELF"}) {
 			jdbc.update("INSERT INTO permissions (id, code, name, module_name) VALUES (?, ?, ?, ?) ON CONFLICT (code) DO NOTHING", UUID.randomUUID(), code, code, code.startsWith("GRAPH") ? "graph" : code.startsWith("ATTENDANCE") ? "attendance" : "payroll");
 			UUID permission = jdbc.queryForObject("SELECT id FROM permissions WHERE code = ?", UUID.class, code);
 			jdbc.update("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?) ON CONFLICT DO NOTHING", HR, permission);
@@ -247,6 +247,32 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 		assertThat(rest.exchange(graph() + "/payslip-lines/" + lineId + "/lineage?depth=4", HttpMethod.GET, auth(hrToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 		assertThat(rest.exchange(graph() + "/attendance/affected-runs", HttpMethod.GET, auth(hrToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 		assertThat(rest.exchange(graph() + "/attendance/affected-runs?adjustmentId=" + UUID.randomUUID(), HttpMethod.GET, auth(hrToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+	}
+
+	@Test void reconciliationRebuildsLineageOfLockedRunsMissingFromTheGraphAndThenReportsNoDrift() {
+		UUID runId = lockedRun();
+		awaitBuilt(runId, 8);
+		await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(count("MATCH (d:DailyAttendance {tenantId: $t}) RETURN count(d)", Map.of("t", tenant.toString()))).isEqualTo(5));
+		// Mô phỏng kỳ khóa trước khi có tính năng truy vết: không có nút truy vết nào trong đồ thị.
+		try (var session = neo4j.session()) {
+			session.run("MATCH (n {tenantId: $t}) WHERE n:PayslipLine OR n:PayrollRun OR n:TimesheetSnapshot OR n:DailyAttendance OR n:PunchLog OR n:Request OR n:Roster OR n:Adjustment DETACH DELETE n",
+					Map.of("t", tenant.toString())).consume();
+		}
+		Object lineId = lines(runId).getFirst().get("id");
+		assertThat(rest.exchange(graph() + "/payslip-lines/" + lineId + "/lineage", HttpMethod.GET, auth(hrToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+		var repaired = rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(hrToken, null), Map.class);
+		assertThat(repaired.getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(((Number) repaired.getBody().get("driftBefore")).intValue()).isGreaterThanOrEqualTo(8);   // thiếu 8 dòng lương
+		assertThat(repaired.getBody()).containsEntry("rebuiltRuns", 1);
+		for (Map<String, Object> line : lines(runId)) {
+			List<Map<String, Object>> nodes = nodesOf(lineage(hrToken, line.get("id"), "/payslip-lines/{id}/lineage"));
+			assertThat(idsOf(nodes, "FormulaVersion")).hasSize(1);
+		}
+		var nodes = nodesOf(lineage(hrToken, lines(runId).getFirst().get("id"), "/payslip-lines/{id}/lineage"));
+		assertThat(idsOf(nodes, "PunchLog")).containsAll(punchIds.stream().map(UUID::toString).toList());
+		var clean = rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(hrToken, null), Map.class);
+		assertThat(((Number) clean.getBody().get("driftBefore")).intValue()).isZero();
+		assertThat(clean.getBody()).containsEntry("rebuiltRuns", 0);
 	}
 
 	@Test void replayingTheLockEventKeepsTheLineageGraphUnchanged() {

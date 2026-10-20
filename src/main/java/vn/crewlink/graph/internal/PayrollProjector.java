@@ -62,7 +62,7 @@ class PayrollProjector {
 			MATCH (c:PayComponent {tenantId: $tenantId, id: $componentId}) WHERE c.version = $version
 			UNWIND $systemVariables AS code
 			MERGE (v:Variable {tenantId: $tenantId, id: code})
-			SET v.code = code
+			SET v.code = code, v.at = $at
 			MERGE (c)-[:DEPENDS_ON]->(v)
 			""";
 	private static final String DEPENDED_BY = """

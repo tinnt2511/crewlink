@@ -32,6 +32,8 @@ Bộ mẫu chuẩn gồm lương theo công (cộng ngày nghỉ hưởng lươn
 Payload: `tenantId, componentId, code, name, kind, sortOrder, versionId, version, formula, variables[], systemVariables[], effectiveFrom, effectiveTo, occurredAt`. `variables` là biến công thức
 tham chiếu (mã thành phần khác hoặc biến hệ thống), `systemVariables` là phần do hệ thống cấp.
 
+**`PayrollGraphSnapshot`** (root package): `formulas(tenantId)` trả mọi phiên bản công thức của công ty dạng `FormulaChanged` (cũ trước mới sau) và `lockedRunLineCounts(tenantId)` trả số dòng phiếu hợp lệ của từng kỳ đã khóa; dùng cho đối soát đồ thị theo tenant, không chứa số tiền.
+
 **`PayrollLineageQuery`** (root package): `lines(tenantId, runId)` trả khóa các dòng phiếu lương hợp lệ của kỳ (`lineId`, `employeeId`, `componentCode`, `formulaVersion`) và cờ `usesAttendance` (dùng biến bảng công, tính bắc cầu giữa các dòng cùng phiếu); không trả số tiền, công thức hay giá trị đầu vào. Dùng cho truy vết (graph). `LineView` của API phiếu lương nay có `id`.
 
 **`PayrollComponentOrder`** (root package): `evaluationOrder(tenantId, periodEnd)` trả mã thành phần theo thứ tự engine tính (phiên bản hiệu lực cuối kỳ). Cùng logic với chạy lương (`ComponentOrderService.resolve`), dùng để đối chiếu đồ thị công thức của module graph. Module graph chiếu thành `PayComponent`/`FormulaVersion`/`DEPENDS_ON` (xem Graph).

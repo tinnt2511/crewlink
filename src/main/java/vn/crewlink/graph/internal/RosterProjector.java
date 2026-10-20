@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.Session;
 import org.springframework.modulith.events.ApplicationModuleListener;
@@ -89,10 +90,10 @@ class RosterProjector {
 			""";
 	/** Xóa node/cạnh tenant không còn trong Postgres sau khi áp snapshot (dấu {@code at} cũ hơn snapshot). */
 	private static final String PRUNE_NODES = """
-			MATCH (n) WHERE (n:Skill OR n:Line OR n:ShiftSlot) AND n.at IS NOT NULL AND n.at < $snapshotAt
+			MATCH (n) WHERE (n:Skill OR n:Line OR n:ShiftSlot) AND n.tenantId = $tenantId AND n.at IS NOT NULL AND n.at < $snapshotAt
 			DETACH DELETE n
 			""";
-	private static final String PRUNE_WANTS = "MATCH ()-[w:WANTS_SWAP]->() WHERE coalesce(w.at, -1) < $snapshotAt DELETE w";
+	private static final String PRUNE_WANTS = "MATCH (a:Employee {tenantId: $tenantId})-[w:WANTS_SWAP]->() WHERE coalesce(w.at, -1) < $snapshotAt DELETE w";
 
 	private final Driver driver;
 	RosterProjector(Driver driver) { this.driver = driver; }
@@ -117,14 +118,14 @@ class RosterProjector {
 	void on(OvertimeMonthChanged event) { write(tx -> apply(tx, event)); }
 
 	/** Áp lại toàn bộ snapshot Postgres rồi dọn phần dư; trả về thời điểm snapshot. Dùng cho đối soát đêm. */
-	void rebuild(RosterQuery.Snapshot snapshot, Instant snapshotTime) {
+	void rebuild(UUID tenantId, RosterQuery.Snapshot snapshot, Instant snapshotTime) {
 		long snapshotAt = nanos(snapshotTime);
 		for (SkillChanged e : snapshot.skills()) write(tx -> apply(tx, e));
 		for (LineChanged e : snapshot.lines()) write(tx -> apply(tx, e));
 		for (EmployeeSkillsChanged e : snapshot.profiles()) write(tx -> apply(tx, e));
 		for (ShiftSlotChanged e : snapshot.slots()) write(tx -> apply(tx, e));
 		for (SwapWantChanged e : snapshot.wants()) write(tx -> apply(tx, e));
-		write(tx -> { tx.run(PRUNE_NODES, Map.of("snapshotAt", snapshotAt)); tx.run(PRUNE_WANTS, Map.of("snapshotAt", snapshotAt)); });
+		write(tx -> { tx.run(PRUNE_NODES, Map.of("tenantId", tenantId.toString(), "snapshotAt", snapshotAt)); tx.run(PRUNE_WANTS, Map.of("tenantId", tenantId.toString(), "snapshotAt", snapshotAt)); });
 	}
 
 	private void write(java.util.function.Consumer<org.neo4j.driver.TransactionContext> work) {

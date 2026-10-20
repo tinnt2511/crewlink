@@ -75,15 +75,15 @@ public class PolicyQuery {
 	}
 
 	/** Toàn bộ chính sách kèm lượt gán, mỗi chính sách một event; dùng đối soát read model. */
-	public List<PolicyChanged> snapshot() {
+	public List<PolicyChanged> snapshot(UUID tenantId) {
 		Instant now = Instant.now();
 		Map<UUID, List<PolicyChanged.Assignment>> assignments = new HashMap<>();
-		jdbc.query("SELECT policy_id, id, target_type, target_id, effective_from, effective_to FROM policy_assignments", rs -> {
+		jdbc.query("SELECT policy_id, id, target_type, target_id, effective_from, effective_to FROM policy_assignments WHERE tenant_id = ?", rs -> {
 			assignments.computeIfAbsent(rs.getObject(1, UUID.class), k -> new ArrayList<>()).add(new PolicyChanged.Assignment(
 					rs.getObject(2, UUID.class), rs.getString(3), rs.getObject(4, UUID.class), rs.getObject(5, LocalDate.class), rs.getObject(6, LocalDate.class)));
-		});
-		return jdbc.query("SELECT id, tenant_id, type, name, value::text FROM policies", (rs, n) -> new PolicyChanged(rs.getObject(2, UUID.class),
+		}, tenantId);
+		return jdbc.query("SELECT id, tenant_id, type, name, value::text FROM policies WHERE tenant_id = ?", (rs, n) -> new PolicyChanged(rs.getObject(2, UUID.class),
 				rs.getObject(1, UUID.class), rs.getString(3), rs.getString(4), parse(rs.getString(5)),
-				assignments.getOrDefault(rs.getObject(1, UUID.class), List.of()), now));
+				assignments.getOrDefault(rs.getObject(1, UUID.class), List.of()), now), tenantId);
 	}
 }

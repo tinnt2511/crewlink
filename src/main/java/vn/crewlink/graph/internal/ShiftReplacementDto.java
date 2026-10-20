@@ -10,5 +10,6 @@ record SwapStep(UUID employeeId, String code, String fullName, UUID givesSlotId,
 record SwapCycle(int length, List<SwapStep> steps) {}
 record SkillRisk(UUID skillId, String code, String name, int holders, int lines, int minQualifiedHolders,
 		double betweenness, boolean singlePoint) {}
-record ReconcileReport(int driftBefore, int postgresNodes, int postgresEdges, int neo4jNodesBefore, int neo4jEdgesBefore,
-		int neo4jNodesAfter, int neo4jEdgesAfter) {}
+/** {@code tenantId} null và {@code tenants} có giá trị khi chạy cho mọi công ty (các trường số là tổng); {@code rebuiltRuns} là số kỳ lương khóa được dựng lại đồ thị truy vết. */
+record ReconcileReport(UUID tenantId, int driftBefore, int postgresNodes, int postgresEdges, int neo4jNodesBefore, int neo4jEdgesBefore,
+		int neo4jNodesAfter, int neo4jEdgesAfter, int rebuiltRuns, List<ReconcileReport> tenants) {}

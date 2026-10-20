@@ -98,33 +98,36 @@ public class OrganizationQuery {
 	/** Phiên bản mới nhất của mỗi đơn vị, dạng đầy đủ như {@link OrgUnitChanged}; dùng đối soát read model đồ thị. */
 	public record OrgUnitState(UUID id, UUID tenantId, String code, UUID parentId, String name, UUID headEmployeeId,
 			LocalDate effectiveFrom, LocalDate effectiveTo) {}
-	public List<OrgUnitState> orgUnitSnapshot() {
+	public List<OrgUnitState> orgUnitSnapshot(UUID tenantId) {
 		return jdbc.query("""
 				SELECT DISTINCT ON (u.id) u.id, u.tenant_id, u.code, v.parent_id, v.name, v.head_employee_id, v.effective_from, v.effective_to
-				FROM org_units u JOIN org_unit_versions v ON v.org_unit_id = u.id
+				FROM org_units u JOIN org_unit_versions v ON v.org_unit_id = u.id WHERE u.tenant_id = ?
 				ORDER BY u.id, v.effective_from DESC
 				""", (rs, n) -> new OrgUnitState(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
 				rs.getObject(4, UUID.class), rs.getString(5), rs.getObject(6, UUID.class), rs.getObject(7, LocalDate.class),
-				rs.getObject(8, LocalDate.class)));
+				rs.getObject(8, LocalDate.class)), tenantId);
 	}
 
 	/** Mọi đơn vị kể cả đơn vị chưa có phiên bản (không có trong {@link #orgUnitSnapshot()}); dùng để không dọn nhầm node đồ thị. */
-	public List<UUID> orgUnitIds() { return jdbc.query("SELECT id FROM org_units", (rs, n) -> rs.getObject(1, UUID.class)); }
+	public List<UUID> orgUnitIds(UUID tenantId) { return jdbc.query("SELECT id FROM org_units WHERE tenant_id = ?", (rs, n) -> rs.getObject(1, UUID.class), tenantId); }
+
+	/** Mọi công ty, để đối soát chạy tuần tự từng tenant. */
+	public List<UUID> tenantIds() { return jdbc.query("SELECT id FROM tenants ORDER BY created_at, id", (rs, n) -> rs.getObject(1, UUID.class)); }
 
 	public record HeadSpan(UUID orgUnitId, UUID tenantId, UUID headEmployeeId, LocalDate effectiveFrom, LocalDate effectiveTo) {}
 	/** Lịch sử trưởng đơn vị theo từng phiên bản (cũ → mới), chỉ các phiên bản có chỉ định trưởng; dùng đối soát cạnh MANAGES. */
-	public List<HeadSpan> headSnapshot() {
+	public List<HeadSpan> headSnapshot(UUID tenantId) {
 		return jdbc.query("SELECT u.id, u.tenant_id, v.head_employee_id, v.effective_from, v.effective_to FROM org_units u "
-				+ "JOIN org_unit_versions v ON v.org_unit_id = u.id WHERE v.head_employee_id IS NOT NULL ORDER BY v.effective_from",
+				+ "JOIN org_unit_versions v ON v.org_unit_id = u.id WHERE u.tenant_id = ? AND v.head_employee_id IS NOT NULL ORDER BY v.effective_from",
 				(rs, n) -> new HeadSpan(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class),
-						rs.getObject(4, LocalDate.class), rs.getObject(5, LocalDate.class)));
+						rs.getObject(4, LocalDate.class), rs.getObject(5, LocalDate.class)), tenantId);
 	}
 
 	public record WorkSiteState(UUID id, UUID tenantId, String name, String address, java.math.BigDecimal lat,
 			java.math.BigDecimal lng, Integer radiusM, String status) {}
-	public List<WorkSiteState> workSiteSnapshot() {
-		return jdbc.query("SELECT id, tenant_id, name, address, lat, lng, radius_m, status FROM work_sites",
+	public List<WorkSiteState> workSiteSnapshot(UUID tenantId) {
+		return jdbc.query("SELECT id, tenant_id, name, address, lat, lng, radius_m, status FROM work_sites WHERE tenant_id = ?",
 				(rs, n) -> new WorkSiteState(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
-						rs.getString(4), rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getObject(7, Integer.class), rs.getString(8)));
+						rs.getString(4), rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getObject(7, Integer.class), rs.getString(8)), tenantId);
 	}
 }

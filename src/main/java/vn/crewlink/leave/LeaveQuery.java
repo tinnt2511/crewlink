@@ -23,4 +23,13 @@ public class LeaveQuery {
 				rs.getString(2), rs.getObject(3, LocalDate.class), rs.getObject(4, LocalDate.class), (Integer) rs.getObject(5));
 		return employeeId == null ? jdbc.query(sql, mapper, tenantId, to, from) : jdbc.query(sql, mapper, tenantId, to, from, employeeId);
 	}
+
+	/** Đơn nghỉ làm vắng mặt cả ngày đã duyệt ({@link LeaveKinds#ABSENCE}) của công ty, dạng {@link LeaveDecided}; cho job đối soát đồ thị. */
+	public List<LeaveDecided> absenceSnapshot(UUID tenantId) {
+		java.time.Instant now = java.time.Instant.now();
+		return jdbc.query("SELECT employee_id, kind, start_date, end_date FROM leave_requests WHERE tenant_id = ? AND status = 'APPROVED' AND kind = ANY (?)",
+				ps -> { ps.setObject(1, tenantId); ps.setArray(2, ps.getConnection().createArrayOf("varchar", LeaveKinds.ABSENCE.toArray())); },
+				(rs, n) -> new LeaveDecided(tenantId, rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, java.time.LocalDate.class),
+						rs.getObject(4, java.time.LocalDate.class), "APPROVED", now));
+	}
 }

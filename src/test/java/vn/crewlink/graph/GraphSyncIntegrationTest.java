@@ -55,7 +55,7 @@ class GraphSyncIntegrationTest extends AbstractIntegrationTest {
 	}
 	private <T> HttpEntity<T> auth(T body) { HttpHeaders h = new HttpHeaders(); h.setBearerAuth(token); return new HttpEntity<>(body, h); }
 	private Map<?, ?> reconcile() {
-		var response = rest.exchange("/api/graph/reconcile", HttpMethod.POST, auth(null), Map.class);
+		var response = rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(null), Map.class);
 		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
 		return response.getBody();
 	}

@@ -259,19 +259,19 @@ class RosterGraphIntegrationTest extends AbstractIntegrationTest {
 		awaitRostered(slot, 1);
 		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(count(
 				"MATCH (:Employee {id: $e})-[r:HAS_SKILL]->(:Skill {id: $s}) RETURN count(r)", Map.of("e", member.toString(), "s", skill.toString()))).isEqualTo(1));
-		var settle = rest.exchange("/api/graph/reconcile", HttpMethod.POST, auth(null), MAP); // hấp thụ lệch sẵn có từ test khác
+		var settle = rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(null), MAP); // hấp thụ lệch sẵn có từ test khác
 		assertThat(settle.getStatusCode()).isEqualTo(HttpStatus.OK);
 
 		try (var session = neo4j.session()) { // làm lệch: mất node ca (cùng các cạnh) và dư một ô ca không có trong Postgres
 			session.run("MATCH (sl:ShiftSlot {id: $id}) DETACH DELETE sl", Map.of("id", slot.toString())).consume();
 			session.run("CREATE (:ShiftSlot {id: $id, tenantId: $t, at: 1})", Map.of("id", UUID.randomUUID().toString(), "t", tenant.toString())).consume();
 		}
-		var repaired = rest.exchange("/api/graph/reconcile", HttpMethod.POST, auth(null), MAP);
+		var repaired = rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(null), MAP);
 		assertThat(repaired.getStatusCode()).isEqualTo(HttpStatus.OK);
 		assertThat(((Number) repaired.getBody().get("driftBefore")).intValue()).isGreaterThanOrEqualTo(1);
 		assertThat(count("MATCH (:Employee {id: $e})-[r:ROSTERED]->(:ShiftSlot {id: $id}) RETURN count(r)",
 				Map.of("e", member.toString(), "id", slot.toString()))).isEqualTo(1);
-		var clean = rest.exchange("/api/graph/reconcile", HttpMethod.POST, auth(null), MAP);
+		var clean = rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(null), MAP);
 		assertThat(((Number) clean.getBody().get("driftBefore")).intValue()).isZero();
 	}
 

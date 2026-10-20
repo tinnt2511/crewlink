@@ -66,7 +66,7 @@ Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint 
 | GET | `/tenants/{t}/roster/slots/{slotId}/replacements?absentEmployeeId&limit=5` | Top người thay: đủ `minLevel` mọi kỹ năng dây chuyền, không trùng ca và nghỉ ≥ `roster.min_rest_hours` so với mọi ca khác, `OT tháng + giờ ca ≤ roster.ot.monthly_cap_hours`, đang ACTIVE. Xếp theo OT tăng dần rồi tổng cấp kỹ năng giảm dần. |
 | GET | `/tenants/{t}/roster/swap-cycles?from&to&employeeId&maxLength=4&limit=20` | Chuỗi đổi ca vòng 2–4 người: mỗi người nhận ô ca của người kế tiếp và trả ô ca mình; mọi thành viên phải thỏa kỹ năng, trùng ca/nghỉ giữa ca (không tính ca mình trả), trần OT (chỉ tính phần giờ tăng thêm). |
 | GET | `/tenants/{t}/roster/skill-risks` | Kỹ năng "điểm đơn lẻ": `holders`, `lines`, `minQualifiedHolders` (số người đủ cấp ít nhất của một dây chuyền), `betweenness`, `singlePoint` (≤ 1 người đủ cấp). |
-| POST | `/reconcile` | `GRAPH_RECONCILE` (ADMIN): chạy đối soát ngay, trả `ReconcileReport`. |
+| POST | `/reconcile?tenantId=` | `GRAPH_RECONCILE` (ADMIN): đối soát một công ty (hoặc mọi công ty khi bỏ `tenantId`), trả `ReconcileReport` (xem mục 2e). |
 
 - Topology vòng được liệt kê bằng Cypher (3 pattern cố định cho k=2,3,4; người đầu có `id` nhỏ nhất để mỗi vòng một lần),
   ràng buộc từng người kiểm tra trong Java (`ShiftReplacementService.feasible`).
@@ -89,7 +89,7 @@ Trả `ApproverChain{orgUnitId, approvers[{level, orgUnitName, approverEmployeeI
   hiệu lực cho mỗi cặp (nhân viên, đơn vị) / (trưởng, đơn vị) — quay lại cùng một đơn vị làm khoảng cũ bị thay bởi khoảng mới nhất.
 - Dữ liệu mới được chiếu cho việc này: `MANAGES` (từ `OrgUnitChanged.headEmployeeId`; đổi trưởng đóng trưởng cũ), đóng `ASSIGNED_TO` đang mở khi có điều động
   mới (service không phát event cho bản ghi bị đóng), `ON_LEAVE`→`LeavePeriod` (từ `LeaveDecided`, chỉ `LeaveKinds.ABSENCE`; từ chối/hủy → `active=false`).
-  Đối soát phủ `MANAGES` (lịch sử trưởng từ `OrganizationQuery.headSnapshot()`); chưa phủ `ON_LEAVE` và `DELEGATES_TO` (cần snapshot ở leave/workflow, xem #79).
+  Đối soát phủ `MANAGES` (lịch sử trưởng từ `OrganizationQuery.headSnapshot()`).
 - Hiệu năng (test `ApproverChainIntegrationTest`): chuỗi 5 cấp trên cây 781 đơn vị / 5.000 nhân viên, p95 ≤ 50 ms (đo cả HTTP + JWT).
 
 ### 2d-ter. Phạm vi dữ liệu theo cây tổ chức (issue #54)
@@ -147,16 +147,20 @@ kèm `candidates` (mọi lượt gán hiệu lực, cụ thể nhất trước) 
 - **Phạm vi truy vết:** dòng chỉ dùng biến lương cơ bản/phụ cấp/tham số pháp lý truy được về công thức (không có cạnh tới bảng công); hồ sơ lương và tham số pháp lý chưa được mô hình hóa trong đồ thị. Đối soát đêm chưa phủ nhóm nút này (kỳ khóa bất biến, dựng lại bằng cách phát lại `PayrollRunLocked`).
 - Hiệu năng (test `PayslipLineageIntegrationTest`): truy vết một dòng trên đồ thị ~36.000 nút của một tháng 300 nhân viên, p95 ≤ 500 ms (đo cả HTTP + JWT).
 
-### 2e. Đối soát đêm (`GraphReconciliationService`)
-`@Scheduled` 02:15 (cấu hình `crewlink.graph.reconcile-cron`) và `POST /api/graph/reconcile` (`GRAPH_RECONCILE`). Quy trình:
-1. Dựng **tập khóa** node/cạnh từ snapshot Postgres (`RosterQuery.snapshot()`, `OrganizationQuery.orgUnitSnapshot()/workSiteSnapshot()`,
-   `EmployeeQuery.assignmentSnapshot()/employeeRefs()`) và tập khóa tương ứng trong Neo4j; `driftBefore` = kích thước hiệu đối xứng
-   (không bù trừ số lượng) + số node Employee mồ côi (có trong Neo4j, không còn trong Postgres).
-2. Áp lại snapshot bằng chính logic projector (idempotent), rồi xóa node/cạnh dư có `at` **cũ hơn mốc snapshot** — nên thứ do event mới hơn
-   tạo ra trong lúc đối soát không bị xóa nhầm. Node Employee có `at` (lần cuối bất kỳ event/đối soát chạm tới) để phân biệt.
-- Phủ: Skill, Line, ShiftSlot, OrgUnit, WorkSite; HAS_SKILL, REQUIRES, ROSTERED, WANTS_SWAP, PARENT_OF, ASSIGNED_TO, WORKS_AT, REPORTS_TO; Employee mồ côi.
-- Chưa phủ: PayComponent/FormulaVersion/DEPENDS_ON và DELEGATES_TO (payroll/workflow chưa có API snapshot công khai); node Employee thiếu trong
-  Neo4j không tính lệch vì node chỉ sinh khi nhân viên xuất hiện trong một quan hệ. Đối soát chạy toàn hệ thống, chưa tách theo tenant.
+### 2e. Đối soát (`GraphReconciliationService`) — theo từng công ty
+- **Chạy theo từng tenant:** `@Scheduled` 02:15 (`crewlink.graph.reconcile-cron`) lần lượt từng công ty (lỗi của một công ty được ghi log và không chặn các công ty còn lại; Neo4j không khả dụng thì dừng cả đêm).
+  `POST /api/graph/reconcile?tenantId=` (`GRAPH_RECONCILE`) đối soát một công ty (cần quyền COMPANY của công ty đó); bỏ `tenantId` thì chạy mọi công ty tuần tự và trả báo cáo tổng kèm `tenants[]`.
+  Mọi snapshot Postgres và mọi truy vấn/prune Neo4j đều lọc theo `tenantId`, nên snapshot nhỏ và không công ty nào bị đụng khi đối soát công ty khác.
+- **Quy trình mỗi công ty:**
+  1. Dựng **tập khóa** node/cạnh từ snapshot Postgres và tập khóa tương ứng trong Neo4j; `driftBefore` = kích thước hiệu đối xứng (không bù trừ số lượng) + node Employee mồ côi + chênh lệch số dòng truy vết.
+  2. Áp lại snapshot bằng chính logic projector (idempotent), rồi xóa node/cạnh dư có `at` **cũ hơn mốc snapshot** — thứ do event mới hơn tạo ra trong lúc đối soát không bị xóa nhầm.
+- **Phủ:** Skill, Line, ShiftSlot, OrgUnit, WorkSite, Policy, PayComponent, FormulaVersion, Variable; HAS_SKILL, REQUIRES, ROSTERED, WANTS_SWAP (active), PARENT_OF, MANAGES, ASSIGNED_TO, WORKS_AT, REPORTS_TO, HOLDS, APPLIES_TO,
+  OF, DEPENDS_ON (theo phiên bản mới nhất), DELEGATES_TO (kèm trạng thái thu hồi `active`), ON_LEAVE (đang hiệu lực); node Employee mồ côi.
+  Snapshot đến từ API công khai chỉ đọc: `PayrollGraphSnapshot.formulas` (mọi phiên bản công thức dạng `FormulaChanged`), `workflow.DelegationQuery.snapshot` (kể cả đã thu hồi), `LeaveQuery.absenceSnapshot`
+  (đơn nghỉ cả ngày đã duyệt dạng `LeaveDecided`). Ủy quyền mà tài khoản không gắn nhân viên không được kỳ vọng (projector bỏ qua). Kỳ nghỉ mồ côi (không còn đơn) bị gỡ, kể cả node `LeavePeriod`; tombstone `active=false` của đơn bị từ chối giữ nguyên.
+- **Đồ thị truy vết dòng lương** (kỳ khóa bất biến): so số dòng phiếu lương của từng kỳ khóa giữa Postgres (`PayrollGraphSnapshot.lockedRunLineCounts`) và Neo4j; kỳ **thiếu** dòng được dựng lại bằng `LineageProjector.rebuildRun`
+  (chính là cách backfill cho kỳ khóa trước khi có tính năng truy vết). Phần **dư** chỉ được đếm là lệch, không tự xóa (node truy vết không có `at` để phân biệt với thứ vừa dựng lúc khóa kỳ). Các tầng sâu hơn (ngày công, log, đơn) được dựng lại cùng kỳ chứ không so từng khóa.
+- Node Employee thiếu trong Neo4j không tính lệch vì node chỉ sinh khi nhân viên xuất hiện trong một quan hệ. Chưa đo "0 lệch" trên dữ liệu staging (cần môi trường thật).
 
 ### 2f. Event thanh toán & ủy quyền
 - `payroll.FormulaChanged` → `PayrollProjector`: `(:FormulaVersion {version, formula, refs, effectiveFrom, effectiveTo})-[:OF]->(:PayComponent {code, name, kind, version, refs})`
