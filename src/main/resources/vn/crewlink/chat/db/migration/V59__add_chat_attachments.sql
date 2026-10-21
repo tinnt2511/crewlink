@@ -1,4 +1,4 @@
--- Migration: V56__add_chat_attachments.sql
+-- Migration: V59__add_chat_attachments.sql
 -- Module: chat
 -- Tin IMAGE/FILE trỏ tới tệp trong stored_files (PRIVATE_SIGNED, gắn owner_module = 'CHAT', owner_record_id =
 -- conversation_id). file_name giữ tên gốc để hiển thị: storage làm sạch tên về ASCII nên "Báo cáo.pdf" thành

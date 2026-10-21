@@ -1,4 +1,4 @@
--- Migration: V53__seed_producer_templates.sql
+-- Migration: V57__seed_producer_templates.sql
 -- Module: notification
 -- Seed template producer mục 11 (submit/approve). Body dùng chr(36) tránh Flyway placeholder.
 

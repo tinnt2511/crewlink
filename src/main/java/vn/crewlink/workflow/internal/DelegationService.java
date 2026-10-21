@@ -20,14 +20,11 @@ class DelegationService {
 	private final WorkflowMapper mapper;
 	private final WorkflowAccess access;
 	private final NotificationService notifications;
-	DelegationService(DelegationRepository delegations, WorkflowMapper mapper, WorkflowAccess access,
-			NotificationService notifications) {
-		this.delegations = delegations; this.mapper = mapper; this.access = access;
-		this.notifications = notifications;
-  }
 	private final ApplicationEventPublisher events;
-	DelegationService(DelegationRepository delegations, WorkflowMapper mapper, WorkflowAccess access, ApplicationEventPublisher events) {
-		this.delegations = delegations; this.mapper = mapper; this.access = access; this.events = events;
+	DelegationService(DelegationRepository delegations, WorkflowMapper mapper, WorkflowAccess access,
+			NotificationService notifications, ApplicationEventPublisher events) {
+		this.delegations = delegations; this.mapper = mapper; this.access = access;
+		this.notifications = notifications; this.events = events;
 	}
 	@Transactional
 	DelegationResponse create(UUID tenantId, DelegationRequest request) {

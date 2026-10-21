@@ -1,4 +1,4 @@
--- Migration: V54__create_chat_schema.sql
+-- Migration: V58__create_chat_schema.sql
 -- Module: chat
 -- Chat 1-1 giữa hai tài khoản (users.id). Push đi qua module notification (template CHAT_MESSAGE),
 -- nên chat không giữ bảng FCM token riêng.
