@@ -135,6 +135,7 @@ effective dating; bản ghi đang hiệu lực không được chồng lấn th�
 | PUT | `/api/employees/positions/{id}` | `EMPLOYEE_WRITE` | `UpdatePositionRequest` |
 | DELETE | `/api/employees/positions/{id}` | `EMPLOYEE_WRITE` | — |
 | GET | `/api/employees/positions/{id}/staffing?atDate=...` | `EMPLOYEE_READ` | — |
+| GET | `/api/employees/positions/staffing?orgUnitId=...&atDate=...` | `EMPLOYEE_READ` | Định biên của mọi vị trí đọc được trong một lần gọi |
 | GET | `/api/employees/positions/job-levels` | `EMPLOYEE_READ` | — |
 | POST | `/api/employees/positions/job-levels` | `EMPLOYEE_WRITE` | `JobLevelRequest` |
 | PUT | `/api/employees/positions/job-levels/{id}` | `EMPLOYEE_WRITE` | `JobLevelRequest` |
@@ -355,6 +356,26 @@ Realtime qua WebSocket STOMP tại `ws://localhost:8088/ws`: gửi header
 `/app/chat.send|read|typing|recall`, nhận ở `/user/queue/chat.messages|recalled|read|typing|errors`.
 Chi tiết payload ở [Chat README](../src/main/java/vn/crewlink/chat/README.md).
 
+## Roster và đổi ca vòng
+Chi tiết DTO và quy tắc ở [Roster](../src/main/java/vn/crewlink/roster/README.md) và
+[Graph](../src/main/java/vn/crewlink/graph/README.md). Base path `/api/roster/tenants/{tenantId}`.
+
+| Method | Path | Quyền | Ghi chú |
+|---|---|---|---|
+| POST/GET | `/skills`, `/lines` | ROSTER_CONFIGURE / ROSTER_READ | kỹ năng, dây chuyền và yêu cầu cấp tối thiểu |
+| PUT | `/employees/{employeeId}/skills` | ROSTER_CONFIGURE | thay cả tập cấp kỹ năng |
+| POST/GET | `/slots`, `/slots?from&to` | ROSTER_CONFIGURE / ROSTER_READ | tối đa 63 ngày |
+| PUT | `/slots/{slotId}/members` | ROSTER_CONFIGURE | thay cả tập thành viên |
+| PUT | `/slots/{slotId}/min-members` | ROSTER_CONFIGURE | đặt số người tối thiểu của ô ca (0–100) |
+| POST/DELETE | `/swap-wants`, `/swap-wants/{id}` | ROSTER_SWAP | nguyện vọng nhận ca |
+| POST | `/swap-cycles/proposals` | ROSTER_SWAP | tạo đề xuất 2–4 người, `expiryHours` 1–168 (mặc định 24); graph xác minh trước khi lưu; 409 nếu không hợp lệ, 503 nếu Neo4j lỗi |
+| GET | `/swap-cycles/proposals`, `/swap-cycles/proposals/{id}` | ROSTER_READ | danh sách toàn công ty (quản lý); `?employeeId=` chỉ lấy đề xuất người đó tham gia (chính nhân viên hoặc quản lý) |
+| POST | `/swap-cycles/proposals/{id}/responses` | ROSTER_SWAP | `{employeeId, decision: ACCEPT\|REJECT, reason?}`; tất cả đồng ý thì đổi thành viên các ô ca |
+| POST | `/swap-cycles/proposals/{id}/cancel?employeeId=` | ROSTER_SWAP | chỉ người đề xuất |
+
+Trạng thái đề xuất: `PROPOSED`, `ACCEPTED`, `REJECTED`, `EXPIRED`, `CANCELLED`. Hết hạn được cập nhật khi đề xuất được đọc, phản hồi hoặc huỷ.
+Graph: `/api/graph/tenants/{t}/roster/slots/{slotId}/replacements`, `/roster/swap-cycles`, `/roster/skill-risks`, `/roster/cross-training`, `/roster/shortages?from&to`, `/policies/coverage?type&date=`, `/org/succession?date&leaveWithinDays=`, `/org/units/{unitId}/simulate-move?newParentId&date=`; `GET /api/graph/sync-latency`, `POST /api/graph/reconcile?tenantId=`.
+
 ## Health và tài liệu liên quan
 
 ```http
@@ -368,3 +389,7 @@ theo module nằm ở các README: [IAM](../src/main/java/vn/crewlink/iam/README
 [Storage](../src/main/java/vn/crewlink/storage/README.md),
 [Workflow](../src/main/java/vn/crewlink/workflow/README.md),
 [Chat](../src/main/java/vn/crewlink/chat/README.md).
+
+Chấm công bất thường: `GET /api/attendance/tenants/{t}/punches/anomalies?from&to&jumpMinutes=` (`ATTENDANCE_ADJUST`) trả `SAME_COORDINATES` và `SITE_JUMP`, không kèm tọa độ.
+
+Điều động gợi ý: `GET/PUT /api/roster/tenants/{t}/positions/{positionId}/requirements` (đọc `ROSTER_READ`, ghi `ROSTER_CONFIGURE`; PUT nhận `{minLevels: {skillId: 1..5}}`, thay toàn bộ), `GET /api/roster/tenants/{t}/employees/{id}/skills`, `GET /api/graph/tenants/{t}/org/positions/{positionId}/candidates?date&leaveWithinDays=14&limit=10` (`GRAPH_SCOPE_QUERY`).

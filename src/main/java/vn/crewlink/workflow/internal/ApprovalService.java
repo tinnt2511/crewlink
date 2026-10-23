@@ -60,13 +60,13 @@ class ApprovalService implements ApprovalGateway {
 		access.requireActorInTenant(WorkflowPermissions.WORKFLOW_READ, tenantId);
 		ApprovalRequest request = find(tenantId, id);
 		requireReader(request);
-		return mapper.toResponse(request);
+		return enrich(request);
 	}
 
 	@Transactional(readOnly = true)
 	List<ApprovalRequestResponse> list(UUID tenantId) {
 		access.requireCompany(WorkflowPermissions.WORKFLOW_READ, tenantId);
-		return requests.findByTenantIdOrderByCreatedAtDesc(tenantId).stream().map(mapper::toResponse).toList();
+		return requests.findByTenantIdOrderByCreatedAtDesc(tenantId).stream().map(this::enrich).toList();
 	}
 
 	@Transactional(readOnly = true)
@@ -132,6 +132,17 @@ class ApprovalService implements ApprovalGateway {
 					request.getTenantId(), delegate, "TASK_ASSIGNED",
 					params, data, null, stepKey + ":delegate:" + delegate, null));
 		}
+	}
+
+	private ApprovalRequestResponse enrich(ApprovalRequest request) {
+		ApprovalRequestResponse base = mapper.toResponse(request);
+		if (!request.getStatus().equals("PENDING")) return base;
+		ApprovalStep step = steps.findByFlowIdAndStepOrder(request.getFlowId(), request.getCurrentStep()).orElse(null);
+		if (step == null) return base;
+		UUID actor = access.userId(), approver = step.getApproverUserId();
+		boolean decidable = !actor.equals(request.getRequesterUserId()) && (actor.equals(approver)
+				|| delegations.active(request.getTenantId(), approver, actor, LocalDate.now()).isPresent());
+		return base.withApprover(approver, decidable);
 	}
 
 	private ApprovalRequest find(UUID tenantId, UUID id) {

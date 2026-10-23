@@ -80,6 +80,25 @@ class PositionService {
 				Math.max(0, p.getHeadcount() - occupied), Math.max(0, occupied - p.getHeadcount()));
 	}
 
+	/** Định biên của mọi vị trí đọc được (có thể lọc theo đơn vị) tại một ngày, bằng một truy vấn đếm thay vì gọi từng vị trí. */
+	@Transactional(readOnly = true)
+	List<StaffingResponse> staffingAll(UUID orgUnitId, LocalDate atDate) {
+		LocalDate date = atDate == null ? LocalDate.now() : atDate;
+		java.util.Map<UUID, Integer> occupiedBy = new java.util.HashMap<>();
+		jdbc.query("""
+				SELECT position_id, COUNT(DISTINCT employee_id) AS occupied FROM employee_assignments
+				WHERE position_id IS NOT NULL AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)
+				GROUP BY position_id
+				""", rs -> { occupiedBy.put(rs.getObject("position_id", UUID.class), rs.getInt("occupied")); }, date, date);
+		return (orgUnitId == null ? positions.findAll() : positions.findByOrgUnitId(orgUnitId)).stream()
+				.filter(p -> access.canReadUnit("EMPLOYEE_READ", p.getOrgUnitId()))
+				.map(p -> {
+					int occupied = occupiedBy.getOrDefault(p.getId(), 0);
+					return new StaffingResponse(p.getId(), date, p.getHeadcount(), occupied,
+							Math.max(0, p.getHeadcount() - occupied), Math.max(0, occupied - p.getHeadcount()));
+				}).toList();
+	}
+
 	@Transactional(readOnly = true)
 	List<JobLevelResponse> listJobLevels() { return levels.findAll().stream().map(mapper::level).toList(); }
 
@@ -140,6 +159,12 @@ class PositionController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@PreAuthorize("hasAuthority('" + EMPLOYEE_WRITE + "')")
 	void delete(@PathVariable UUID id) { service.delete(id); }
+
+	@GetMapping("/staffing")
+	@PreAuthorize("hasAuthority('" + EMPLOYEE_READ + "')")
+	List<StaffingResponse> staffingAll(@RequestParam(required = false) UUID orgUnitId, @RequestParam(required = false) LocalDate atDate) {
+		return service.staffingAll(orgUnitId, atDate);
+	}
 
 	@GetMapping("/{id}/staffing")
 	@PreAuthorize("hasAuthority('" + EMPLOYEE_READ + "')")

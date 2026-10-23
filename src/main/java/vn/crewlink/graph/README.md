@@ -74,6 +74,8 @@ Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint 
 | GET | `/tenants/{t}/roster/slots/{slotId}/replacements?absentEmployeeId&limit=5` | Top người thay: đủ `minLevel` mọi kỹ năng dây chuyền, không trùng ca và nghỉ ≥ `roster.min_rest_hours` so với mọi ca khác, `OT tháng + giờ ca ≤ roster.ot.monthly_cap_hours`, đang ACTIVE. Xếp theo OT tăng dần rồi tổng cấp kỹ năng giảm dần. |
 | GET | `/tenants/{t}/roster/swap-cycles?from&to&employeeId&maxLength=4&limit=20` | Chuỗi đổi ca vòng 2–4 người: mỗi người nhận ô ca của người kế tiếp và trả ô ca mình; mọi thành viên phải thỏa kỹ năng, trùng ca/nghỉ giữa ca (không tính ca mình trả), trần OT (chỉ tính phần giờ tăng thêm). |
 | GET | `/tenants/{t}/roster/skill-risks` | Kỹ năng "điểm đơn lẻ": `holders`, `lines`, `minQualifiedHolders` (số người đủ cấp ít nhất của một dây chuyền), `betweenness`, `singlePoint` (≤ 1 người đủ cấp). |
+| GET | `/tenants/{t}/roster/cross-training` | Gợi ý đào tạo chéo: người đã đủ mọi kỹ năng còn lại của một dây chuyền và chỉ thiếu đúng một cấp ở một kỹ năng; kỹ năng `singlePoint` xếp trước. Chỉ tính người ACTIVE. |
+| GET | `/tenants/{t}/roster/shortages?from&to` | Dự báo thiếu người theo ca (tối đa 63 ngày): ô ca có `minMembers` > 0 mà số người xếp trừ người nghỉ phép đã duyệt (loại làm vắng cả ngày) hoặc không còn ACTIVE vẫn thấp hơn mức tối thiểu. Chỉ dùng dữ liệu Postgres (`RosterQuery`, `LeaveQuery`), không phụ thuộc độ trễ Neo4j. |
 | POST | `/reconcile?tenantId=` | `GRAPH_RECONCILE` (ADMIN): đối soát một công ty (hoặc mọi công ty khi bỏ `tenantId`), trả `ReconcileReport` (xem mục 2e). |
 
 - Topology vòng được liệt kê bằng Cypher (3 pattern cố định cho k=2,3,4; người đầu có `id` nhỏ nhất để mỗi vòng một lần),
@@ -129,6 +131,12 @@ Trả `ApproverChain{orgUnitId, approvers[{level, orgUnitName, approverEmployeeI
 
 ### 2d-quinquies. Chính sách theo cấp (issue #57, #78)
 `GET /api/graph/tenants/{t}/policies/resolve?employeeId&type&date=` (`GRAPH_POLICY_QUERY`, ADMIN/HR): chính sách cụ thể nhất — cá nhân > vị trí > đơn vị gần nhất (đi lên `PARENT_OF`) > công ty —
+
+`GET /api/graph/tenants/{t}/policies/coverage?type&date=` (`GRAPH_POLICY_QUERY`, ADMIN/HR): phủ chính sách một loại tại một ngày — số nhân viên ACTIVE theo cấp của chính sách thắng (`byLevel`: EMPLOYEE, POSITION, ORG_UNIT, TENANT), số người chưa có chính sách nào (`uncovered`) và tối đa 200 mã trong `uncoveredEmployeeIds`. Tính bằng ba truy vấn hàng loạt, cùng thứ tự ưu tiên với `resolve`.
+
+`GET /api/graph/tenants/{t}/org/succession?date=&leaveWithinDays=30` (`GRAPH_SCOPE_QUERY`, ADMIN/HR, phạm vi công ty): rủi ro kế nhiệm quản lý — đơn vị không có trưởng (`NO_HEAD`), trưởng không còn ACTIVE (`HEAD_INACTIVE`) hoặc trưởng có nghỉ phép đã duyệt trong `leaveWithinDays` ngày tới (`HEAD_ON_LEAVE`, kèm `leaveFrom`/`leaveTo`). Mỗi dòng có tối đa 5 ứng viên: trưởng các đơn vị con trực tiếp trước (`CHILD_UNIT_HEAD`), rồi thành viên đơn vị theo ngày vào làm cũ nhất (`MEMBER`). Đồ thị chưa lưu cấp bậc hay ngày nghỉ việc dự kiến nên đây chỉ là gợi ý.
+
+`GET /api/graph/tenants/{t}/org/units/{unitId}/simulate-move?newParentId=&date=` (`GRAPH_SCOPE_QUERY`, chỉ đọc): mô phỏng chuyển đơn vị sang đơn vị cha mới (bỏ `newParentId` = đưa lên gốc). Trả số đơn vị và nhân viên bị chuyển, danh sách trưởng sẽ **mất** (`losing`) và **được thêm** (`gaining`) phạm vi nhìn thấy nhóm này, kèm đơn vị tổ tiên gây ra thay đổi. Từ chối (400) khi chuyển vào chính nó hoặc đơn vị con. Chưa tính chuỗi người duyệt, chính sách gán theo đơn vị hay quyền theo vai trò. Truy vấn Cypher chưa chạy với Neo4j thật; logic tính đã có unit test.
 kèm `candidates` (mọi lượt gán hiệu lực, cụ thể nhất trước) với `level`, `targetId`, `depth`, `assignmentId`, `effectiveFrom/To` làm nguồn gốc. 404 nếu không có chính sách nào.
 - Mô hình: `(:Policy)-[:APPLIES_TO {assignmentId, level, effectiveFrom, effectiveTo}]->(:Employee|:Position|:OrgUnit|:Company)`, `(:Employee)-[:HOLDS {assignmentId, effectiveFrom, effectiveTo}]->(:Position)`.
   `PolicyChanged` mang trạng thái đầy đủ nên cạnh được thay thế cả tập; `HOLDS` một cạnh cho mỗi điều động như `ASSIGNED_TO` (điều động mới đóng cạnh đang mở).
@@ -209,3 +217,5 @@ SET r.assignmentId = $assignmentId, ..., r.at = $at
 
 API dùng chung/settings/upgrade thuộc `vn.crewlink.platform`, thay cho các
 package shared/setting/upgrade trước đây. Xem [Platform](../platform/README.md).
+
+`GET /api/graph/tenants/{t}/org/positions/{positionId}/candidates?date=&leaveWithinDays=14&limit=10` (`GRAPH_SCOPE_QUERY`): gợi ý điều động vào vị trí. Ứng viên là nhân viên ACTIVE, chưa giữ vị trí, đạt mọi kỹ năng tối thiểu đã khai báo ở roster và không có nghỉ phép vắng mặt trong `leaveWithinDays` ngày; xếp theo tổng cấp vượt yêu cầu rồi ngày vào làm. Vị trí chưa khai báo yêu cầu trả `requirementsConfigured=false` và không có ứng viên. Tính từ Postgres (không qua Neo4j). Chưa tính trần làm thêm, khoảng cách đơn vị, nguyện vọng.

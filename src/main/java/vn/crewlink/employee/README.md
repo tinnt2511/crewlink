@@ -139,6 +139,7 @@ Cấp bậc/title/headcount có thể cập nhật. Headcount phải >= 1.
 | GET, POST | `/api/employees/positions` | EMPLOYEE_READ / EMPLOYEE_WRITE | POST: orgUnitId, jobLevelId, title, headcount (mặc định 1); GET lọc orgUnitId tùy chọn |
 | GET, PUT, DELETE | `/api/employees/positions/{id}` | EMPLOYEE_READ / EMPLOYEE_WRITE | PUT: jobLevelId, title, headcount |
 | GET | `/api/employees/positions/{id}/staffing?atDate=YYYY-MM-DD` | EMPLOYEE_READ | positionId, atDate, headcount, occupied, vacant, overstaffed |
+| GET | `/api/employees/positions/staffing?orgUnitId=&atDate=` | EMPLOYEE_READ | danh sách như trên cho mọi vị trí đọc được (lọc theo đơn vị nếu có) |
 | GET, POST | `/api/employees/positions/job-levels` | EMPLOYEE_READ / EMPLOYEE_WRITE | POST: code, name, rank >= 0 |
 | PUT, DELETE | `/api/employees/positions/job-levels/{id}` | EMPLOYEE_WRITE | PUT: code hiện tại, name, rank |
 

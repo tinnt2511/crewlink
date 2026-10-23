@@ -41,13 +41,20 @@ Tất cả có `tenantId` và `occurredAt`; event mang **trọn tập con** đ�
 | POST | `/lines` | ROSTER_CONFIGURE | `{code, name, requirements:[{skillId,minLevel}]}` |
 | GET | `/lines` | ROSTER_READ | |
 | PUT | `/employees/{employeeId}/skills` | ROSTER_CONFIGURE | `{levels:{skillId:level}}` thay cả tập |
-| POST | `/slots` | ROSTER_CONFIGURE | `{lineId, workDate, startAt, endAt, memberIds}` |
+| POST | `/slots` | ROSTER_CONFIGURE | `{lineId, workDate, startAt, endAt, memberIds, minMembers?}` (`minMembers` 0–100, 0 = chưa đặt số người tối thiểu) |
 | PUT | `/slots/{slotId}/members` | ROSTER_CONFIGURE | `{memberIds}` thay cả tập |
+| PUT | `/slots/{slotId}/min-members` | ROSTER_CONFIGURE | `{minMembers}` đặt số người tối thiểu của ô ca (migration `V61`) |
 | GET | `/slots?from&to` | ROSTER_READ | tối đa 63 ngày |
 | POST | `/swap-wants` | ROSTER_SWAP | `{employeeId, slotId}`; quản lý công ty hoặc chính nhân viên (SELF) |
 | DELETE | `/swap-wants/{id}` | ROSTER_SWAP | rút nguyện vọng → 204 |
+| POST | `/swap-cycles/proposals` | ROSTER_SWAP | `{proposerEmployeeId, steps:[{employeeId,givesSlotId,receivesSlotId}], expiryHours?}`; 2–4 người |
+| GET | `/swap-cycles/proposals[/{id}]` | ROSTER_READ | xem người tham gia, ca nhường/nhận, trạng thái, thời hạn và lý do; danh sách nhận `?employeeId=` để chỉ lấy đề xuất người đó tham gia (chính nhân viên hoặc quản lý công ty) |
+| POST | `/swap-cycles/proposals/{id}/responses` | ROSTER_SWAP | `{employeeId, decision: ACCEPT\|REJECT, reason?}` |
+| POST | `/swap-cycles/proposals/{id}/cancel?employeeId=...` | ROSTER_SWAP | người đề xuất huỷ |
 
 Mọi thay đổi ghi audit (`ROSTER_*`).
+
+Đề xuất bắt đầu ở `PROPOSED`, hết hạn thành `EXPIRED`; từ chối thành `REJECTED`; chỉ khi tất cả người tham gia đồng ý mới giao dịch nguyên tử thành viên các ô ca và thành `ACCEPTED`. Trước khi ghi, hệ thống yêu cầu read model Neo4j xác minh kỹ năng, trùng ca, nghỉ tối thiểu và trần OT. Neo4j lỗi hoặc chưa đồng bộ trả lỗi rõ ràng, không được coi là hợp lệ.
 
 ## V. Đồ thị
 Event được `graph.internal.RosterProjector` chiếu thành `(:Skill)`, `(:Line)-[:REQUIRES {minLevel}]->(:Skill)`,
@@ -57,3 +64,7 @@ Event được `graph.internal.RosterProjector` chiếu thành `(:Skill)`, `(:Li
 ## VI. Kiểm thử
 `RosterGraphIntegrationTest` (package `vn.crewlink.graph`) đi qua REST roster → event → Neo4j → truy vấn gợi ý:
 `./mvnw test -Dtest=RosterGraphIntegrationTest`.
+
+## Kỹ năng tối thiểu theo vị trí
+
+`V62__roster_position_requirements.sql`. `GET/PUT /api/roster/tenants/{t}/positions/{positionId}/requirements`: HR khai báo cấp kỹ năng tối thiểu để đảm nhiệm một vị trí (PUT thay toàn bộ, `{minLevels: {skillId: 1..5}}`, rỗng = bỏ yêu cầu). Chỉ lưu `position_id`, không khóa ngoại sang bảng `positions` của module employee; vị trí được kiểm tra thuộc công ty qua `EmployeeQuery.position`. `GET /employees/{id}/skills` đọc cấp kỹ năng hiện tại (nhân viên xem được của chính mình). `RosterQuery.skillLevels/positionRequirements` cho module graph.

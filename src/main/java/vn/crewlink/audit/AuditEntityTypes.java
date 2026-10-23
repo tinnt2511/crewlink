@@ -29,6 +29,7 @@ public final class AuditEntityTypes {
 	public static final String ROSTER_SKILL = "ROSTER_SKILL";
 	public static final String ROSTER_LINE = "ROSTER_LINE";
 	public static final String ROSTER_SKILL_PROFILE = "ROSTER_SKILL_PROFILE";
+	public static final String ROSTER_POSITION_REQUIREMENT = "ROSTER_POSITION_REQUIREMENT";
 	public static final String ROSTER_SLOT = "ROSTER_SLOT";
 	public static final String ROSTER_SWAP_WANT = "ROSTER_SWAP_WANT";
 

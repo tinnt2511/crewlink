@@ -63,7 +63,7 @@ không chứa lý do ủy quyền.
 | GET | `/flows/{id}` | `WORKFLOW_READ` + COMPANY scope | Chi tiết cả người duyệt theo thứ tự. |
 | PUT | `/flows/{id}/activate` | `WORKFLOW_CONFIGURE` + COMPANY scope | Kích hoạt từ `effectiveFrom`. |
 | GET/POST | `/requests` | `WORKFLOW_READ` / `WORKFLOW_SUBMIT` + scope tenant | Liệt kê/gửi tài liệu. |
-| GET | `/requests/{id}` | `WORKFLOW_READ` + quyền xem request | Chi tiết trạng thái hiện tại. |
+| GET | `/requests/{id}` | `WORKFLOW_READ` + quyền xem request | Chi tiết trạng thái hiện tại. Phản hồi (cả danh sách) có thêm `currentApproverUserId` và `canDecide` (người đang đăng nhập duyệt được cấp hiện tại, trực tiếp hoặc qua ủy quyền). |
 | GET | `/requests/{id}/history` | `WORKFLOW_READ` + quyền xem request | Lịch sử người duyệt, thời điểm, ý kiến. |
 | POST | `/requests/{id}/decisions` | `WORKFLOW_APPROVE` + người duyệt hiện tại/ủy quyền | `APPROVED` hoặc `REJECTED`, ý kiến. |
 | GET/POST | `/delegations` | `WORKFLOW_DELEGATE` + scope tenant | Ủy quyền của tôi/tạo ủy quyền. |

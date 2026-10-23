@@ -80,6 +80,7 @@ class RosterSlot extends BaseEntity {
 	@CollectionTable(name = "roster_slot_members", joinColumns = @JoinColumn(name = "slot_id"))
 	@Column(name = "employee_id")
 	private Set<UUID> members = new HashSet<>();
+	@Column(name = "min_members", nullable = false) private int minMembers;
 	protected RosterSlot() {}
 	RosterSlot(UUID tenantId, UUID lineId, LocalDate workDate, Instant startAt, Instant endAt, Set<UUID> members) {
 		this.tenantId = tenantId; this.lineId = lineId; this.workDate = workDate; this.startAt = startAt; this.endAt = endAt;
@@ -91,6 +92,8 @@ class RosterSlot extends BaseEntity {
 	Instant getStartAt() { return startAt; }
 	Instant getEndAt() { return endAt; }
 	Set<UUID> getMembers() { return members; }
+	int getMinMembers() { return minMembers; }
+	void setMinMembers(int minMembers) { this.minMembers = minMembers; }
 	void replaceMembers(Set<UUID> next) { members.clear(); members.addAll(next); }
 }
 

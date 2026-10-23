@@ -45,6 +45,11 @@ class ShiftReplacementController {
 	@PreAuthorize("hasAuthority('" + GRAPH_ROSTER_QUERY + "')")
 	List<SkillRisk> skillRisks(@PathVariable UUID tenantId) { return risks.report(tenantId); }
 
+	/** Gợi ý đào tạo chéo: người chỉ thiếu đúng một cấp ở một kỹ năng để đủ điều kiện một dây chuyền; kỹ năng điểm đơn lẻ xếp trước. */
+	@GetMapping("/tenants/{tenantId}/roster/cross-training")
+	@PreAuthorize("hasAuthority('" + GRAPH_ROSTER_QUERY + "')")
+	List<CrossTrainingSuggestion> crossTraining(@PathVariable UUID tenantId) { return risks.crossTraining(tenantId); }
+
 	@GetMapping("/sync-latency")
 	@PreAuthorize("hasAuthority('" + GRAPH_RECONCILE + "')")
 	SyncLatencyService.SyncLatency syncLatency(@RequestParam(defaultValue = "60") int minutes) { return latency.latency(minutes); }

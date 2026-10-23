@@ -19,6 +19,7 @@ import vn.crewlink.graph.GraphPermissions;
 import vn.crewlink.iam.DataScopeService;
 import vn.crewlink.platform.SettingService;
 import vn.crewlink.roster.RosterSettings;
+import vn.crewlink.roster.SwapCycleValidation;
 
 /**
  * Gợi ý người thay ca và tìm chuỗi đổi ca vòng 2–4 người trên read model Neo4j.
@@ -154,11 +155,48 @@ class ShiftReplacementService {
 					EmployeeQuery.Summary s = names.get(UUID.fromString(members.get(i)));
 					steps.add(new SwapStep(s.id(), s.code(), s.fullName(), UUID.fromString(gives.get(i)), UUID.fromString(gives.get((i + 1) % gives.size()))));
 				}
+
 				found.add(new SwapCycle(members.size(), steps));
 				if (found.size() == limit) break;
 			}
 		}
 		return found;
+	}
+
+	SwapCycleValidation.Result validate(UUID tenantId, List<SwapCycleValidation.Step> requested) {
+		if (requested.size() < 2 || requested.size() > 4) return new SwapCycleValidation.Result(false, List.of("Chu kỳ phải có 2 đến 4 người"));
+		Set<String> slotIds = new HashSet<>(), employeeIds = new HashSet<>();
+		List<String> members = new ArrayList<>(), gives = new ArrayList<>();
+		for (var step : requested) {
+			String employee = step.employeeId().toString(), give = step.givesSlotId().toString();
+			if (!employeeIds.add(employee) || !slotIds.add(give)) return new SwapCycleValidation.Result(false, List.of("Nhân viên và ô ca phải là duy nhất"));
+			slotIds.add(step.receivesSlotId().toString());
+			members.add(employee); gives.add(give);
+		}
+		Map<String, Slot> rosterSlots = new HashMap<>();
+		for (Record r : neo4j.read(SLOT_DATA, Map.of("tenantId", tenantId.toString(), "ids", new ArrayList<>(slotIds))))
+			rosterSlots.put(r.get("id").asString(), slot(r));
+		Map<String, Person> people = new HashMap<>();
+		for (Record r : neo4j.read(EMPLOYEE_DATA, Map.of("tenantId", tenantId.toString(), "ids", new ArrayList<>(employeeIds))))
+			people.put(r.get("id").asString(), person(r));
+		List<String> reasons = new ArrayList<>();
+		for (int i = 0; i < requested.size(); i++) {
+			var step = requested.get(i);
+			String receive = step.receivesSlotId().toString();
+			if (!receive.equals(requested.get((i + 1) % requested.size()).givesSlotId().toString()))
+				reasons.add("Các ô ca không tạo thành vòng khép kín");
+			Person person = people.get(step.employeeId().toString());
+			Slot give = rosterSlots.get(step.givesSlotId().toString()), received = rosterSlots.get(receive);
+			if (person == null || give == null || received == null) reasons.add("Dữ liệu nhân viên hoặc ô ca chưa có trên đồ thị");
+			else if (!person.rosterIds().contains(step.givesSlotId().toString())) reasons.add("Nhân viên không đang giữ ô ca được nhường");
+		}
+		if (reasons.isEmpty()) {
+			int cap = settings.getTenantSetting(tenantId, RosterSettings.OT_MONTHLY_CAP_HOURS);
+			long rest = settings.getTenantSetting(tenantId, RosterSettings.MIN_REST_HOURS) * 3600L;
+			if (!feasible(members, gives, rosterSlots, people, cap, rest))
+				reasons.add("Không đạt kỹ năng, thời gian nghỉ, không trùng ca hoặc trần OT");
+		}
+		return new SwapCycleValidation.Result(reasons.isEmpty(), List.copyOf(reasons));
 	}
 
 	record Slot(long startAt, long endAt, double hours, String date, Map<String, Integer> requirements) {}

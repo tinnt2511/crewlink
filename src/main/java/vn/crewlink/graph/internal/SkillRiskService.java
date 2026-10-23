@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.neo4j.driver.Record;
 import org.springframework.stereotype.Service;
+import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.graph.GraphPermissions;
 import vn.crewlink.iam.DataScopeService;
 
@@ -32,9 +33,43 @@ class SkillRiskService {
 	private static final String SKILL_HOLDERS = "MATCH (e:Employee {tenantId: $tenantId})-[:HAS_SKILL]->(s:Skill {tenantId: $tenantId}) RETURN e.id AS a, s.id AS b";
 	private static final String SKILL_LINES = "MATCH (l:Line {tenantId: $tenantId})-[:REQUIRES]->(s:Skill {tenantId: $tenantId}) RETURN l.id AS a, s.id AS b";
 
+	/** Người đã đủ mọi kỹ năng còn lại của dây chuyền và chỉ thiếu đúng một cấp ở kỹ năng này: đào tạo thêm một cấp là thành người đủ điều kiện. */
+	private static final String ONE_LEVEL_SHORT = """
+			MATCH (l:Line {tenantId: $tenantId})-[r:REQUIRES]->(s:Skill {tenantId: $tenantId})
+			MATCH (e:Employee {tenantId: $tenantId})-[h:HAS_SKILL]->(s) WHERE h.level = r.minLevel - 1
+			  AND NOT EXISTS {
+			    MATCH (l)-[r2:REQUIRES]->(s2:Skill) WHERE s2.id <> s.id
+			    AND NOT EXISTS { MATCH (e)-[h2:HAS_SKILL]->(s2) WHERE h2.level >= r2.minLevel }
+			  }
+			RETURN l.id AS lineId, l.name AS lineName, s.id AS skillId, s.code AS skillCode, s.name AS skillName,
+			       r.minLevel AS requiredLevel, e.id AS employeeId
+			""";
 	private final Neo4jReader neo4j;
 	private final DataScopeService scopes;
-	SkillRiskService(Neo4jReader neo4j, DataScopeService scopes) { this.neo4j = neo4j; this.scopes = scopes; }
+	private final EmployeeQuery employees;
+	SkillRiskService(Neo4jReader neo4j, DataScopeService scopes, EmployeeQuery employees) { this.neo4j = neo4j; this.scopes = scopes; this.employees = employees; }
+
+	/** Gợi ý đào tạo chéo: kỹ năng điểm đơn lẻ trước, mỗi dòng là một người cần tăng thêm đúng một cấp để đủ điều kiện một dây chuyền. */
+	List<CrossTrainingSuggestion> crossTraining(UUID tenantId) {
+		scopes.requireCompany(GraphPermissions.GRAPH_ROSTER_QUERY, tenantId);
+		Map<UUID, Boolean> singlePoint = new HashMap<>();
+		report(tenantId).forEach(r -> singlePoint.put(r.skillId(), r.singlePoint()));
+		List<Record> rows = neo4j.read(ONE_LEVEL_SHORT, Map.of("tenantId", tenantId.toString()));
+		Map<UUID, EmployeeQuery.Summary> people = new HashMap<>();
+		employees.summaries(rows.stream().map(r -> UUID.fromString(r.get("employeeId").asString())).collect(java.util.stream.Collectors.toSet()))
+				.forEach(s -> { if ("ACTIVE".equals(s.status()) && tenantId.equals(s.tenantId())) people.put(s.id(), s); });
+		List<CrossTrainingSuggestion> result = new ArrayList<>();
+		for (Record r : rows) {
+			var person = people.get(UUID.fromString(r.get("employeeId").asString()));
+			if (person == null) continue;
+			UUID skillId = UUID.fromString(r.get("skillId").asString());
+			int required = r.get("requiredLevel").asInt();
+			result.add(new CrossTrainingSuggestion(skillId, r.get("skillCode").asString(), r.get("skillName").asString(), singlePoint.getOrDefault(skillId, false),
+					UUID.fromString(r.get("lineId").asString()), r.get("lineName").asString(null), required, required - 1, person.id(), person.code(), person.fullName()));
+		}
+		result.sort(Comparator.comparing(CrossTrainingSuggestion::singlePoint).reversed().thenComparing(CrossTrainingSuggestion::skillCode).thenComparing(CrossTrainingSuggestion::employeeCode));
+		return result;
+	}
 
 	List<SkillRisk> report(UUID tenantId) {
 		scopes.requireCompany(GraphPermissions.GRAPH_ROSTER_QUERY, tenantId);

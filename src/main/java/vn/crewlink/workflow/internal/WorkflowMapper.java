@@ -9,6 +9,8 @@ import org.mapstruct.Mapping;
 interface WorkflowMapper {
 	@Mapping(target = "approverUserIds", source = "approverUserIds")
 	FlowResponse toResponse(ApprovalFlow flow, List<UUID> approverUserIds);
+	@Mapping(target = "currentApproverUserId", ignore = true)
+	@Mapping(target = "canDecide", ignore = true)
 	ApprovalRequestResponse toResponse(ApprovalRequest request);
 	DecisionResponse toResponse(ApprovalDecision decision);
 	DelegationResponse toResponse(ApprovalDelegation delegation);

@@ -152,3 +152,7 @@ Test: `ManualPunchIntegrationTest` (quyền, lý do, giờ tương lai, nhập t
 | GET | `/api/kiosk/qr` | không JWT, `X-Kiosk-Key` |
 
 Test: `QrTokenTest` (cửa sổ, hết hạn, giả mạo, xoay version — không cần Docker) và `SiteChannelIntegrationTest`.
+
+## Tín hiệu chấm công bất thường
+
+`GET /api/attendance/tenants/{t}/punches/anomalies?from&to&jumpMinutes=10` (`ATTENDANCE_ADJUST`, ADMIN/HR, phạm vi công ty, tối đa 32 ngày). Chỉ dùng dữ liệu đã có, **không lưu thêm thiết bị hay vị trí**. Hai tín hiệu: `SAME_COORDINATES` (nhiều nhân viên chấm GPS trong 2 phút với tọa độ trùng khít từng chữ số, thường là cùng một máy hoặc vị trí giả) và `SITE_JUMP` (một nhân viên chấm ở hai công trình cách nhau chưa tới `jumpMinutes` phút). Đây là tín hiệu để hỏi lại, không phải kết luận; kết quả không trả tọa độ, log đã hủy bị loại. Chưa phát hiện được chấm hộ bằng máy khác nhau hay chung thiết bị, vì cần định danh thiết bị mà hệ thống cố ý không lưu.

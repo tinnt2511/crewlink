@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import vn.crewlink.roster.RosterQuery;
 import static vn.crewlink.roster.RosterPermissions.ROSTER_CONFIGURE;
 import static vn.crewlink.roster.RosterPermissions.ROSTER_READ;
 import static vn.crewlink.roster.RosterPermissions.ROSTER_SWAP;
@@ -24,7 +25,9 @@ import static vn.crewlink.roster.RosterPermissions.ROSTER_SWAP;
 @RequestMapping("/api/roster/tenants/{tenantId}")
 class RosterController {
 	private final RosterService service;
-	RosterController(RosterService service) { this.service = service; }
+	private final SwapCycleService swapCycles;
+	private final PositionRequirementService positionRequirements;
+	RosterController(RosterService service, SwapCycleService swapCycles, PositionRequirementService positionRequirements) { this.service = service; this.swapCycles = swapCycles; this.positionRequirements = positionRequirements; }
 
 	@PostMapping("/skills")
 	@ResponseStatus(HttpStatus.CREATED)
@@ -49,6 +52,20 @@ class RosterController {
 	EmployeeSkillsView setSkills(@PathVariable UUID tenantId, @PathVariable UUID employeeId,
 			@Valid @RequestBody EmployeeSkillsRequest request) { return service.setEmployeeSkills(tenantId, employeeId, request); }
 
+	@GetMapping("/employees/{employeeId}/skills")
+	@PreAuthorize("hasAuthority('" + ROSTER_READ + "')")
+	EmployeeSkillsView skills(@PathVariable UUID tenantId, @PathVariable UUID employeeId) { return positionRequirements.employeeSkills(tenantId, employeeId); }
+
+	@GetMapping("/positions/{positionId}/requirements")
+	@PreAuthorize("hasAuthority('" + ROSTER_READ + "')")
+	List<RosterQuery.PositionRequirement> positionRequirements(@PathVariable UUID tenantId, @PathVariable UUID positionId) { return positionRequirements.get(tenantId, positionId); }
+
+	/** Thay toàn bộ kỹ năng tối thiểu của vị trí: {@code {"minLevels": {skillId: level}}}; rỗng = bỏ yêu cầu. */
+	@PutMapping("/positions/{positionId}/requirements")
+	@PreAuthorize("hasAuthority('" + ROSTER_CONFIGURE + "')")
+	List<RosterQuery.PositionRequirement> setPositionRequirements(@PathVariable UUID tenantId, @PathVariable UUID positionId,
+			@Valid @RequestBody PositionRequirementsRequest request) { return positionRequirements.replace(tenantId, positionId, request.minLevels()); }
+
 	@PostMapping("/slots")
 	@ResponseStatus(HttpStatus.CREATED)
 	@PreAuthorize("hasAuthority('" + ROSTER_CONFIGURE + "')")
@@ -58,6 +75,12 @@ class RosterController {
 	@PreAuthorize("hasAuthority('" + ROSTER_CONFIGURE + "')")
 	SlotView setMembers(@PathVariable UUID tenantId, @PathVariable UUID slotId, @Valid @RequestBody SlotMembersRequest request) {
 		return service.setSlotMembers(tenantId, slotId, request);
+	}
+
+	@PutMapping("/slots/{slotId}/min-members")
+	@PreAuthorize("hasAuthority('" + ROSTER_CONFIGURE + "')")
+	SlotView setMinMembers(@PathVariable UUID tenantId, @PathVariable UUID slotId, @Valid @RequestBody MinMembersRequest request) {
+		return service.setMinMembers(tenantId, slotId, request);
 	}
 
 	@GetMapping("/slots")
@@ -77,4 +100,37 @@ class RosterController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@PreAuthorize("hasAuthority('" + ROSTER_SWAP + "')")
 	void removeSwapWant(@PathVariable UUID tenantId, @PathVariable UUID id) { service.removeSwapWant(tenantId, id); }
+
+	@PostMapping("/swap-cycles/proposals")
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("hasAuthority('" + ROSTER_SWAP + "')")
+	SwapCycleProposalView proposeSwapCycle(@PathVariable UUID tenantId, @Valid @RequestBody SwapCycleProposalRequest request) {
+		return swapCycles.propose(tenantId, request);
+	}
+
+	@GetMapping("/swap-cycles/proposals")
+	@PreAuthorize("hasAuthority('" + ROSTER_READ + "')")
+	List<SwapCycleProposalView> swapCycleProposals(@PathVariable UUID tenantId, @RequestParam(required = false) UUID employeeId) {
+		return swapCycles.list(tenantId, employeeId);
+	}
+
+	@GetMapping("/swap-cycles/proposals/{proposalId}")
+	@PreAuthorize("hasAuthority('" + ROSTER_READ + "')")
+	SwapCycleProposalView swapCycleProposal(@PathVariable UUID tenantId, @PathVariable UUID proposalId) {
+		return swapCycles.get(tenantId, proposalId);
+	}
+
+	@PostMapping("/swap-cycles/proposals/{proposalId}/responses")
+	@PreAuthorize("hasAuthority('" + ROSTER_SWAP + "')")
+	SwapCycleProposalView respondSwapCycle(@PathVariable UUID tenantId, @PathVariable UUID proposalId,
+			@Valid @RequestBody SwapCycleResponseRequest request) {
+		return swapCycles.respond(tenantId, proposalId, request);
+	}
+
+	@PostMapping("/swap-cycles/proposals/{proposalId}/cancel")
+	@PreAuthorize("hasAuthority('" + ROSTER_SWAP + "')")
+	SwapCycleProposalView cancelSwapCycle(@PathVariable UUID tenantId, @PathVariable UUID proposalId,
+			@RequestParam UUID employeeId) {
+		return swapCycles.cancel(tenantId, proposalId, employeeId);
+	}
 }

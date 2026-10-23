@@ -82,6 +82,68 @@ class PolicyResolutionService {
 		return new PolicyResolution(winner.policyId(), type, winner.policyName(), value(values.get(winner.policyId().toString())), List.copyOf(candidates));
 	}
 
+	/** Số nhân viên ACTIVE theo cấp của chính sách thắng (hoặc chưa có chính sách nào), cùng danh sách người chưa có (tối đa {@value #UNCOVERED_LIMIT}). */
+	record PolicyCoverage(String type, LocalDate date, int activeEmployees, Map<String, Integer> byLevel, int uncovered, List<UUID> uncoveredEmployeeIds) {}
+	static final int UNCOVERED_LIMIT = 200;
+	private static final String EMPLOYEE_UNITS = """
+			MATCH (e:Employee {tenantId: $tenantId})-[a:ASSIGNED_TO]->(u:OrgUnit)
+			WHERE a.effectiveFrom <= $date AND (a.effectiveTo IS NULL OR a.effectiveTo > $date)
+			OPTIONAL MATCH (e)-[h:HOLDS]->(pos:Position) WHERE h.effectiveFrom <= $date AND (h.effectiveTo IS NULL OR h.effectiveTo > $date)
+			RETURN e.id AS employeeId, u.id AS unitId, pos.id AS positionId ORDER BY a.effectiveFrom DESC
+			""";
+	private static final String UNIT_ANCESTORS = """
+			MATCH path = (anc:OrgUnit)-[:PARENT_OF*0..12]->(u:OrgUnit {tenantId: $tenantId})
+			WHERE all(r IN relationships(path) WHERE r.effectiveFrom <= $date AND (r.effectiveTo IS NULL OR r.effectiveTo > $date))
+			RETURN u.id AS unitId, anc.id AS ancestorId
+			""";
+	private static final String POLICY_TARGETS = """
+			MATCH (p:Policy {tenantId: $tenantId, type: $type})-[r:APPLIES_TO]->(x)
+			WHERE x.tenantId = $tenantId AND r.effectiveFrom <= $date AND (r.effectiveTo IS NULL OR r.effectiveTo > $date)
+			RETURN r.level AS level, x.id AS targetId
+			""";
+
+	/** Phủ chính sách một loại tại một ngày, tính hàng loạt bằng ba truy vấn thay vì tra từng người. */
+	PolicyCoverage coverage(UUID tenantId, String type, LocalDate date) {
+		scopes.requireCompany(GraphPermissions.GRAPH_POLICY_QUERY, tenantId);
+		if (!PolicyTypes.ALL.contains(type)) throw new IllegalArgumentException("Loại chính sách không hợp lệ");
+		String tenant = tenantId.toString(), day = date.toString();
+		Map<String, Object> params = Map.of("tenantId", tenant, "type", type, "date", day);
+		java.util.Set<String> employeeTargets = new java.util.HashSet<>(), positionTargets = new java.util.HashSet<>(), unitTargets = new java.util.HashSet<>();
+		boolean tenantWide = false;
+		for (Record r : neo4j.read(POLICY_TARGETS, params)) {
+			String level = r.get("level").asString(), target = r.get("targetId").asString();
+			switch (level) {
+				case PolicyTargetTypes.EMPLOYEE -> employeeTargets.add(target);
+				case PolicyTargetTypes.POSITION -> positionTargets.add(target);
+				case PolicyTargetTypes.ORG_UNIT -> unitTargets.add(target);
+				case PolicyTargetTypes.TENANT -> tenantWide = true;
+				default -> { }
+			}
+		}
+		Map<String, java.util.Set<String>> ancestorsOf = new HashMap<>();
+		for (Record r : neo4j.read(UNIT_ANCESTORS, params)) ancestorsOf.computeIfAbsent(r.get("unitId").asString(), k -> new java.util.HashSet<>()).add(r.get("ancestorId").asString());
+		Map<String, String[]> contextOf = new HashMap<>();
+		for (Record r : neo4j.read(EMPLOYEE_UNITS, params)) contextOf.putIfAbsent(r.get("employeeId").asString(), new String[] { r.get("unitId").asString(null), r.get("positionId").asString(null) });
+		List<UUID> ids = contextOf.keySet().stream().map(UUID::fromString).toList();
+		Map<String, Integer> byLevel = new java.util.LinkedHashMap<>();
+		for (String level : List.of(PolicyTargetTypes.EMPLOYEE, PolicyTargetTypes.POSITION, PolicyTargetTypes.ORG_UNIT, PolicyTargetTypes.TENANT)) byLevel.put(level, 0);
+		List<UUID> uncovered = new ArrayList<>();
+		int active = 0, uncoveredCount = 0;
+		for (var summary : employees.summaries(ids)) {
+			if (!"ACTIVE".equals(summary.status()) || !tenantId.equals(summary.tenantId())) continue;
+			active++;
+			String[] context = contextOf.get(summary.id().toString());
+			String level = null;
+			if (employeeTargets.contains(summary.id().toString())) level = PolicyTargetTypes.EMPLOYEE;
+			else if (context[1] != null && positionTargets.contains(context[1])) level = PolicyTargetTypes.POSITION;
+			else if (context[0] != null && ancestorsOf.getOrDefault(context[0], java.util.Set.of()).stream().anyMatch(unitTargets::contains)) level = PolicyTargetTypes.ORG_UNIT;
+			else if (tenantWide) level = PolicyTargetTypes.TENANT;
+			if (level != null) byLevel.merge(level, 1, Integer::sum);
+			else { uncoveredCount++; if (uncovered.size() < UNCOVERED_LIMIT) uncovered.add(summary.id()); }
+		}
+		return new PolicyCoverage(type, date, active, byLevel, uncoveredCount, List.copyOf(uncovered));
+	}
+
 	private static Map<String, Object> value(String json) {
 		try { return JSON.readValue(json, new TypeReference<Map<String, Object>>() {}); }
 		catch (JsonProcessingException ex) { throw new IllegalStateException("Giá trị chính sách trong đồ thị không hợp lệ", ex); }

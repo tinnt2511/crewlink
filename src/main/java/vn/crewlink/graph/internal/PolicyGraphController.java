@@ -23,4 +23,11 @@ class PolicyGraphController {
 	PolicyResolution resolve(@PathVariable UUID tenantId, @RequestParam UUID employeeId, @RequestParam String type, @RequestParam(required = false) LocalDate date) {
 		return policies.resolve(tenantId, employeeId, type, date == null ? LocalDate.now() : date);
 	}
+
+	/** Phủ chính sách một loại tại một ngày: bao nhiêu nhân viên ACTIVE đang chịu chính sách ở từng cấp, và ai chưa có chính sách nào. */
+	@GetMapping("/coverage")
+	@PreAuthorize("hasAuthority('" + GRAPH_POLICY_QUERY + "')")
+	PolicyResolutionService.PolicyCoverage coverage(@PathVariable UUID tenantId, @RequestParam String type, @RequestParam(required = false) LocalDate date) {
+		return policies.coverage(tenantId, type, date == null ? LocalDate.now() : date);
+	}
 }

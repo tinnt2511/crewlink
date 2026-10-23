@@ -104,9 +104,10 @@ class RosterService {
 		lines.findByIdAndTenantId(request.lineId(), tenantId).orElseThrow(() -> new NoSuchElementException("Không tìm thấy dây chuyền: " + request.lineId()));
 		Set<UUID> members = request.memberIds() == null ? Set.of() : request.memberIds();
 		requireEmployees(tenantId, members);
-		RosterSlot saved = slots.saveAndFlush(new RosterSlot(tenantId, request.lineId(), request.workDate(),
-				request.startAt(), request.endAt(), members));
-		audit.record(tenantId, AuditEntityTypes.ROSTER_SLOT, saved.getId(), AuditActions.CREATED, Set.of("lineId", "workDate", "members"));
+		RosterSlot created = new RosterSlot(tenantId, request.lineId(), request.workDate(), request.startAt(), request.endAt(), members);
+		if (request.minMembers() != null) created.setMinMembers(request.minMembers());
+		RosterSlot saved = slots.saveAndFlush(created);
+		audit.record(tenantId, AuditEntityTypes.ROSTER_SLOT, saved.getId(), AuditActions.CREATED, Set.of("lineId", "workDate", "members", "minMembers"));
 		publish(saved);
 		return view(saved);
 	}
@@ -120,6 +121,16 @@ class RosterService {
 		slots.saveAndFlush(slot);
 		audit.record(tenantId, AuditEntityTypes.ROSTER_SLOT, slotId, AuditActions.UPDATED, Set.of("members"));
 		publish(slot);
+		return view(slot);
+	}
+
+	@Transactional
+	SlotView setMinMembers(UUID tenantId, UUID slotId, MinMembersRequest request) {
+		access.requireCompany(RosterPermissions.ROSTER_CONFIGURE, tenantId);
+		RosterSlot slot = slot(tenantId, slotId);
+		slot.setMinMembers(request.minMembers());
+		slots.saveAndFlush(slot);
+		audit.record(tenantId, AuditEntityTypes.ROSTER_SLOT, slotId, AuditActions.UPDATED, Set.of("minMembers"));
 		return view(slot);
 	}
 
@@ -157,7 +168,7 @@ class RosterService {
 				slot.getStartAt(), slot.getEndAt(), Set.copyOf(slot.getMembers()), Instant.now()));
 	}
 	private SlotView view(RosterSlot s) {
-		return new SlotView(s.getId(), s.getTenantId(), s.getLineId(), s.getWorkDate(), s.getStartAt(), s.getEndAt(), Set.copyOf(s.getMembers()));
+		return new SlotView(s.getId(), s.getTenantId(), s.getLineId(), s.getWorkDate(), s.getStartAt(), s.getEndAt(), Set.copyOf(s.getMembers()), s.getMinMembers());
 	}
 	private RosterSlot slot(UUID tenantId, UUID id) {
 		return slots.findByIdAndTenantId(id, tenantId).orElseThrow(() -> new NoSuchElementException("Không tìm thấy ô ca: " + id));

@@ -49,6 +49,17 @@ public class EmployeeQuery {
 				+ "AND (a.effective_to IS NULL OR a.effective_to > ?)", (rs, n) -> new Placement(rs.getObject(1, UUID.class),
 				rs.getObject(2, UUID.class), rs.getObject(3, LocalDate.class), rs.getObject(4, LocalDate.class)), tenantId, to, from);
 	}
+	public record PositionInfo(UUID id, UUID tenantId, UUID orgUnitId, String title) {}
+	/** Vị trí kèm công ty (suy ra từ đơn vị tổ chức), để module khác kiểm tra vị trí thuộc đúng công ty. */
+	public java.util.Optional<PositionInfo> position(UUID positionId) {
+		return jdbc.query("SELECT p.id, o.tenant_id, p.org_unit_id, p.title FROM positions p JOIN org_units o ON o.id = p.org_unit_id WHERE p.id = ?",
+				(rs, n) -> new PositionInfo(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getString(4)), positionId).stream().findFirst();
+	}
+	/** Nhân viên đang giữ vị trí tại một ngày. */
+	public java.util.Set<UUID> positionHolders(UUID positionId, LocalDate date) {
+		return new java.util.HashSet<>(jdbc.queryForList("SELECT DISTINCT employee_id FROM employee_assignments WHERE position_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)",
+				UUID.class, positionId, date, date));
+	}
 	public Assignment assignmentAt(UUID id, LocalDate date) {
 		return jdbc.query("SELECT org_unit_id, work_site_id, effective_from, effective_to FROM employee_assignments "
 				+ "WHERE employee_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)",
