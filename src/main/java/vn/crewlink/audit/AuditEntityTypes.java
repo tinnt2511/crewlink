@@ -10,6 +10,8 @@ public final class AuditEntityTypes {
 	public static final String ATTENDANCE_MONTH = "ATTENDANCE_MONTH";
 	public static final String CONTRACT_TEMPLATE = "CONTRACT_TEMPLATE";
 	public static final String CONTRACT = "CONTRACT";
+	public static final String COMPANY_DOCUMENT = "COMPANY_DOCUMENT";
+	public static final String DOCUMENT_GROUP = "DOCUMENT_GROUP";
 	public static final String SIGNATURE_REQUEST = "SIGNATURE_REQUEST";
 	public static final String SALARY_RECORD = "SALARY_RECORD";
 	public static final String WEBHOOK_SUBSCRIPTION = "WEBHOOK_SUBSCRIPTION";

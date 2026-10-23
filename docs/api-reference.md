@@ -393,3 +393,5 @@ theo module nằm ở các README: [IAM](../src/main/java/vn/crewlink/iam/README
 Chấm công bất thường: `GET /api/attendance/tenants/{t}/punches/anomalies?from&to&jumpMinutes=` (`ATTENDANCE_AUDIT`) trả `SAME_COORDINATES` và `SITE_JUMP`, không kèm tọa độ.
 
 Điều động gợi ý: `GET/PUT /api/roster/tenants/{t}/positions/{positionId}/requirements` (đọc `ROSTER_READ`, ghi `ROSTER_CONFIGURE`; PUT nhận `{minLevels: {skillId: 1..5}}`, thay toàn bộ), `GET /api/roster/tenants/{t}/employees/{id}/skills`, `GET /api/graph/tenants/{t}/org/positions/{positionId}/candidates?date&leaveWithinDays=14&limit=10` (`GRAPH_SCOPE_QUERY` và `ROSTER_READ`).
+
+Hồ sơ công ty: `/api/documents/tenants/{t}/groups[/defaults]`, `/documents[/{id}]`, `/documents/{id}/files`, `/activate`, `/supersede`, `/files/{fileId}/url` (`DOCUMENT_READ`, `DOCUMENT_MANAGE`); xem `src/main/java/vn/crewlink/document/README.md`.
