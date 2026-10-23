@@ -80,6 +80,7 @@ Tài khoản này được seed cho role `ADMIN`. Không dùng mật khẩu này
 
 - `Connection refused` ở frontend: kiểm tra backend có đang nghe cổng `8088` không.
 - Không thấy menu theo quyền: chạy lại `./crew upgrade`, sau đó đăng xuất/đăng nhập lại để phát hành JWT mới.
+  Với `docker-compose.coolify.yml` và `docker-compose.backend.yml`, service `upgrade` chạy `crew upgrade` một lần mỗi lần deploy và `backend` chỉ khởi động sau khi nó thoát thành công; nếu deploy thất bại ở bước này, xem log service `upgrade`.
 - Seed lỗi do bảng chưa có: chờ backend chạy xong migration rồi chạy lại `./crew seed`.
 - Muốn dừng môi trường local: chạy `make down`.
 

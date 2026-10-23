@@ -46,6 +46,26 @@ services:
       timeout: 5s
       retries: 10
 
+  # Chạy một lần mỗi lần deploy: migration + đồng bộ permissions/settings (không tự chạy khi web app khởi động).
+  # Backend chỉ khởi động sau khi service này thoát thành công.
+  upgrade:
+    build:
+      context: .
+    entrypoint: ["crew", "upgrade"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    environment:
+      DB_HOST: ${DB_HOST:?đặt DB_HOST là tên container Postgres}
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-crewlink}
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?đặt DB_PASSWORD}
+    networks:
+      - default
+      - coolify
+
+
   backend:
     build:
       context: .
@@ -80,6 +100,8 @@ services:
       CREWLINK_SEEDER_ENABLED: ${CREWLINK_SEEDER_ENABLED:-false}
       SSO_SUCCESS_REDIRECT_URI: ${SSO_SUCCESS_REDIRECT_URI:-http://localhost:5173/login/sso}
     depends_on:
+      upgrade:
+        condition: service_completed_successfully
       neo4j:
         condition: service_healthy
       object-storage:

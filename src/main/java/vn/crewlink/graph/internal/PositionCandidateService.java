@@ -39,6 +39,7 @@ class PositionCandidateService {
 
 	Result candidates(UUID tenantId, UUID positionId, LocalDate date, int leaveWithinDays, int limit) {
 		scopes.requireCompany(GraphPermissions.GRAPH_SCOPE_QUERY, tenantId);
+		scopes.requireCompany(vn.crewlink.roster.RosterPermissions.ROSTER_READ, tenantId);
 		if (leaveWithinDays < 0 || leaveWithinDays > 365) throw new IllegalArgumentException("Số ngày xét nghỉ phép phải từ 0 đến 365");
 		if (limit < 1 || limit > MAX_LIMIT) throw new IllegalArgumentException("Số ứng viên phải từ 1 đến " + MAX_LIMIT);
 		var position = employees.position(positionId).filter(p -> tenantId.equals(p.tenantId())).orElseThrow(() -> new NoSuchElementException("Không tìm thấy vị trí trong công ty"));

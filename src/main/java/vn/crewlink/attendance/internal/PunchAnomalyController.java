@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import static vn.crewlink.attendance.AttendancePermissions.ATTENDANCE_ADJUST;
+import static vn.crewlink.attendance.AttendancePermissions.ATTENDANCE_AUDIT;
 
 @RestController
 @RequestMapping("/api/attendance/tenants/{tenantId}")
@@ -19,7 +19,7 @@ class PunchAnomalyController {
 
 	/** Tín hiệu chấm công đáng xem lại (tọa độ trùng, nhảy công trình); ADMIN/HR, phạm vi công ty, tối đa 32 ngày. Không trả tọa độ. */
 	@GetMapping("/punches/anomalies")
-	@PreAuthorize("hasAuthority('" + ATTENDANCE_ADJUST + "')")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_AUDIT + "')")
 	List<PunchAnomalyService.Anomaly> anomalies(@PathVariable UUID tenantId, @RequestParam LocalDate from, @RequestParam LocalDate to,
 			@RequestParam(defaultValue = "10") int jumpMinutes) {
 		return anomalies.report(tenantId, from, to, jumpMinutes);

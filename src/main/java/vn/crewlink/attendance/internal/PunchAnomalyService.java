@@ -43,7 +43,7 @@ class PunchAnomalyService {
 
 	@Transactional(readOnly = true)
 	List<Anomaly> report(UUID tenantId, LocalDate from, LocalDate to, int jumpMinutes) {
-		access.requireCompany(AttendancePermissions.ATTENDANCE_ADJUST, tenantId);
+		access.requireCompany(AttendancePermissions.ATTENDANCE_AUDIT, tenantId);
 		if (from == null || to == null || to.isBefore(from) || from.plusDays(MAX_DAYS).isBefore(to)) throw new IllegalArgumentException("Khoảng ngày không hợp lệ (tối đa " + (MAX_DAYS + 1) + " ngày)");
 		if (jumpMinutes < 1 || jumpMinutes > 120) throw new IllegalArgumentException("Số phút giữa hai công trình phải từ 1 đến 120");
 		ZoneId zone = ZoneId.of("Asia/Ho_Chi_Minh");
