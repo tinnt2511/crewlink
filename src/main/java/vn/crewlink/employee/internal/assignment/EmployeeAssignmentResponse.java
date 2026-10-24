@@ -1,6 +1,7 @@
 package vn.crewlink.employee.internal.assignment;
 
 import java.time.LocalDate;
+import java.time.Instant;
 import java.util.UUID;
 
 record EmployeeAssignmentResponse(
@@ -13,7 +14,11 @@ record EmployeeAssignmentResponse(
 		String assignmentType,
 		LocalDate effectiveFrom,
 		LocalDate effectiveTo,
-		String reason) {
+		String reason,
+		String status,
+		Instant canceledAt,
+		UUID canceledBy,
+		String cancellationReason) {
 
 	static EmployeeAssignmentResponse from(EmployeeAssignment assignment) {
 		return new EmployeeAssignmentResponse(
@@ -26,6 +31,10 @@ record EmployeeAssignmentResponse(
 				assignment.getAssignmentType(),
 				assignment.getEffectiveFrom(),
 				assignment.getEffectiveTo(),
-				assignment.getReason());
+				assignment.getReason(),
+				assignment.getStatus(),
+				assignment.getCanceledAt(),
+				assignment.getCanceledBy(),
+				assignment.getCancellationReason());
 	}
 }

@@ -27,6 +27,7 @@ class ScopeService implements ScopeQuery {
 			WHERE mg.effectiveFrom < $toExcl AND (mg.effectiveTo IS NULL OR mg.effectiveTo > $from)
 			MATCH path = (root)-[:PARENT_OF*0..12]->(u:OrgUnit)
 			MATCH (e:Employee {tenantId: $tenantId})-[a:ASSIGNED_TO]->(u)
+			WHERE coalesce(a.canceled, false) = false
 			WITH e, mg, a, relationships(path) AS edges
 			WITH e, [$from, mg.effectiveFrom, a.effectiveFrom] + [r IN edges | r.effectiveFrom] AS froms,
 			     [$toExcl, coalesce(mg.effectiveTo, '9999-12-31'), coalesce(a.effectiveTo, '9999-12-31')] + [r IN edges | coalesce(r.effectiveTo, '9999-12-31')] AS tos

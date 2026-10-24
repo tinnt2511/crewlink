@@ -102,7 +102,7 @@ public class UserDirectory {
 				JOIN employees e ON e.id = u.employee_id
 				LEFT JOIN LATERAL (
 				    SELECT a.org_unit_id, a.position_id FROM employee_assignments a
-				    WHERE a.employee_id = e.id AND a.is_primary
+				    WHERE a.employee_id = e.id AND a.status = 'ACTIVE' AND a.is_primary
 				      AND a.effective_from <= ? AND (a.effective_to IS NULL OR a.effective_to > ?)
 				    ORDER BY a.effective_from DESC LIMIT 1) a ON true
 				LEFT JOIN org_unit_versions ouv ON ouv.org_unit_id = a.org_unit_id

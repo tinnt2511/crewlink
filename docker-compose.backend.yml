@@ -12,12 +12,15 @@ services:
     environment:
       NEO4J_AUTH: neo4j/${SERVICE_PASSWORD_NEO4J}
       NEO4J_PLUGINS: '["apoc"]'
-      # Neo4j Browser (7474) + Bolt over WebSocket (7687): gán domain cho service `neo4j` trong Coolify.
-      # Browser nên kết nối bằng URL bolt (wss://<domain-7687>) với user neo4j / SERVICE_PASSWORD_NEO4J.
+      # Gán domain cho 7474 trong Coolify để mở Neo4j Browser bên ngoài.
+      # Chỉ gán domain 7687 nếu cần kết nối Bolt từ bên ngoài.
       SERVICE_FQDN_NEO4J_7474: ""
       SERVICE_FQDN_NEO4J_7687: ""
       NEO4J_server_memory_heap_initial__size: 512m
       NEO4J_server_memory_heap_max__size: 1g
+    expose:
+      - "7474"
+      - "7687"
     volumes:
       - neo4j-data:/data
     healthcheck:

@@ -31,8 +31,8 @@ class PolicyResolutionService {
 	private static final ObjectMapper JSON = new ObjectMapper();
 	private static final String CONTEXT = """
 			MATCH (e:Employee {tenantId: $tenantId, id: $employeeId})
-			OPTIONAL MATCH (e)-[a:ASSIGNED_TO]->(u:OrgUnit) WHERE a.effectiveFrom <= $date AND (a.effectiveTo IS NULL OR a.effectiveTo > $date)
-			OPTIONAL MATCH (e)-[h:HOLDS]->(pos:Position) WHERE h.effectiveFrom <= $date AND (h.effectiveTo IS NULL OR h.effectiveTo > $date)
+			OPTIONAL MATCH (e)-[a:ASSIGNED_TO]->(u:OrgUnit) WHERE coalesce(a.canceled, false) = false AND a.effectiveFrom <= $date AND (a.effectiveTo IS NULL OR a.effectiveTo > $date)
+			OPTIONAL MATCH (e)-[h:HOLDS]->(pos:Position) WHERE coalesce(h.canceled, false) = false AND h.effectiveFrom <= $date AND (h.effectiveTo IS NULL OR h.effectiveTo > $date)
 			RETURN u.id AS unitId, pos.id AS positionId ORDER BY a.effectiveFrom DESC, h.effectiveFrom DESC LIMIT 1
 			""";
 	private static final String ANCESTORS = """
@@ -87,8 +87,8 @@ class PolicyResolutionService {
 	static final int UNCOVERED_LIMIT = 200;
 	private static final String EMPLOYEE_UNITS = """
 			MATCH (e:Employee {tenantId: $tenantId})-[a:ASSIGNED_TO]->(u:OrgUnit)
-			WHERE a.effectiveFrom <= $date AND (a.effectiveTo IS NULL OR a.effectiveTo > $date)
-			OPTIONAL MATCH (e)-[h:HOLDS]->(pos:Position) WHERE h.effectiveFrom <= $date AND (h.effectiveTo IS NULL OR h.effectiveTo > $date)
+			WHERE coalesce(a.canceled, false) = false AND a.effectiveFrom <= $date AND (a.effectiveTo IS NULL OR a.effectiveTo > $date)
+			OPTIONAL MATCH (e)-[h:HOLDS]->(pos:Position) WHERE coalesce(h.canceled, false) = false AND h.effectiveFrom <= $date AND (h.effectiveTo IS NULL OR h.effectiveTo > $date)
 			RETURN e.id AS employeeId, u.id AS unitId, pos.id AS positionId ORDER BY a.effectiveFrom DESC
 			""";
 	private static final String UNIT_ANCESTORS = """

@@ -25,5 +25,12 @@ public record EmployeeAssignmentChanged(
 		String assignmentType,
 		LocalDate effectiveFrom,
 		LocalDate effectiveTo,
+		boolean canceled,
 		Instant occurredAt) {
+	public EmployeeAssignmentChanged(UUID assignmentId, UUID tenantId, UUID employeeId, UUID orgUnitId,
+			UUID positionId, UUID workSiteId, UUID managerId, String assignmentType, LocalDate effectiveFrom,
+			LocalDate effectiveTo, Instant occurredAt) {
+		this(assignmentId, tenantId, employeeId, orgUnitId, positionId, workSiteId, managerId, assignmentType,
+				effectiveFrom, effectiveTo, false, occurredAt);
+	}
 }

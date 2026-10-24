@@ -66,7 +66,7 @@ class WorkforceReportService {
 
 	private List<CountRow> byOrgUnit(UUID tenantId, LocalDate at) {
 		return jdbc.query("SELECT a.org_unit_id, count(*) FROM employees e JOIN employee_assignments a ON a.employee_id = e.id "
-				+ "AND a.effective_from <= ? AND (a.effective_to IS NULL OR a.effective_to > ?) WHERE e.tenant_id = ? AND " + HIRED
+				+ "AND a.status = 'ACTIVE' AND a.effective_from <= ? AND (a.effective_to IS NULL OR a.effective_to > ?) WHERE e.tenant_id = ? AND " + HIRED
 				+ " <= ? AND (e.terminated_at IS NULL OR e.terminated_at > ?) GROUP BY a.org_unit_id", (rs, n) -> {
 			UUID unit = rs.getObject(1, UUID.class);
 			String name = organizations.unitNameAt(unit, at);
@@ -76,7 +76,7 @@ class WorkforceReportService {
 
 	private List<CountRow> byJobLevel(UUID tenantId, LocalDate at) {
 		return jdbc.query("SELECT jl.code, jl.name, count(*) FROM employees e JOIN employee_assignments a ON a.employee_id = e.id "
-				+ "AND a.effective_from <= ? AND (a.effective_to IS NULL OR a.effective_to > ?) JOIN positions p ON p.id = a.position_id "
+				+ "AND a.status = 'ACTIVE' AND a.effective_from <= ? AND (a.effective_to IS NULL OR a.effective_to > ?) JOIN positions p ON p.id = a.position_id "
 				+ "JOIN job_levels jl ON jl.id = p.job_level_id WHERE e.tenant_id = ? AND " + HIRED
 				+ " <= ? AND (e.terminated_at IS NULL OR e.terminated_at > ?) GROUP BY jl.code, jl.name, jl.rank ORDER BY jl.rank",
 				(rs, n) -> new CountRow(rs.getString(1), rs.getString(2), rs.getInt(3)), at, at, tenantId, at, at);

@@ -12,6 +12,7 @@ import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,6 +33,7 @@ import vn.crewlink.iam.internal.user.User;
 import vn.crewlink.iam.internal.user.UserRepository;
 import vn.crewlink.iam.DataScopeService;
 import vn.crewlink.iam.Roles;
+import vn.crewlink.platform.BusinessConflictException;
 import static vn.crewlink.iam.IamPermissions.IAM_ADMIN;
 
 @RestController
@@ -43,11 +45,15 @@ class IamAdminController {
 	private final RoleAssignmentRepository assignments;
 	private final PasswordEncoder passwordEncoder;
 	private final DataScopeService scopes;
-	IamAdminController(UserRepository users, RoleRepository roles, PermissionRepository permissionRepository, RoleAssignmentRepository assignments, PasswordEncoder passwordEncoder, DataScopeService scopes) {
+	private final JdbcTemplate jdbc;
+	IamAdminController(UserRepository users, RoleRepository roles, PermissionRepository permissionRepository, RoleAssignmentRepository assignments, PasswordEncoder passwordEncoder, DataScopeService scopes, JdbcTemplate jdbc) {
 		this.users = users; this.roles = roles; this.permissionRepository = permissionRepository; this.assignments = assignments; this.passwordEncoder = passwordEncoder;
 		this.scopes = scopes;
+		this.jdbc = jdbc;
 	}
 	record UserView(UUID id, UUID employeeId, String phone, String status) {}
+	record EmployeeLinkRequest(@NotNull UUID employeeId) {}
+	record EmployeeLinkView(UUID userId, UUID employeeId) {}
 	record CreateUserRequest(UUID employeeId, @NotBlank @Pattern(regexp = "[0-9+() -]{8,30}") String phone,
 			@NotBlank @Size(min = 12, max = 200) String password) {}
 	record StatusRequest(@NotBlank String status) {}
@@ -79,6 +85,31 @@ class IamAdminController {
 	UserView status(@PathVariable UUID id, @Valid @RequestBody StatusRequest request) {
 		User user = users.findById(id).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy user"));
 		user.changeStatus(request.status()); return new UserView(user.getId(), user.getEmployeeId(), user.getPhone(), user.getStatus());
+	}
+	@PutMapping("/users/{id}/employee")
+	@Transactional
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
+	EmployeeLinkView linkEmployee(@PathVariable UUID id, @Valid @RequestBody EmployeeLinkRequest request) {
+		User user = users.findById(id).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy user"));
+		boolean employeeExists = Boolean.TRUE.equals(jdbc.queryForObject(
+				"SELECT EXISTS (SELECT 1 FROM employees WHERE id = ?)", Boolean.class, request.employeeId()));
+		if (!employeeExists) throw new java.util.NoSuchElementException("Không tìm thấy nhân viên");
+		if (!request.employeeId().equals(user.getEmployeeId())
+				&& users.existsByEmployeeIdAndIdNot(request.employeeId(), id)) {
+			throw new BusinessConflictException("Nhân viên này đã được liên kết với tài khoản khác");
+		}
+		user.changeEmployeeId(request.employeeId());
+		users.save(user);
+		return new EmployeeLinkView(user.getId(), user.getEmployeeId());
+	}
+	@DeleteMapping("/users/{id}/employee")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@Transactional
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
+	void unlinkEmployee(@PathVariable UUID id) {
+		User user = users.findById(id).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy user"));
+		user.changeEmployeeId(null);
+		users.save(user);
 	}
 	@GetMapping("/roles")
 	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")

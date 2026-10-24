@@ -34,7 +34,7 @@ Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint 
   - `(:WorkSite {tenantId, id, name, address, lat, lng, radiusM, status, at})`
 - **Relationships**:
   - `(:OrgUnit)-[:PARENT_OF {versionId, effectiveFrom, effectiveTo, at}]->(:OrgUnit)` — **mỗi phiên bản đơn vị một cạnh** (xem 2c-bis)
-  - `(:Employee)-[:ASSIGNED_TO {assignmentId, assignmentType, effectiveFrom, effectiveTo, at}]->(:OrgUnit)`
+  - `(:Employee)-[:ASSIGNED_TO {assignmentId, assignmentType, effectiveFrom, effectiveTo, canceled, at}]->(:OrgUnit)`; lệnh hủy giữ quan hệ lịch sử với `canceled=true`, mọi truy vấn hiệu lực lọc cờ này.
   - `(:Employee)-[:WORKS_AT {at}]->(:WorkSite)`
   - `(:Employee)-[:REPORTS_TO {at}]->(:Employee)`
 

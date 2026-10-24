@@ -321,10 +321,11 @@ class GraphReconciliationService {
 						w.address(), w.lat(), w.lng(), w.radiusM(), w.status(), snapshotTime)));
 			}
 			// Lịch sử xếp cũ → mới: guard dùng <= nên bản ghi sau (mới hơn) ghi đè thuộc tính cạnh.
-			for (var a : assignments)
+			for (var a : assignments.stream().sorted(java.util.Comparator.comparing(EmployeeQuery.AssignmentState::canceled).reversed()
+					.thenComparing(EmployeeQuery.AssignmentState::effectiveFrom)).toList())
 				session.executeWriteWithoutResult(tx -> EmployeeAssignmentProjector.apply(tx, new EmployeeAssignmentChanged(a.assignmentId(),
 						a.tenantId(), a.employeeId(), a.orgUnitId(), a.positionId(), a.workSiteId(), a.managerId(), a.assignmentType(),
-						a.effectiveFrom(), a.effectiveTo(), snapshotTime)));
+						a.effectiveFrom(), a.effectiveTo(), a.canceled(), snapshotTime)));
 			long snapshotAt = GraphKeys.nanos(snapshotTime);
 			String tenant = tenantId.toString();
 			session.executeWriteWithoutResult(tx -> {

@@ -37,7 +37,7 @@ class SuccessionService {
 			""";
 	private static final String MEMBERS = """
 			MATCH (e:Employee {tenantId: $tenantId})-[a:ASSIGNED_TO]->(o:OrgUnit {tenantId: $tenantId})
-			WHERE a.effectiveFrom <= $date AND (a.effectiveTo IS NULL OR a.effectiveTo > $date)
+			WHERE coalesce(a.canceled, false) = false AND a.effectiveFrom <= $date AND (a.effectiveTo IS NULL OR a.effectiveTo > $date)
 			RETURN o.id AS unitId, e.id AS employeeId
 			""";
 	private static final String CHILDREN = """

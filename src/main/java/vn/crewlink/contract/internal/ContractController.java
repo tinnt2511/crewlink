@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
 import static vn.crewlink.contract.ContractPermissions.CONTRACT_READ;
 import static vn.crewlink.contract.ContractPermissions.CONTRACT_WRITE;
 
@@ -29,6 +31,11 @@ class ContractController {
 	@PreAuthorize("hasAuthority('" + CONTRACT_WRITE + "')")
 	TemplateView addTemplate(@PathVariable UUID tenantId, @Valid @RequestBody TemplateRequest request) {
 		return service.addTemplate(tenantId, request);
+	}
+	@PostMapping(value = "/templates/parse", consumes = "multipart/form-data")
+	@PreAuthorize("hasAuthority('" + CONTRACT_WRITE + "')")
+	TemplateTextView parseTemplate(@PathVariable UUID tenantId, @RequestPart("file") MultipartFile file) {
+		return service.parseTemplate(tenantId, file);
 	}
 	@PostMapping("/documents")
 	@ResponseStatus(HttpStatus.CREATED)

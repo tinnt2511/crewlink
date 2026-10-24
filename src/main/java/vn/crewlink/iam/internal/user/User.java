@@ -42,6 +42,10 @@ public class User extends BaseEntity {
 		return employeeId;
 	}
 
+	public void changeEmployeeId(UUID employeeId) {
+		this.employeeId = employeeId;
+	}
+
 	public String getPhone() {
 		return phone;
 	}

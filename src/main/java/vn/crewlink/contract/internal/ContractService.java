@@ -12,6 +12,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import vn.crewlink.audit.AuditActions;
 import vn.crewlink.audit.AuditEntityTypes;
@@ -51,6 +52,7 @@ class ContractService {
 	private final SignatureGateway signatures;
 	private final NotificationService notifications;
 	private final UserDirectory users;
+	private final ContractTemplateTextExtractor templateTextExtractor = new ContractTemplateTextExtractor();
 	ContractService(ContractTemplateRepository templates, ContractDocumentRepository documents,
 			ContractExpiryAlertRepository alerts, ContractMapper mapper, ContractRenderer renderer,
 			EmployeeQuery employees, OrganizationQuery organizations, StorageService storage,
@@ -72,6 +74,15 @@ class ContractService {
 				request.name(), request.body()));
 		audit.record(tenantId, AuditEntityTypes.CONTRACT_TEMPLATE, saved.getId(), AuditActions.CREATED, Set.of("code", "version", "name", "body"));
 		return mapper.toView(saved);
+	}
+	@Transactional(readOnly = true)
+	TemplateTextView parseTemplate(UUID tenantId, MultipartFile file) {
+		scopes.requireCompany(ContractPermissions.CONTRACT_WRITE, tenantId);
+		try {
+			return new TemplateTextView(templateTextExtractor.extract(file.getOriginalFilename(), file.getBytes()));
+		} catch (java.io.IOException ex) {
+			throw new IllegalArgumentException("Không đọc được tệp mẫu. Vui lòng kiểm tra định dạng và thử lại.", ex);
+		}
 	}
 	@Transactional(readOnly = true)
 	List<TemplateView> templates(UUID tenantId) {

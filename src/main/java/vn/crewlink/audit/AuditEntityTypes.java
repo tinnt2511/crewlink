@@ -16,6 +16,7 @@ public final class AuditEntityTypes {
 	public static final String SALARY_RECORD = "SALARY_RECORD";
 	public static final String WEBHOOK_SUBSCRIPTION = "WEBHOOK_SUBSCRIPTION";
 	public static final String EMPLOYEE = "EMPLOYEE";
+	public static final String EMPLOYEE_ASSIGNMENT = "EMPLOYEE_ASSIGNMENT";
 	public static final String LEAVE_REQUEST = "LEAVE_REQUEST";
 	public static final String ATTENDANCE_DAILY = "ATTENDANCE_DAILY";
 	public static final String ATTENDANCE_DISPUTE = "ATTENDANCE_DISPUTE";

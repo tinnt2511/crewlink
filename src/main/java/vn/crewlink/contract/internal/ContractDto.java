@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Size;
 
 record TemplateRequest(@NotBlank @Pattern(regexp = "[A-Z0-9_]{2,80}") String code,
 		@NotBlank String name, @NotBlank @Size(max = 100000) String body) {}
+record TemplateTextView(String body) {}
 record TemplateView(UUID id, UUID tenantId, String code, int version, String name, String body) {}
 record ContractRequest(@NotNull UUID employeeId, @NotNull UUID templateId,
 		@NotNull LocalDate effectiveFrom, LocalDate effectiveTo, UUID parentContractId) {}

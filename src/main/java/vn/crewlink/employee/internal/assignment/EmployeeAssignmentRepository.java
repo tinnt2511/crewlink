@@ -10,5 +10,9 @@ interface EmployeeAssignmentRepository extends JpaRepository<EmployeeAssignment,
 
 	Optional<EmployeeAssignment> findByEmployeeIdAndEffectiveToIsNull(UUID employeeId);
 
+	Optional<EmployeeAssignment> findByIdAndEmployeeId(UUID id, UUID employeeId);
+
+	List<EmployeeAssignment> findByEmployeeIdAndStatusOrderByEffectiveFromDesc(UUID employeeId, String status);
+
 	List<EmployeeAssignment> findByEmployeeIdOrderByEffectiveFromDesc(UUID employeeId);
 }

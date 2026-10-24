@@ -74,7 +74,7 @@ class PositionService {
 		LocalDate date = atDate == null ? LocalDate.now() : atDate;
 		int occupied = jdbc.queryForObject("""
 				SELECT COUNT(DISTINCT employee_id) FROM employee_assignments
-				WHERE position_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)
+				WHERE position_id = ? AND status = 'ACTIVE' AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)
 				""", Integer.class, id, date, date);
 		return new StaffingResponse(id, date, p.getHeadcount(), occupied,
 				Math.max(0, p.getHeadcount() - occupied), Math.max(0, occupied - p.getHeadcount()));
@@ -87,7 +87,7 @@ class PositionService {
 		java.util.Map<UUID, Integer> occupiedBy = new java.util.HashMap<>();
 		jdbc.query("""
 				SELECT position_id, COUNT(DISTINCT employee_id) AS occupied FROM employee_assignments
-				WHERE position_id IS NOT NULL AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)
+				WHERE position_id IS NOT NULL AND status = 'ACTIVE' AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)
 				GROUP BY position_id
 				""", rs -> { occupiedBy.put(rs.getObject("position_id", UUID.class), rs.getInt("occupied")); }, date, date);
 		return (orgUnitId == null ? positions.findAll() : positions.findByOrgUnitId(orgUnitId)).stream()

@@ -37,7 +37,7 @@ class ApproverChainService {
 	private static final int MAX_DEPTH = 12;
 	private static final String UNIT_AT = """
 			MATCH (e:Employee {tenantId: $tenantId, id: $employeeId})-[a:ASSIGNED_TO]->(u:OrgUnit)
-			WHERE a.effectiveFrom <= $date AND (a.effectiveTo IS NULL OR a.effectiveTo > $date)
+			WHERE coalesce(a.canceled, false) = false AND a.effectiveFrom <= $date AND (a.effectiveTo IS NULL OR a.effectiveTo > $date)
 			RETURN u.id AS id, u.name AS name ORDER BY a.effectiveFrom DESC LIMIT 1
 			""";
 	private static final String ANCESTORS = """

@@ -24,6 +24,7 @@ public final class AuditActions {
 	public static final String TEAM_CONFIRMED = "TEAM_CONFIRMED";
 	public static final String VERSION_ADDED = "VERSION_ADDED";
 	public static final String VOIDED = "VOIDED";
+	public static final String CANCELED = "CANCELED";
 	public static final String DOWNLOADED = "DOWNLOADED";
 
 	private AuditActions() {

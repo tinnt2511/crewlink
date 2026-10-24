@@ -208,3 +208,14 @@ các grant hiện tại để frontend quyết định phạm vi dữ liệu c�
 Mật khẩu luôn được mã hóa qua `PasswordEncoder`; API không bao giờ trả về
 password hash. Assignment có `validFrom`/`validTo` để giữ lịch sử thay đổi
 quyền theo thời gian.
+
+Quản trị viên có thể liên kết hoặc đổi hồ sơ nhân viên của tài khoản bằng
+`PUT /api/iam/admin/users/{id}/employee` với body `{ "employeeId": "<uuid>" }`;
+API chỉ trả `userId` và `employeeId`, không trả thông tin tài khoản khác.
+Nhân viên không tồn tại trả 404, hồ sơ đã liên kết với tài khoản khác trả 409.
+`DELETE /api/iam/admin/users/{id}/employee` xóa liên kết, không xóa tài khoản
+hay hồ sơ. Cả hai endpoint yêu cầu `IAM_ADMIN`. V66 thêm unique partial index
+`uq_users_employee_id` để giữ invariant một tài khoản cho mỗi nhân viên ở DB
+(các tài khoản chưa liên kết vẫn được phép); nếu dữ liệu hiện có có liên kết
+trùng lặp, cần xử lý trước khi migration chạy. Không thêm audit riêng vì các
+luồng quản trị IAM hiện tại chưa dùng `AuditTrail`.

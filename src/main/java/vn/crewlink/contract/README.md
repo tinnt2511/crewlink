@@ -21,6 +21,7 @@ phụ thuộc package `storage.internal` hoặc `employee.internal`.
 | Method | Path (`/api/contracts/tenants/{tenantId}`) | Quyền | Kết quả |
 |---|---|---|---|
 | GET/POST | `/templates` | `CONTRACT_READ` / `CONTRACT_WRITE` + COMPANY | Danh sách/tạo version mẫu. |
+| POST | `/templates/parse` | `CONTRACT_WRITE` + COMPANY | Trích xuất text từ DOCX/PDF (tối đa 10 MB; không OCR PDF scan). |
 | GET/POST | `/documents` | `CONTRACT_READ` / `CONTRACT_WRITE` | Danh sách theo employeeId/tạo DOCX. |
 | GET | `/documents/{id}` | `CONTRACT_READ` + đúng tenant/SELF | Chi tiết hợp đồng. |
 | GET | `/expiry-alerts` | `CONTRACT_READ` + COMPANY | Danh sách cảnh báo gia hạn. |

@@ -46,7 +46,8 @@ Module **Employee** quản lý toàn bộ vòng đời và quá trình công tá
 - **`positions`** (`V2__create_employee_schema.sql`): `org_unit_id` (FK org_units), `job_level_id` (FK job_levels), `title`, `headcount`.
 - **`employee_assignments`** (`V2__create_employee_schema.sql`):
   - `employee_id` (FK), `org_unit_id` (FK), `position_id` (FK), `work_site_id` (FK), `manager_id` (FK employees), `assignment_type` (`PRIMARY` / `TEMPORARY_TRANSFER`), `effective_from`, `effective_to`, `reason`.
-  - Ràng buộc: `EXCLUDE USING gist (employee_id WITH =, daterange(effective_from, effective_to, '[)') WITH &&)`.
+  - `V65__add_assignment_cancellation_audit.sql` bổ sung `status` (`ACTIVE` / `CANCELED`), `canceled_at`, `canceled_by`, `cancellation_reason`; ràng buộc `EXCLUDE USING gist` chỉ chặn chồng lấn giữa các dòng `ACTIVE`. Dòng đã hủy không bị xóa và luôn còn trong history.
+  - Các thao tác sửa/hủy ghi `audit_entries` cùng transaction qua `AuditTrail`; nhật ký lưu actor và các tên trường thay đổi, không lưu giá trị nhạy cảm.
 
 ### 3. REST API Endpoints:
 
@@ -57,6 +58,9 @@ Module **Employee** quản lý toàn bộ vòng đời và quá trình công tá
 | `POST` | `/api/employees` | `EMPLOYEE_WRITE` | Tạo mới hồ sơ nhân viên |
 | `PUT` | `/api/employees/{id}` | `EMPLOYEE_WRITE` | Cập nhật hồ sơ nhân viên |
 | `POST` | `/api/employees/{id}/assignments` | `EMPLOYEE_ASSIGNMENT_WRITE` | Điều động nhân viên (phòng ban, vị trí, công trình, quản lý) |
+| `PUT` | `/api/employees/{id}/assignments/{assignmentId}` | `EMPLOYEE_ASSIGNMENT_WRITE` | Sửa thông tin lệnh; không cho đổi `effectiveFrom` |
+| `POST` | `/api/employees/{id}/assignments/{assignmentId}/cancel` | `EMPLOYEE_ASSIGNMENT_WRITE` | Hủy có lý do, lưu metadata và khôi phục khoảng của lệnh liền trước nếu có |
+| `GET` | `/api/employees/{id}/assignments?from=&to=` | `EMPLOYEE_ASSIGNMENT_READ` | History gồm cả lệnh đã hủy và metadata hủy |
 | `GET` | `/api/employees/positions` | `EMPLOYEE_READ` | Danh sách chức danh theo đơn vị (`?orgUnitId=`) |
 | `GET` | `/api/employees/positions/job-levels` | `EMPLOYEE_READ` | Danh mục cấp bậc chức danh |
 | `POST` | `/api/employees/positions` | `EMPLOYEE_WRITE` | Tạo chức danh công việc mới |
@@ -367,7 +371,18 @@ thay đổi, không chứa CCCD/số điện thoại/giá trị PII. Nếu audit
 
 `GET /api/employees/{employeeId}/assignments` trả timeline điều động theo
 `effectiveFrom` giảm dần, nhận tùy chọn `from`/`to` và áp dụng
-`EMPLOYEE_ASSIGNMENT_READ` cùng data scope. Bản ghi đã đóng vẫn được giữ nguyên.
+`EMPLOYEE_ASSIGNMENT_READ` cùng data scope. Bản ghi đã đóng hoặc đã hủy vẫn
+được giữ nguyên; mọi truy vấn quyết định assignment hiệu lực chỉ chọn
+`status = 'ACTIVE'`.
+
+`PUT /api/employees/{employeeId}/assignments/{assignmentId}` chỉ sửa đơn vị,
+vị trí, công trình, quản lý, hình thức và lý do; ngày bắt đầu hiệu lực bất
+biến để tránh thay đổi ngầm các khoảng liền kề. Endpoint kiểm tra scope nhân
+viên, tenant đích và vị trí thuộc đơn vị đích. Hủy dùng
+`POST .../{assignmentId}/cancel` với `reason` bắt buộc; bản ghi chuyển thành
+`CANCELED`, metadata actor/thời điểm/lý do được lưu, dòng liền trước (nếu
+kết thúc đúng đầu khoảng bị hủy) được mở rộng đến cuối khoảng đó. Audit và
+event được ghi cùng transaction; không có thao tác hard-delete.
 
 ## Công ty mặc định cho phiên làm việc
 

@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import vn.crewlink.iam.DataScopeService;
 import vn.crewlink.organization.OrganizationQuery;
@@ -42,8 +43,16 @@ public class EmployeeAccess {
 
 	private java.util.List<UUID> assigned(String column, UUID id) {
 		return jdbc.query("SELECT employee_id FROM employee_assignments WHERE " + column + " = ? "
-				+ "AND effective_from <= CURRENT_DATE AND (effective_to IS NULL OR effective_to > CURRENT_DATE)",
+				+ "AND status = 'ACTIVE' AND effective_from <= CURRENT_DATE AND (effective_to IS NULL OR effective_to > CURRENT_DATE)",
 				(rs, n) -> rs.getObject(1, UUID.class), id);
+	}
+
+	public UUID userId() {
+		try {
+			return UUID.fromString(SecurityContextHolder.getContext().getAuthentication().getName());
+		} catch (RuntimeException ex) {
+			throw new AccessDeniedException("Không xác định được người thao tác");
+		}
 	}
 
 	public void requirePosition(UUID positionId, UUID unitId) {

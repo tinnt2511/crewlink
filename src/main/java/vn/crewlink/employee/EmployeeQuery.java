@@ -45,7 +45,7 @@ public class EmployeeQuery {
 	/** Điều động của nhân viên tenant giao với khoảng [from, to]; dùng để biết ai thuộc đơn vị nào trong kỳ. */
 	public java.util.List<Placement> placements(UUID tenantId, LocalDate from, LocalDate to) {
 		return jdbc.query("SELECT a.employee_id, a.org_unit_id, a.effective_from, a.effective_to FROM employee_assignments a "
-				+ "JOIN employees e ON e.id = a.employee_id WHERE e.tenant_id = ? AND a.effective_from <= ? "
+				+ "JOIN employees e ON e.id = a.employee_id WHERE e.tenant_id = ? AND a.status = 'ACTIVE' AND a.effective_from <= ? "
 				+ "AND (a.effective_to IS NULL OR a.effective_to > ?)", (rs, n) -> new Placement(rs.getObject(1, UUID.class),
 				rs.getObject(2, UUID.class), rs.getObject(3, LocalDate.class), rs.getObject(4, LocalDate.class)), tenantId, to, from);
 	}
@@ -57,12 +57,12 @@ public class EmployeeQuery {
 	}
 	/** Nhân viên đang giữ vị trí tại một ngày. */
 	public java.util.Set<UUID> positionHolders(UUID positionId, LocalDate date) {
-		return new java.util.HashSet<>(jdbc.queryForList("SELECT DISTINCT employee_id FROM employee_assignments WHERE position_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)",
+		return new java.util.HashSet<>(jdbc.queryForList("SELECT DISTINCT employee_id FROM employee_assignments WHERE position_id = ? AND status = 'ACTIVE' AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)",
 				UUID.class, positionId, date, date));
 	}
 	public Assignment assignmentAt(UUID id, LocalDate date) {
 		return jdbc.query("SELECT org_unit_id, work_site_id, effective_from, effective_to FROM employee_assignments "
-				+ "WHERE employee_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)",
+				+ "WHERE employee_id = ? AND status = 'ACTIVE' AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)",
 				(rs, n) -> new Assignment(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
 						rs.getObject(3, LocalDate.class), rs.getObject(4, LocalDate.class)), id, date, date)
 				.stream().findFirst().orElseThrow(() -> new NoSuchElementException("Nhân viên chưa có điều động hiệu lực"));
@@ -71,7 +71,7 @@ public class EmployeeQuery {
 	public java.util.Map<UUID, Assignment> assignmentsAt(UUID tenantId, LocalDate date) {
 		java.util.Map<UUID, Assignment> result = new java.util.HashMap<>();
 		jdbc.query("SELECT a.employee_id, a.org_unit_id, a.work_site_id, a.effective_from, a.effective_to FROM employee_assignments a "
-				+ "JOIN employees e ON e.id = a.employee_id WHERE e.tenant_id = ? AND a.effective_from <= ? "
+				+ "JOIN employees e ON e.id = a.employee_id WHERE e.tenant_id = ? AND a.status = 'ACTIVE' AND a.effective_from <= ? "
 				+ "AND (a.effective_to IS NULL OR a.effective_to > ?)", rs -> {
 			result.put(rs.getObject(1, UUID.class), new Assignment(rs.getObject(2, UUID.class), rs.getObject(3, UUID.class),
 					rs.getObject(4, LocalDate.class), rs.getObject(5, LocalDate.class)));
@@ -86,20 +86,21 @@ public class EmployeeQuery {
 	}
 
 	public record AssignmentState(UUID assignmentId, UUID tenantId, UUID employeeId, UUID orgUnitId, UUID positionId, UUID workSiteId,
-			UUID managerId, String assignmentType, LocalDate effectiveFrom, LocalDate effectiveTo) {}
+			UUID managerId, String assignmentType, LocalDate effectiveFrom, LocalDate effectiveTo, boolean canceled) {}
 	/** Toàn bộ lịch sử điều động, cũ trước mới sau, dạng đầy đủ như {@link EmployeeAssignmentChanged}; dùng đối soát. */
 	public java.util.List<AssignmentState> assignmentSnapshot(UUID tenantId) {
 		return jdbc.query("SELECT a.id, e.tenant_id, a.employee_id, a.org_unit_id, a.position_id, a.work_site_id, a.manager_id, a.assignment_type, "
-				+ "a.effective_from, a.effective_to FROM employee_assignments a JOIN employees e ON e.id = a.employee_id "
+				+ "a.effective_from, a.effective_to, a.status = 'CANCELED' FROM employee_assignments a JOIN employees e ON e.id = a.employee_id "
 				+ "WHERE e.tenant_id = ? ORDER BY a.effective_from, a.created_at", (rs, n) -> new AssignmentState(rs.getObject(1, UUID.class),
 				rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getObject(4, UUID.class), rs.getObject(5, UUID.class),
-				rs.getObject(6, UUID.class), rs.getObject(7, UUID.class), rs.getString(8), rs.getObject(9, LocalDate.class), rs.getObject(10, LocalDate.class)), tenantId);
+				rs.getObject(6, UUID.class), rs.getObject(7, UUID.class), rs.getString(8), rs.getObject(9, LocalDate.class),
+				rs.getObject(10, LocalDate.class), rs.getBoolean(11)), tenantId);
 	}
 
 	/** Vị trí đang giữ tại một ngày (rỗng nếu chưa có điều động hiệu lực). */
 	public java.util.Optional<UUID> positionAt(UUID employeeId, LocalDate date) {
 		return jdbc.query("SELECT position_id FROM employee_assignments WHERE employee_id = ? AND effective_from <= ? "
-				+ "AND (effective_to IS NULL OR effective_to > ?)", (rs, n) -> rs.getObject(1, UUID.class), employeeId, date, date)
+				+ "AND status = 'ACTIVE' AND (effective_to IS NULL OR effective_to > ?)", (rs, n) -> rs.getObject(1, UUID.class), employeeId, date, date)
 				.stream().findFirst();
 	}
 	/** Công ty sở hữu vị trí (qua đơn vị của vị trí); 404 nếu không có. */
