@@ -81,7 +81,17 @@ Mã lỗi: 400 dữ liệu sai, 401 thiếu token, 403 không thuộc đối tư
 
 ## Đồ thị Neo4j
 
-Chưa có (EVT-09 gợi ý sự kiện để đợt sau, cần module `graph`).
+Module này không ghi Neo4j. Mọi thao tác làm đổi trạng thái hoặc người tham dự (tạo, sửa, huỷ, trả lời, điểm danh,
+huỷ theo nhóm, rời nhóm) phát `CalendarEventChanged(tenantId, eventId, occurredAt)`; module `graph` đọc lại trạng thái qua
+`EventGraphQuery` và dựng `(:Employee)-[:ATTENDS {going, checkedIn}]->(:Event)`, `(:Group)-[:HOSTS]->(:Event)`.
+
+| Kiểu | Tên | Dùng cho |
+|---|---|---|
+| Event | `CalendarEventChanged` | Tín hiệu "sự kiện này đã đổi", chỉ mang khoá |
+| Service | `EventGraphQuery` | `state(tenantId, eventId)`, `snapshot(tenantId)`: số buổi nhận tham dự / có mặt của từng người, không có tiêu đề hay mô tả |
+| Interface | `EventCalendarQuery` | `upcomingUnanswered(tenantId, employeeId, from, to)`: buổi gần nhất chưa trả lời của mỗi sự kiện người này xem được (cài đặt ở `internal.EventCalendarQueryAdapter`, dùng chung hàm dựng lịch) |
+
+Gợi ý sự kiện và người hay cùng tham dự (EVT-09) nằm ở module `graph`: `GET /api/graph/tenants/{t}/me/event-suggestions`, `/me/co-attendees`.
 
 ## Test
 

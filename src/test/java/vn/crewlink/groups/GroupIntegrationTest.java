@@ -206,4 +206,60 @@ class GroupIntegrationTest extends AbstractIntegrationTest {
 				.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 		assertThat(rest.exchange(base() + "/" + groupId + "/members", HttpMethod.GET, auth(ownerToken, null), List.class).getBody()).hasSize(3);
 	}
+
+	private org.springframework.http.ResponseEntity<Map> createChild(String token, String name, String parentId) {
+		return rest.postForEntity(base(), auth(token, Map.of("name", name, "type", "PROJECT", "visibility", "PUBLIC", "parentId", parentId)), Map.class);
+	}
+
+	private String childOk(String name, String parentId) {
+		var created = createChild(ownerToken, name, parentId);
+		assertThat(created.getStatusCode()).as("%s", created.getBody()).isEqualTo(HttpStatus.CREATED);
+		return (String) created.getBody().get("id");
+	}
+
+	private org.springframework.http.ResponseEntity<Map> move(String token, String groupId, String parentId) {
+		return rest.exchange(base() + "/" + groupId + "/parent", HttpMethod.PUT,
+				auth(token, java.util.Collections.singletonMap("parentId", parentId)), Map.class);
+	}
+
+	@Test void groupTreeEnforcesParentManagersCyclesDepthAndChildrenBeforeDelete() {
+		String root = createGroup("PUBLIC");
+		// Người không quản lý nhóm cha không gắn được nhóm con vào đó.
+		assertThat(createChild(memberToken, "Dự án lạ", root).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+		assertThat(createChild(ownerToken, "Dự án ma", UUID.randomUUID().toString()).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+
+		// Tối đa 5 cấp: root(1) → a(2) → b(3) → c(4) → d(5).
+		String a = childOk("Khối A", root), b = childOk("Phòng B", a), c = childOk("Tổ C", b), d = childOk("Dự án D", c);
+		assertThat(createChild(ownerToken, "Cấp 6", d).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+		// Không tạo vòng: chuyển nhóm vào chính nó hoặc nhóm con của nó.
+		assertThat(move(ownerToken, root, d).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+		assertThat(move(ownerToken, b, b).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+		// Thành viên thường không chuyển được nhóm.
+		assertThat(move(memberToken, a, null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+		// Đưa a lên gốc rồi gắn lại: cây con a (4 cấp) dưới root (cấp 1) vừa đủ 5 cấp.
+		var toRoot = move(ownerToken, a, null);
+		assertThat(toRoot.getStatusCode()).as("%s", toRoot.getBody()).isEqualTo(HttpStatus.OK);
+		assertThat(toRoot.getBody().get("parentId")).isNull();
+		assertThat(move(ownerToken, a, root).getStatusCode()).isEqualTo(HttpStatus.OK);
+		// Gắn root dưới một nhóm gốc khác sẽ thành 6 cấp.
+		String other = createGroup("PUBLIC");
+		assertThat(move(ownerToken, root, other).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+		// Còn nhóm con thì chưa xoá được; xoá từ lá lên.
+		assertThat(rest.exchange(base() + "/" + root, HttpMethod.DELETE, auth(ownerToken, null), Void.class).getStatusCode())
+				.isEqualTo(HttpStatus.CONFLICT);
+		assertThat(rest.exchange(base() + "/" + d, HttpMethod.DELETE, auth(ownerToken, null), Void.class).getStatusCode())
+				.isEqualTo(HttpStatus.NO_CONTENT);
+
+		var tree = rest.exchange(base() + "/tree", HttpMethod.GET, auth(memberToken, null), List.class);
+		assertThat(tree.getStatusCode()).isEqualTo(HttpStatus.OK);
+		List<Map<String, Object>> nodes = tree.getBody();
+		assertThat(nodes).extracting(n -> n.get("id")).containsExactlyInAnyOrder(root, a, b, c, other);
+		Map<String, Object> nodeA = nodes.stream().filter(n -> a.equals(n.get("id"))).findFirst().orElseThrow();
+		assertThat(nodeA.get("parentId")).isEqualTo(root);
+		assertThat(((Number) nodeA.get("memberCount")).intValue()).isEqualTo(1);
+		assertThat(nodes.stream().filter(n -> root.equals(n.get("id"))).findFirst().orElseThrow().get("parentId")).isNull();
+	}
 }

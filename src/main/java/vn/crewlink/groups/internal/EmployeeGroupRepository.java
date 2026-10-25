@@ -10,4 +10,6 @@ interface EmployeeGroupRepository extends JpaRepository<EmployeeGroup, UUID> {
 	Optional<EmployeeGroup> findByIdAndTenantIdAndDeletedAtIsNull(UUID id, UUID tenantId);
 	List<EmployeeGroup> findByTenantIdAndDeletedAtIsNullAndNameContainingIgnoreCaseOrderByName(UUID tenantId, String name);
 	List<EmployeeGroup> findByTenantIdAndDeletedAtIsNullAndIdInOrderByName(UUID tenantId, Collection<UUID> ids);
+	List<EmployeeGroup> findByTenantIdAndDeletedAtIsNullOrderByName(UUID tenantId);
+	long countByTenantIdAndParentIdAndDeletedAtIsNull(UUID tenantId, UUID parentId);
 }

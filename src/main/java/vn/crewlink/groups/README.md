@@ -20,6 +20,10 @@ sẽ dùng `GroupMembershipQuery` và lắng nghe `GroupDeleted`, không gọi v
 7. Xoá nhóm là xoá mềm (`deleted_at`); nhóm đã xoá trả 404 ở mọi API.
 8. Đổi vai trò dùng effective dating: đóng bản ghi cũ ở `group_member_role_history`, mở bản ghi mới;
    exclusion constraint chặn hai vai trò hiệu lực cùng lúc.
+9. Cây nhóm (GRP-09): gắn nhóm con vào nhóm cha (khi tạo hoặc chuyển) cần vai trò `OWNER`/`ADMIN` ở **cả** nhóm đang chuyển
+   và nhóm cha. Tối đa 5 cấp (gốc là cấp 1). Chuyển vào chính nó hoặc nhóm con của nó bị từ chối (400). Các thao tác
+   trên cây khoá theo tenant (`pg_advisory_xact_lock`) để hai lần chuyển đồng thời không tạo vòng.
+10. Nhóm còn nhóm con chưa xoá được (409): chuyển hoặc xoá nhóm con trước. Nhóm có cha đã bị xoá (dữ liệu cũ) được coi là gốc.
 
 ## Quyền (`GroupPermissions`)
 
@@ -36,7 +40,7 @@ qua bảng `group_members`. Sau khi thêm/đổi quyền, chạy `./crew upgrade
 
 | Kiểu | Tên | Nội dung |
 |---|---|---|
-| Service | `GroupMembershipQuery` | `roleOf(tenantId, groupId, employeeId)`, `canManage(...)`, `isActive(tenantId, groupId)`, `groupIdsOf(tenantId, employeeId)`, `memberIds(tenantId, groupId)`, `names(tenantId, groupIds)` (dùng bởi module `events`) |
+| Service | `GroupMembershipQuery` | `roleOf(tenantId, groupId, employeeId)`, `canManage(...)`, `isActive(tenantId, groupId)`, `groupIdsOf(tenantId, employeeId)`, `memberIds(tenantId, groupId)`, `names(tenantId, groupIds)` (dùng bởi module `events`); `rolesIn`, `membershipSnapshot`, `activeGroupIds`, `summaries`, `popular`, `pendingGroupIdsOf` (dùng bởi module `graph`) |
 | Event | `GroupMembershipChanged` | `tenantId, groupId, employeeId, role, occurredAt` — `role = null` khi rời nhóm |
 | Event | `GroupDeleted` | `tenantId, groupId, occurredAt` |
 
@@ -63,6 +67,8 @@ Base: `/api/groups/tenants/{tenantId}/groups`
 | POST | `/` | GROUP_CREATE | `{name, description?, type, visibility, parentId?}` → 201 `GroupView` |
 | GET | `/?q=` | GROUP_READ | `GroupView[]` |
 | GET | `/mine` | GROUP_READ | Nhóm của tôi |
+| GET | `/tree` | GROUP_READ | `GroupTreeView[]` phẳng: `{id, name, type, visibility, parentId, memberCount}`, frontend tự dựng cây |
+| PUT | `/{groupId}/parent` | GROUP_JOIN + OWNER/ADMIN ở nhóm này và nhóm cha mới | `{parentId}` (null = lên gốc) → `GroupView` |
 | GET | `/{groupId}` | GROUP_READ | `GroupView` |
 | PUT | `/{groupId}` | GROUP_JOIN + OWNER/ADMIN | `{name?, description?, visibility?}` |
 | DELETE | `/{groupId}` | GROUP_JOIN + OWNER | 204 |
@@ -79,8 +85,13 @@ Mã lỗi: 400 dữ liệu sai, 401 thiếu token, 403 thiếu quyền, 404 khô
 
 ## Đồ thị Neo4j
 
-Chưa có projector. Khi làm, module `graph` lắng nghe `GroupMembershipChanged` để `MERGE`
-quan hệ `(:Employee)-[:MEMBER_OF {role}]->(:Group)` và xoá quan hệ khi `role = null`.
+Module `graph` lắng nghe `GroupMembershipChanged` và `GroupDeleted`, đọc lại thành viên hiện hành qua `GroupMembershipQuery.rolesIn`
+và thay cả tập cạnh `(:Employee)-[:MEMBER_OF {role}]->(:Group)` của nhóm; nhóm đã xoá thì gỡ node. Đối soát đêm (`POST /api/graph/reconcile`)
+cũng nạp các nhóm có từ trước khi có projector.
+
+Gợi ý nhóm (GRP-08) ở module `graph`: `GET /api/graph/tenants/{t}/me/group-suggestions?limit=5` (quyền `GROUP_READ`). Chỉ gợi ý nhóm
+**công khai** còn hoạt động mà mình chưa ở và chưa xin vào; xếp theo người quen trong nhóm (cùng đơn vị, cùng nhóm khác, hay cùng tham dự
+sự kiện), thiếu thì bù bằng nhóm công khai đông thành viên. Cây nhóm (GRP-09) lưu ở Postgres (`parent_id`), không chiếu sang Neo4j.
 
 ## Test
 
@@ -90,4 +101,5 @@ quan hệ `(:Employee)-[:MEMBER_OF {role}]->(:Group)` và xoá quan hệ khi `ro
 ```
 
 `GroupIntegrationTest` kiểm tra vòng đời nhóm công khai, duyệt nhóm riêng tư, xoá mềm, lịch sử
-vai trò trong PostgreSQL, trạng thái yêu cầu của chính mình, thêm thành viên trực tiếp và các lỗi 400/401/403/404/409.
+vai trò trong PostgreSQL, trạng thái yêu cầu của chính mình, thêm thành viên trực tiếp, cây nhóm (quyền nhóm cha, chống vòng,
+giới hạn 5 cấp, chặn xoá nhóm còn con) và các lỗi 400/401/403/404/409. Gợi ý nhóm: `graph.SocialGraphIntegrationTest`.

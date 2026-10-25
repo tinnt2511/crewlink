@@ -1,13 +1,20 @@
 package vn.crewlink.groups.internal;
 
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.audit.AuditActions;
@@ -26,6 +33,8 @@ class GroupService {
 	private static final Set<String> MANAGERS = Set.of("OWNER", "ADMIN");
 	private static final Set<String> OWNER = Set.of("OWNER");
 	private static final String AUDIT_TYPE = "EMPLOYEE_GROUP";
+	/** Cây nhóm tối đa 5 cấp (gốc là cấp 1), đủ cho công ty → khối → phòng → tổ → dự án. */
+	static final int MAX_DEPTH = 5;
 
 	private final EmployeeGroupRepository groups;
 	private final GroupMemberRepository members;
@@ -36,12 +45,14 @@ class GroupService {
 	private final EmployeeQuery employees;
 	private final AuditTrail audit;
 	private final ApplicationEventPublisher events;
+	private final JdbcTemplate jdbc;
 
 	GroupService(EmployeeGroupRepository groups, GroupMemberRepository members, GroupMemberRoleHistoryRepository history,
 			GroupJoinRequestRepository requests, GroupAccess access, GroupMapper mapper, EmployeeQuery employees,
-			AuditTrail audit, ApplicationEventPublisher events) {
+			AuditTrail audit, ApplicationEventPublisher events, JdbcTemplate jdbc) {
 		this.groups = groups; this.members = members; this.history = history; this.requests = requests;
 		this.access = access; this.mapper = mapper; this.employees = employees; this.audit = audit; this.events = events;
+		this.jdbc = jdbc;
 	}
 
 	@Transactional
@@ -49,7 +60,14 @@ class GroupService {
 		UUID actor = access.ownEmployee(GroupPermissions.GROUP_CREATE, tenantId);
 		if (!TYPES.contains(input.type()) || !VISIBILITIES.contains(input.visibility()))
 			throw new IllegalArgumentException("Loại nhóm hoặc chế độ hiển thị không hợp lệ");
-		if (input.parentId() != null) requireGroup(tenantId, input.parentId());
+		if (input.parentId() != null) {
+			lockTree(tenantId); // trước khi đọc nhóm cha, để không gắn vào nhóm vừa bị xoá ở transaction khác
+			requireGroup(tenantId, input.parentId());
+			// Gắn nhóm con vào nhóm của người khác phải được nhóm cha đồng ý: chỉ người quản lý nhóm cha mới làm được.
+			access.requireRole(input.parentId(), actor, MANAGERS);
+			if (level(activeTree(tenantId), input.parentId()) + 1 > MAX_DEPTH)
+				throw new IllegalArgumentException("Cây nhóm tối đa " + MAX_DEPTH + " cấp");
+		}
 		EmployeeGroup group = groups.save(new EmployeeGroup(tenantId, input.name().strip(), input.description(),
 				input.type(), input.visibility(), input.parentId(), actor));
 		// Người tạo luôn là chủ nhóm đầu tiên, để nhóm không bao giờ ở trạng thái không có ai quản lý.
@@ -97,12 +115,59 @@ class GroupService {
 	@Transactional
 	void delete(UUID tenantId, UUID groupId) {
 		UUID actor = access.ownEmployee(GroupPermissions.GROUP_JOIN, tenantId);
+		lockTree(tenantId);
 		EmployeeGroup group = requireGroup(tenantId, groupId);
 		access.requireRole(groupId, actor, OWNER);
+		long children = groups.countByTenantIdAndParentIdAndDeletedAtIsNull(tenantId, groupId);
+		if (children > 0)
+			throw new BusinessConflictException("Nhóm còn " + children + " nhóm con: hãy chuyển hoặc xoá nhóm con trước");
 		Instant now = Instant.now();
 		group.softDelete(now);
 		audit.record(tenantId, AUDIT_TYPE, groupId, AuditActions.DELETED, Set.of("deletedAt"));
 		events.publishEvent(new GroupDeleted(tenantId, groupId, now));
+	}
+
+	/** Mọi nhóm còn hoạt động dạng phẳng kèm {@code parentId}; frontend tự dựng cây. Nhóm có cha đã xoá được coi là gốc. */
+	@Transactional(readOnly = true)
+	List<GroupTreeView> tree(UUID tenantId) {
+		access.ownEmployee(GroupPermissions.GROUP_READ, tenantId);
+		Map<UUID, EmployeeGroup> all = activeTree(tenantId);
+		Map<UUID, Long> counts = new HashMap<>();
+		for (Object[] row : members.countByGroup(tenantId)) counts.put((UUID) row[0], ((Number) row[1]).longValue());
+		return all.values().stream().sorted(java.util.Comparator.comparing(EmployeeGroup::getName, String.CASE_INSENSITIVE_ORDER))
+				.map(g -> new GroupTreeView(g.getId(), g.getName(), g.getType(), g.getVisibility(),
+						all.containsKey(g.getParentId()) ? g.getParentId() : null, counts.getOrDefault(g.getId(), 0L)))
+				.toList();
+	}
+
+	/**
+	 * Chuyển nhóm sang nhóm cha khác hoặc lên gốc. Người gọi phải quản lý nhóm đang chuyển và (nếu có) nhóm cha mới.
+	 * Từ chối khi chuyển vào chính nó hoặc nhóm con của nó (tạo vòng) hoặc khi cây vượt {@value #MAX_DEPTH} cấp.
+	 */
+	@Transactional
+	GroupView move(UUID tenantId, UUID groupId, UUID parentId) {
+		UUID actor = access.ownEmployee(GroupPermissions.GROUP_JOIN, tenantId);
+		// Hai lần chuyển đồng thời (A vào B, B vào A) mỗi bên đều hợp lệ riêng lẻ nhưng cùng nhau tạo vòng: khoá cây theo tenant
+		// trước khi đọc bất kỳ nhóm nào.
+		lockTree(tenantId);
+		EmployeeGroup group = requireGroup(tenantId, groupId);
+		access.requireRole(groupId, actor, MANAGERS);
+		if (parentId != null) {
+			requireGroup(tenantId, parentId);
+			access.requireRole(parentId, actor, MANAGERS);
+		}
+		if (Objects.equals(group.getParentId(), parentId)) return mapper.toView(group);
+		if (parentId != null) {
+			Map<UUID, EmployeeGroup> all = activeTree(tenantId);
+			Map<UUID, List<UUID>> children = children(all);
+			if (parentId.equals(groupId) || descendants(children, groupId).contains(parentId))
+				throw new IllegalArgumentException("Không thể chuyển nhóm vào chính nó hoặc nhóm con của nó");
+			if (level(all, parentId) + height(children, groupId) > MAX_DEPTH)
+				throw new IllegalArgumentException("Cây nhóm tối đa " + MAX_DEPTH + " cấp");
+		}
+		group.moveTo(parentId);
+		audit.record(tenantId, AUDIT_TYPE, groupId, AuditActions.UPDATED, Set.of("parentId"));
+		return mapper.toView(group);
 	}
 
 	@Transactional
@@ -237,6 +302,59 @@ class GroupService {
 			open.closeAt(at);
 			history.saveAndFlush(open);
 		});
+	}
+
+	// ---------- Cây nhóm ----------
+
+	private Map<UUID, EmployeeGroup> activeTree(UUID tenantId) {
+		Map<UUID, EmployeeGroup> all = new HashMap<>();
+		for (EmployeeGroup g : groups.findByTenantIdAndDeletedAtIsNullOrderByName(tenantId)) all.put(g.getId(), g);
+		return all;
+	}
+
+	private static Map<UUID, List<UUID>> children(Map<UUID, EmployeeGroup> all) {
+		Map<UUID, List<UUID>> result = new HashMap<>();
+		for (EmployeeGroup g : all.values())
+			if (g.getParentId() != null && all.containsKey(g.getParentId()))
+				result.computeIfAbsent(g.getParentId(), k -> new ArrayList<>()).add(g.getId());
+		return result;
+	}
+
+	/** Cấp của nhóm trong cây (gốc = 1). Dừng ở nhóm cha đã xoá; {@code seen} chặn vòng nếu dữ liệu cũ đã hỏng. */
+	static int level(Map<UUID, EmployeeGroup> all, UUID groupId) {
+		int level = 0;
+		Set<UUID> seen = new HashSet<>();
+		for (UUID current = groupId; current != null && all.containsKey(current) && seen.add(current); current = all.get(current).getParentId())
+			level++;
+		return level;
+	}
+
+	/** Số cấp của cây con tính từ nhóm này (nhóm không có con = 1). */
+	static int height(Map<UUID, List<UUID>> children, UUID groupId) {
+		int height = 0;
+		Set<UUID> seen = new HashSet<>();
+		List<UUID> layer = List.of(groupId);
+		while (!layer.isEmpty()) {
+			height++;
+			List<UUID> next = new ArrayList<>();
+			for (UUID id : layer) if (seen.add(id)) next.addAll(children.getOrDefault(id, List.of()));
+			layer = next;
+		}
+		return height;
+	}
+
+	static Set<UUID> descendants(Map<UUID, List<UUID>> children, UUID groupId) {
+		Set<UUID> result = new HashSet<>();
+		ArrayDeque<UUID> queue = new ArrayDeque<>(children.getOrDefault(groupId, List.of()));
+		while (!queue.isEmpty()) {
+			UUID id = queue.poll();
+			if (result.add(id)) queue.addAll(children.getOrDefault(id, List.of()));
+		}
+		return result;
+	}
+
+	private void lockTree(UUID tenantId) {
+		jdbc.query("SELECT pg_advisory_xact_lock(hashtext(?))", (RowCallbackHandler) rs -> { }, "groups:tree:" + tenantId);
 	}
 
 	private EmployeeGroup requireGroup(UUID tenantId, UUID groupId) {
