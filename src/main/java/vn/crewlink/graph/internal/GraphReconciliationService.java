@@ -39,7 +39,7 @@ import vn.crewlink.workflow.DelegationQuery;
  * <p>
  * Phủ: Skill, Line, ShiftSlot, OrgUnit, WorkSite, Policy, PayComponent, FormulaVersion, Variable; cạnh HAS_SKILL, REQUIRES, ROSTERED, WANTS_SWAP (active),
  * PARENT_OF, MANAGES, ASSIGNED_TO, WORKS_AT, REPORTS_TO, HOLDS, APPLIES_TO, OF, DEPENDS_ON, DELEGATES_TO (kèm trạng thái thu hồi), ON_LEAVE (đang hiệu lực);
- * node Employee mồ côi; và đồ thị truy vết dòng lương của các kỳ đã khóa.
+ * node Employee mồ côi; đồ thị truy vết dòng lương của các kỳ đã khóa; nhóm và sự kiện ({@link SocialReconciler}).
  * <p>
  * Đồ thị truy vết: so số dòng phiếu lương của từng kỳ khóa giữa Postgres và Neo4j; kỳ thiếu dòng được dựng lại (cũng là cách backfill kỳ khóa trước khi có
  * tính năng). Phần dư của đồ thị truy vết chỉ được đếm là lệch, KHÔNG tự xóa (node truy vết không có {@code at} để phân biệt với thứ vừa được dựng lúc khóa kỳ).
@@ -124,12 +124,13 @@ class GraphReconciliationService {
 	private final LeaveQuery leave;
 	private final UserDirectory users;
 	private final LineageProjector lineage;
+	private final SocialReconciler social;
 	GraphReconciliationService(RosterQuery roster, OrganizationQuery organization, EmployeeQuery employees, RosterProjector projector, Neo4jReader neo4j,
 			Driver driver, ScopeCache scopeCache, PolicyQuery policyQuery, PayrollGraphSnapshot payroll, DelegationQuery delegations, LeaveQuery leave,
-			UserDirectory users, LineageProjector lineage) {
+			UserDirectory users, LineageProjector lineage, SocialReconciler social) {
 		this.roster = roster; this.organization = organization; this.employees = employees; this.projector = projector; this.neo4j = neo4j;
 		this.driver = driver; this.scopeCache = scopeCache; this.policyQuery = policyQuery; this.payroll = payroll; this.delegations = delegations;
-		this.leave = leave; this.users = users; this.lineage = lineage;
+		this.leave = leave; this.users = users; this.lineage = lineage; this.social = social;
 	}
 
 	/** Mỗi đêm đối soát tuần tự từng công ty; lỗi của một công ty được ghi nhận và không chặn các công ty còn lại. */
@@ -236,6 +237,7 @@ class GraphReconciliationService {
 		rebuildPayrollAndPeople(tenantId, formulas, delegationEvents, employeeOfUser, absences, snapshotTime);
 		for (UUID run : runsToRebuild) lineage.rebuildRun(tenantId, run);
 		scopeCache.invalidate(tenantId); // cây/điều động có thể đã được sửa
+		drift += social.reconcile(tenantId); // nhóm (MEMBER_OF) và sự kiện (ATTENDS, HOSTS)
 		return new ReconcileReport(tenantId, drift, pgNodes.size(), pgEdges.size(), neoNodes.size(), neoEdges.size(),
 				keys(NODE_KEYS, params).size(), keys(EDGE_KEYS, params).size(), runsToRebuild.size(), List.of());
 	}

@@ -33,6 +33,9 @@ class EmployeeGroup extends BaseEntity {
 		if (visibility != null) this.visibility = visibility;
 	}
 
+	/** Đổi nhóm cha (null = đưa lên gốc). Kiểm tra vòng và độ sâu nằm ở service. */
+	void moveTo(UUID parentId) { this.parentId = parentId; }
+
 	void softDelete(Instant at) { this.deletedAt = at; }
 	boolean isPrivate() { return "PRIVATE".equals(visibility); }
 

@@ -15,6 +15,7 @@ Module `graph` là một consumer thuần túy (chỉ lắng nghe event), **khô
 - `vn.crewlink.roster.{SkillChanged, LineChanged, EmployeeSkillsChanged, ShiftSlotChanged, SwapWantChanged}`
 - `vn.crewlink.attendance.OvertimeMonthChanged`
 - `vn.crewlink.payroll.FormulaChanged`, `vn.crewlink.workflow.DelegationChanged`, `vn.crewlink.leave.LeaveDecided`, `vn.crewlink.policy.PolicyChanged`, `vn.crewlink.payroll.PayrollRunLocked`
+- `vn.crewlink.groups.{GroupMembershipChanged, GroupDeleted}`, `vn.crewlink.events.CalendarEventChanged` (mục 2h)
 
 Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint truy vấn nằm ở `graph.internal`.
 
@@ -204,6 +205,29 @@ kèm `candidates` (mọi lượt gán hiệu lực, cụ thể nhất trước) 
 ### 2g. Độ trễ đồng bộ (`GET /api/graph/sync-latency?minutes=60`, `GRAPH_RECONCILE`)
 p50/p95/max của `completion_date − publication_date` trong outbox `event_publication` cho listener thuộc module graph, kèm số publication chưa
 hoàn tất. Test `GraphSyncIntegrationTest` bắn 50 event và khẳng định p95 ≤ 5 giây.
+
+### 2h. Nhóm, sự kiện và gợi ý (GRP-08, EVT-09)
+- **Mô hình:** `(:Group {tenantId, id})`, `(:Event {tenantId, id, groupId, audience, type, status})`, `(:Employee)-[:MEMBER_OF {role}]->(:Group)`,
+  `(:Group)-[:HOSTS]->(:Event)`, `(:Employee)-[:ATTENDS {going, checkedIn}]->(:Event)` (`going`/`checkedIn` = số buổi nhận tham dự / có mặt; "Có thể" và
+  "Không tham dự" không tạo cạnh). Không lưu tên nhóm, tiêu đề, mô tả hay địa điểm.
+- **Đồng bộ (`SocialProjector` → `SocialGraphWriter`):** `groups.GroupMembershipChanged`, `groups.GroupDeleted`, `events.CalendarEventChanged` chỉ mang khoá.
+  Writer giữ khoá `(:GraphLock {id: 'social:' + tenant})` rồi mới đọc trạng thái hiện hành từ Postgres (`GroupMembershipQuery.rolesIn`, `EventGraphQuery.state`)
+  và thay cả tập cạnh của nhóm/sự kiện. Đọc sau khi giữ khoá nên lần ghi sau luôn thấy dữ liệu mới nhất; event lặp hoặc đến muộn vô hại.
+  Nhóm đã xoá / sự kiện không còn → `DETACH DELETE` node; sự kiện huỷ giữ node với `status = 'CANCELLED'`.
+- **Đối soát (`SocialReconciler`, gọi trong `GraphReconciliationService.reconcile`):** so khoá `Group:id`, `Event:id>status`, `MEMBER_OF:emp>group>role`,
+  `ATTENDS:emp>event>going>checkedIn`; nhóm/sự kiện lệch được đồng bộ lại bằng writer. Cũng là cách nạp dữ liệu có từ trước khi có projector.
+- **"Người quen"** của một nhân viên: cùng đơn vị đang hiệu lực (`ASSIGNED_TO` nửa mở, chưa huỷ), cùng một nhóm (`MEMBER_OF`), từng cùng nhận tham dự
+  sự kiện chưa huỷ (`ATTENDS`). Trọng số = số nguồn nối với mình (1–3), tối đa 2.000 người.
+- **REST** (`/api/graph/tenants/{t}/me`, chỉ cho chính người đăng nhập, `limit` 1..20):
+
+| Method | Path | Quyền | Kết quả |
+|---|---|---|---|
+| GET | `/group-suggestions?limit=5` | `GROUP_READ` | `{groupId, name, description, type, memberCount, knownCount, knownNames[≤3], reasons[UNIT/GROUP/EVENT/POPULAR]}`. Chỉ nhóm **công khai** còn hoạt động, chưa ở, chưa xin vào; điểm = tổng trọng số người quen trong nhóm; thiếu thì bù nhóm công khai đông thành viên (`POPULAR`). |
+| GET | `/event-suggestions?limit=5` | `EVENT_READ` | Buổi gần nhất chưa trả lời của các sự kiện trong 30 ngày tới mà mình **xem được** (`events.EventCalendarQuery`, cùng quy tắc trang lịch); xếp theo người quen đã nhận tham dự rồi theo giờ; không ai quen thì `reasons = [UPCOMING]`. Đã trả lời buổi gần nhất thì bỏ cả sự kiện. |
+| GET | `/co-attendees?limit=8` | `EVENT_READ` | `{employeeId, fullName, sharedEvents}`: người hay cùng nhận tham dự (sự kiện chưa huỷ), chỉ nhân viên ACTIVE. |
+
+- Neo4j lỗi: gợi ý nhóm chỉ còn `POPULAR`, gợi ý sự kiện chỉ xếp theo giờ, người cùng tham dự rỗng (có log cảnh báo), không trả 503 vì đây là tiện ích phụ.
+- Test: `SocialGraphIntegrationTest` (projector, nhóm riêng tư không bị gợi ý, bù POPULAR, xếp sự kiện theo người quen, người cùng tham dự, huỷ sự kiện, đối soát sửa lệch).
 
 ### 3. Cơ Chế Idempotent & Sequence Guard (Bảo Đảm Thứ Tự):
 Mỗi câu lệnh Cypher `MERGE` đều sử dụng guard `at`:

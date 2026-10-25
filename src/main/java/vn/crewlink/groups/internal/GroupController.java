@@ -45,6 +45,12 @@ class GroupController {
 		return service.mine(tenantId);
 	}
 
+	@GetMapping("/tree")
+	@PreAuthorize("hasAuthority('" + GROUP_READ + "')")
+	List<GroupTreeView> tree(@PathVariable UUID tenantId) {
+		return service.tree(tenantId);
+	}
+
 	@GetMapping("/{groupId}")
 	@PreAuthorize("hasAuthority('" + GROUP_READ + "')")
 	GroupView get(@PathVariable UUID tenantId, @PathVariable UUID groupId) {
@@ -55,6 +61,12 @@ class GroupController {
 	@PreAuthorize("hasAuthority('" + GROUP_JOIN + "')")
 	GroupView update(@PathVariable UUID tenantId, @PathVariable UUID groupId, @Valid @RequestBody UpdateGroupRequest request) {
 		return service.update(tenantId, groupId, request);
+	}
+
+	@PutMapping("/{groupId}/parent")
+	@PreAuthorize("hasAuthority('" + GROUP_JOIN + "')")
+	GroupView move(@PathVariable UUID tenantId, @PathVariable UUID groupId, @RequestBody MoveGroupRequest request) {
+		return service.move(tenantId, groupId, request.parentId());
 	}
 
 	@DeleteMapping("/{groupId}")
