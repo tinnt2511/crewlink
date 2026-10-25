@@ -26,15 +26,18 @@ class SalaryService {
 	}
 	@Transactional(readOnly = true)
 	List<SalaryRecordView> history(UUID tenantId, UUID employeeId) {
-		scopes.requireCompany(SalaryPermissions.SALARY_READ, tenantId);
+		java.time.LocalDate today = java.time.LocalDate.now();
+		if (!scopes.canAccess(SalaryPermissions.SALARY_READ, tenantId, employeeId, today, today))
+			throw new org.springframework.security.access.AccessDeniedException("Không được xem lương của nhân viên");
 		requireEmployee(tenantId, employeeId);
 		return records.findByTenantIdAndEmployeeIdOrderByEffectiveFromDesc(tenantId, employeeId).stream().map(this::view).toList();
 	}
 	/** Mức lương đang hiệu lực hôm nay của mọi nhân viên trong công ty (nhân viên chưa có hồ sơ lương không có dòng). */
 	@Transactional(readOnly = true)
 	List<SalaryRecordView> current(UUID tenantId) {
-		scopes.requireCompany(SalaryPermissions.SALARY_READ, tenantId);
-		return query.effectiveAt(tenantId, java.time.LocalDate.now());
+		java.time.LocalDate today = java.time.LocalDate.now();
+		var visible = scopes.visible(SalaryPermissions.SALARY_READ, tenantId, today, today);
+		return query.effectiveAt(tenantId, today).stream().filter(r -> visible.contains(r.employeeId())).toList();
 	}
 	@Transactional
 	SalaryRecordView add(UUID tenantId, UUID employeeId, SalaryController.SalaryRequest request) {

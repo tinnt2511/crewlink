@@ -1,5 +1,6 @@
 package vn.crewlink.leave.internal;
 
+import java.time.LocalDate;
 import java.util.UUID;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
@@ -16,10 +17,9 @@ class LeaveAccess {
 				.filter(id -> id != null && employees.summary(id).tenantId().equals(tenantId)).findFirst()
 				.orElseThrow(() -> new AccessDeniedException("Tài khoản chưa liên kết nhân viên trong tenant"));
 	}
-	void requireRead(String permission, UUID tenantId, UUID employeeId) {
-		if (!employees.summary(employeeId).tenantId().equals(tenantId) || scopes.grants(permission).stream().noneMatch(g ->
-				g.type().equals("COMPANY") && (g.scopeId() == null || g.scopeId().equals(tenantId))
-						|| g.type().equals("SELF") && employeeId.equals(g.employeeId())))
+	/** COMPANY, SELF hoặc nhân viên thuộc cây tổ chức người này quản lý trong khoảng ngày [from, to]. */
+	void requireRead(String permission, UUID tenantId, UUID employeeId, LocalDate from, LocalDate to) {
+		if (!employees.summary(employeeId).tenantId().equals(tenantId) || !scopes.canAccess(permission, tenantId, employeeId, from, to))
 			throw new AccessDeniedException("Không được xem đơn từ của nhân viên");
 	}
 }

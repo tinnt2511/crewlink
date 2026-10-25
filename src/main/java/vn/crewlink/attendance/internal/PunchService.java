@@ -150,7 +150,7 @@ class PunchService implements AttendanceIngest {
 	}
 	@Transactional(readOnly = true)
 	java.util.List<PunchView> list(UUID tenantId, UUID employeeId, LocalDate from, LocalDate to) {
-		access.requireEmployee(AttendancePermissions.ATTENDANCE_READ, tenantId, employeeId);
+		access.requireEmployee(AttendancePermissions.ATTENDANCE_READ, tenantId, employeeId, from, to);
 		ZoneId zone = ZoneId.of(settings.getTenantSetting(tenantId, OrganizationSettings.COMPANY_TIMEZONE));
 		return punches.findByTenantIdAndOccurredAtGreaterThanEqualAndOccurredAtLessThanOrderByOccurredAt(
 				tenantId, from.atStartOfDay(zone).toInstant(), to.plusDays(1).atStartOfDay(zone).toInstant())

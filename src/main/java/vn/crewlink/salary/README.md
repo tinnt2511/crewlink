@@ -9,3 +9,7 @@ cuối cùng chống khoảng hiệu lực chồng lấn.
 `SALARY_READ`; `POST` cùng path yêu cầu `SALARY_WRITE`. Dữ liệu thay đổi được
 ghi vào audit dưới aggregate type `SALARY_RECORD`, không ghi giá trị nhạy cảm
 vào log.
+
+## Phạm vi dữ liệu (issue #85)
+
+`GET /current` lọc theo nhân viên được xem hôm nay; `GET /employees/{id}/history` chặn nhân viên ngoài phạm vi (COMPANY, SELF hoặc cây tổ chức quản lý, tính theo ngày hôm nay). Ghi lương vẫn yêu cầu COMPANY. Neo4j lỗi → 503. Xem README `iam`.

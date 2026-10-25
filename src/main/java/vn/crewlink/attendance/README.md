@@ -156,3 +156,9 @@ Test: `QrTokenTest` (cửa sổ, hết hạn, giả mạo, xoay version — khô
 ## Tín hiệu chấm công bất thường
 
 `GET /api/attendance/tenants/{t}/punches/anomalies?from&to&jumpMinutes=10` (`ATTENDANCE_AUDIT`, ADMIN/HR, phạm vi công ty, tối đa 32 ngày). Chỉ dùng dữ liệu đã có, **không lưu thêm thiết bị hay vị trí**. Hai tín hiệu: `SAME_COORDINATES` (nhiều nhân viên chấm GPS trong 2 phút với tọa độ trùng khít từng chữ số, thường là cùng một máy hoặc vị trí giả) và `SITE_JUMP` (một nhân viên chấm ở hai công trình cách nhau chưa tới `jumpMinutes` phút). Đây là tín hiệu để hỏi lại, không phải kết luận; kết quả không trả tọa độ, log đã hủy bị loại. Chưa phát hiện được chấm hộ bằng máy khác nhau hay chung thiết bị, vì cần định danh thiết bị mà hệ thống cố ý không lưu.
+
+## Phạm vi dữ liệu theo cây tổ chức (issue #85)
+
+Các endpoint đọc theo nhân viên (`GET /punches`, `/schedules`, `/daily`) và danh sách (`GET /anomalies`, `/explanations`, `/month-closures/{y}/{m}/lines`) dùng
+`DataScopeService.canAccess/visible` (COMPANY, SELF, ORG_UNIT = cây con người quản lý trong đúng khoảng ngày, kể cả người điều chuyển tạm). Neo4j lỗi → HTTP 503, không cấp quyền rộng.
+Cấu hình ca/chốt tháng/nhập log vẫn yêu cầu COMPANY. `TimesheetReviewService` giữ nguyên logic trưởng đơn vị/HR theo cây tổ chức sẵn có (không đặt thêm bộ lọc thứ hai). Chi tiết và số đo hiệu năng: README `iam`. Test: `graph/ManagerScopeIntegrationTest`.

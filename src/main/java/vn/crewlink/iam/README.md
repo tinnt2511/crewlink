@@ -219,3 +219,25 @@ hay hồ sơ. Cả hai endpoint yêu cầu `IAM_ADMIN`. V66 thêm unique partial
 (các tài khoản chưa liên kết vẫn được phép); nếu dữ liệu hiện có có liên kết
 trùng lặp, cần xử lý trước khi migration chạy. Không thêm audit riêng vì các
 luồng quản trị IAM hiện tại chưa dùng `AuditTrail`.
+
+## Scope theo cây tổ chức cho chấm công, nghỉ phép, lương (issue #85)
+
+`DataScopeService.canAccess(permission, tenantId, employeeId, from, to)` (một nhân viên) và `visible(permission, tenantId, from, to)`
+(lọc danh sách; `Visible.contains`) hợp các grant của permission: COMPANY (tenant hoặc null) → tất cả; SELF → `employee_id` của tài khoản;
+**ORG_UNIT → các nhân viên trong cây con người đó quản lý trong đúng khoảng ngày**, lấy từ cổng `ManagedEmployees` (cài đặt ở `graph.internal`
+bằng `ScopeQuery`, gồm người điều chuyển tạm trong đúng khoảng điều động, loại người đã chuyển đi). Người quản lý được xác định bằng
+`employee_id` của tài khoản (cạnh `MANAGES` trong đồ thị); `scope_id` của grant ORG_UNIT hiện không thu hẹp thêm. Khoảng ngày dài hơn 366 ngày được tách thành nhiều lần hỏi.
+COMPANY/SELF trả lời ngay từ PostgreSQL, **chỉ grant ORG_UNIT mới hỏi Neo4j**.
+
+Neo4j không dùng được → `ScopeUnavailableException` (public) → `ScopeUnavailableHandler` trả `503` với thông báo "chưa xác định được phạm vi nhân viên bạn quản lý…";
+không bao giờ rơi về quyền rộng hơn.
+
+| Module | Endpoint đã lọc theo scope | Giữ nguyên COMPANY |
+|---|---|---|
+| attendance | `GET /punches`, `/schedules`, `/daily` (một nhân viên); `GET /anomalies`, `/explanations`, `/month-closures/{y}/{m}/lines` (lọc danh sách) | cấu hình ca, chốt tháng, nhập/sửa log, `GET /shifts`; bảng công đơn vị (`TimesheetReviewService`) vẫn theo trưởng đơn vị/HR của chính module (đã theo cây tổ chức, không đặt thêm bộ lọc thứ hai) |
+| leave | `GET /employees/{id}/requests`, `/balance` | — |
+| payroll | `GET /runs/{id}/payslips` (lọc), `/runs/{id}/payslips/{employeeId}`, `/employees/{id}/payslips` | danh sách/tổng kỳ lương, báo cáo chi phí/BHXH, file chuyển khoản (số liệu tổng hợp toàn công ty) |
+| salary | `GET /current` (lọc), `GET /employees/{id}/history` (theo ngày hôm nay) | ghi lương |
+
+Hiệu năng: lọc là `Set.contains` trong bộ nhớ trên danh sách đã đọc; chi phí thêm duy nhất là một lần hỏi `ScopeQuery` mỗi request của người quản lý
+(cache Redis 10 giây theo tenant/quản lý/khoảng ngày, xem README `graph`), không phụ thuộc số dòng. Số đo (`ManagerScopeIntegrationTest.largeListStaysFast`, `/anomalies` 4.000 dòng, khoảng 2.000 ngày tức 6 lần hỏi đồ thị, cache nguội/ấm): COMPANY ≈ 100–160 ms, ORG_UNIT ≈ 145–170 ms trên máy dev — chênh lệch nằm trong nhiễu.

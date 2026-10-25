@@ -198,15 +198,16 @@ class DailyAttendanceService {
 
 	@Transactional(readOnly = true)
 	List<DailyView> list(UUID tenantId, UUID employeeId, LocalDate from, LocalDate to) {
-		access.requireEmployee(AttendancePermissions.ATTENDANCE_READ, tenantId, employeeId);
+		access.requireEmployee(AttendancePermissions.ATTENDANCE_READ, tenantId, employeeId, from, to);
 		return views(daily.findByTenantIdAndEmployeeIdAndWorkDateBetweenOrderByWorkDate(tenantId, employeeId, from, to));
 	}
 
 	/** Danh sách bất thường cần xử lý (TS-03); biến mất khi nguyên nhân được giải quyết và công tính lại. */
 	@Transactional(readOnly = true)
 	List<DailyView> anomalies(UUID tenantId, LocalDate from, LocalDate to) {
-		access.requireCompany(AttendancePermissions.ATTENDANCE_READ, tenantId);
+		var visible = access.visible(AttendancePermissions.ATTENDANCE_READ, tenantId, from, to);
 		return views(daily.findByTenantIdAndWorkDateBetween(tenantId, from, to).stream()
+				.filter(d -> visible.contains(d.getEmployeeId()))
 				.filter(d -> !d.getAnomalies().isEmpty()).sorted(java.util.Comparator.comparing(DailyAttendance::getWorkDate)).toList());
 	}
 

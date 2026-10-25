@@ -60,8 +60,9 @@ class ExplanationService {
 	}
 	@Transactional(readOnly = true)
 	List<ExplanationView> list(UUID tenantId, LocalDate from, LocalDate to) {
-		access.requireCompany(AttendancePermissions.ATTENDANCE_READ, tenantId);
-		return explanations.findByTenantIdAndWorkDateBetween(tenantId, from, to).stream().map(mapper::toView).toList();
+		var visible = access.visible(AttendancePermissions.ATTENDANCE_READ, tenantId, from, to);
+		return explanations.findByTenantIdAndWorkDateBetween(tenantId, from, to).stream()
+				.filter(e -> visible.contains(e.getEmployeeId())).map(mapper::toView).toList();
 	}
 	@ApplicationModuleListener
 	void approvalFinished(ApprovalFinished event) {

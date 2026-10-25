@@ -81,7 +81,7 @@ class ShiftService {
 	}
 	@Transactional(readOnly = true)
 	List<ScheduleView> list(UUID tenantId, UUID employeeId, java.time.LocalDate from, java.time.LocalDate to) {
-		access.requireEmployee(AttendancePermissions.ATTENDANCE_READ, tenantId, employeeId);
+		access.requireEmployee(AttendancePermissions.ATTENDANCE_READ, tenantId, employeeId, from, to);
 		return schedules.findByTenantIdAndEmployeeIdAndWorkDateBetweenOrderByWorkDate(tenantId, employeeId, from, to)
 				.stream().map(mapper::toView).toList();
 	}

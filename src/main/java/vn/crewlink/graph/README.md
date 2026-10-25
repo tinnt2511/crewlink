@@ -113,7 +113,9 @@ Trả `ApproverChain{orgUnitId, approvers[{level, orgUnitName, approverEmployeeI
 - **Cache Redis** `graph:scope:{tenant}:v{ver}:{manager}:{from}:{to}`, TTL `crewlink.graph.scope-cache-ttl` (mặc định `PT10S`). Vô hiệu hóa theo tenant bằng `INCR graph:scope:ver:{tenant}` ngay sau khi
   projector `OrgUnitChanged`/`EmployeeAssignmentChanged` (và đối soát) ghi xong Neo4j. Redis lỗi → bỏ qua cache (degrade). TTL 10 giây là lưới an toàn cho tiêu chí "đổi cây có hiệu lực ≤ 10 giây" kể cả khi lúc vô hiệu hóa Redis lỗi.
 - **REST** (`/api/graph/tenants/{t}/scope`): `GET ?managerEmployeeId&from&to` (`GRAPH_SCOPE_QUERY`, ADMIN/HR, scope công ty) và `GET /me?from&to` (`GRAPH_SCOPE_SELF`, nhân viên gắn với tài khoản).
-- **Chưa nối vào** chấm công/lương: hiện chỉ cung cấp API; các module đó cần gọi `ScopeQuery` khi bật enforcement scope (AGENTS.md mục 4 vẫn ghi chưa có scope enforcement).
+- **Đã nối vào chấm công, nghỉ phép, lương (issue #85):** `attendance`, `leave`, `payroll`, `salary` không import `graph` (graph đã phụ thuộc ngược vào chúng qua event) mà dùng cổng `iam.ManagedEmployees`;
+  `graph.internal.GraphManagedEmployees` cài đặt bằng `ScopeQuery` và đổi `GraphUnavailableException` thành `iam.ScopeUnavailableException` (HTTP 503 do `iam.internal.security.ScopeUnavailableHandler`). Chi tiết ở README module `iam`.
+  Test: `ManagerScopeIntegrationTest` (quản lý không thấy nhân viên ngoài cây con; điều chuyển tạm chỉ hiện trong đúng khoảng; Neo4j lỗi → 503, COMPANY/SELF không bị ảnh hưởng).
 
 ### 2d-quater. Đồ thị công thức lương (issue #56)
 `/api/graph/tenants/{t}/payroll` (quyền `GRAPH_PAYROLL_QUERY`, ADMIN/HR, scope công ty):

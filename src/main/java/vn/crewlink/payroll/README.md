@@ -78,3 +78,7 @@ Quyền COMPANY theo tenant qua `DataScopeService.requireCompany`. `PAYROLL_READ
 - **BHXH**: lấy hai dòng phiếu theo mã thành phần trong cài đặt `payroll.report.bhxh_employee_component` / `bhxh_employer_component` (mặc định khớp bộ mẫu chuẩn). Mức đóng lấy từ biến `luong_cb` trong `inputs` của dòng NLĐ; công thức không dùng biến này thì để trống. **Đây là bảng đối chiếu nội bộ, chưa phải mẫu nộp cơ quan BHXH**: hệ thống chưa lưu mã số BHXH, tỷ lệ đóng tách BHXH/BHYT/BHTN và mức trần đóng theo từng nhân viên.
 - **File chuyển khoản** (`PAYROLL_EXPORT`: chỉ ADMIN, tách khỏi quyền xem vì chứa số tài khoản đã giải mã): chỉ kỳ `LOCKED`; lấy tài khoản chính chưa hủy từ `employee.PayoutAccountQuery`; loại nhân viên thực lĩnh ≤ 0 hoặc chưa có tài khoản chính và liệt kê trong `preview`. Số tiền làm tròn VND (HALF_UP), `roundingDifference` cho biết chênh so với tổng thực lĩnh. Tên người thụ hưởng viết hoa không dấu, nội dung `LUONG THANG MM/YYYY <mã NV>`. Có XLSX (số tài khoản lưu dạng chữ) và CSV UTF-8 BOM. Mỗi lần tải ghi audit `EXPORTED`. Mẫu cột là mẫu chung, **chưa theo định dạng riêng của một ngân hàng cụ thể**.
 - Test: `PayrollReportIntegrationTest`.
+
+## Phạm vi dữ liệu (issue #85)
+
+`GET /runs/{id}/payslips` lọc theo nhân viên được xem trong tháng của kỳ; `GET /runs/{id}/payslips/{employeeId}` và `/employees/{id}/payslips` chặn nhân viên ngoài phạm vi (COMPANY, SELF hoặc cây tổ chức quản lý). Danh sách/tổng kỳ lương, báo cáo chi phí/BHXH và file chuyển khoản là số liệu toàn công ty nên vẫn yêu cầu COMPANY. Neo4j lỗi → 503. Xem README `iam`.

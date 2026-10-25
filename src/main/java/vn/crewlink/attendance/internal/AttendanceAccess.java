@@ -1,5 +1,6 @@
 package vn.crewlink.attendance.internal;
 
+import java.time.LocalDate;
 import java.util.UUID;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -13,12 +14,14 @@ class AttendanceAccess {
 	private final EmployeeQuery employees;
 	AttendanceAccess(DataScopeService scopes, EmployeeQuery employees) { this.scopes = scopes; this.employees = employees; }
 	void requireCompany(String permission, UUID tenantId) { scopes.requireCompany(permission, tenantId); }
-	void requireEmployee(String permission, UUID tenantId, UUID employeeId) {
+	/** COMPANY, SELF hoặc nhân viên thuộc cây tổ chức người này quản lý trong khoảng ngày [from, to]. */
+	void requireEmployee(String permission, UUID tenantId, UUID employeeId, LocalDate from, LocalDate to) {
 		if (!employees.summary(employeeId).tenantId().equals(tenantId)) throw new AccessDeniedException("Nhân viên thuộc tenant khác");
-		if (scopes.grants(permission).stream().noneMatch(grant ->
-				grant.type().equals("COMPANY") && (grant.scopeId() == null || tenantId.equals(grant.scopeId()))
-					|| grant.type().equals("SELF") && employeeId.equals(grant.employeeId())))
-			throw new AccessDeniedException("Không được xem công của nhân viên");
+		if (!scopes.canAccess(permission, tenantId, employeeId, from, to)) throw new AccessDeniedException("Không được xem công của nhân viên");
+	}
+	/** Tập nhân viên được xem trong khoảng ngày, để lọc danh sách theo công ty/tổ chức. */
+	DataScopeService.Visible visible(String permission, UUID tenantId, LocalDate from, LocalDate to) {
+		return scopes.visible(permission, tenantId, from, to);
 	}
 	UUID userId() {
 		try { return UUID.fromString(SecurityContextHolder.getContext().getAuthentication().getName()); }

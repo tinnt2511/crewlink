@@ -119,9 +119,11 @@ class AttendanceClosureService {
 	}
 	@Transactional(readOnly = true)
 	List<MonthLineView> lines(UUID tenantId, int year, int month) {
-		access.requireCompany(AttendancePermissions.ATTENDANCE_READ, tenantId);
+		YearMonth period = YearMonth.of(year, month);
+		var visible = access.visible(AttendancePermissions.ATTENDANCE_READ, tenantId, period.atDay(1), period.atEndOfMonth());
 		AttendanceMonthClosure closure = closures.findByTenantIdAndYearAndMonth(tenantId, year, month)
 				.orElseThrow(() -> new java.util.NoSuchElementException("Tháng công chưa chốt"));
-		return lines.findByClosureIdOrderByEmployeeId(closure.getId()).stream().map(mapper::toView).toList();
+		return lines.findByClosureIdOrderByEmployeeId(closure.getId()).stream()
+				.filter(l -> visible.contains(l.getEmployeeId())).map(mapper::toView).toList();
 	}
 }

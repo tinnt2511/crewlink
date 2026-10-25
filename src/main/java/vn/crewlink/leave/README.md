@@ -27,3 +27,7 @@ Module sở hữu đơn phép và các đơn tăng ca, công tác, đi muộn/v�
 `LeaveDecided(tenantId, employeeId, kind, startDate, endDate, outcome, occurredAt)` phát khi đơn được duyệt/từ chối. Module công tính lại các ngày bị ảnh hưởng; module graph chiếu các loại làm vắng mặt (`LeaveKinds.ABSENCE`: ANNUAL, UNPAID, STATUTORY, BUSINESS_TRIP) thành `(:Employee)-[:ON_LEAVE]->(:LeavePeriod)` để tìm người duyệt thay. `occurredAt` là seq cho consumer idempotent.
 
 `LeaveQuery.absenceSnapshot(tenantId)` trả các đơn nghỉ làm vắng mặt cả ngày đã duyệt (`LeaveKinds.ABSENCE`) dạng `LeaveDecided`, cho đối soát đồ thị theo tenant.
+
+## Phạm vi dữ liệu (issue #85)
+
+`GET /employees/{id}/requests` và `/balance` cho phép COMPANY, SELF hoặc nhân viên thuộc cây tổ chức người xem quản lý trong năm được hỏi (`DataScopeService.canAccess`); Neo4j lỗi → 503. Xem README `iam`.

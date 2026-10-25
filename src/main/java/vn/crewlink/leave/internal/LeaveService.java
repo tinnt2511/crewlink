@@ -77,7 +77,7 @@ class LeaveService {
 	}
 	@Transactional(readOnly = true)
 	LeaveBalanceView balance(UUID tenantId, UUID employeeId, int year) {
-		access.requireRead(LeavePermissions.LEAVE_READ, tenantId, employeeId);
+		access.requireRead(LeavePermissions.LEAVE_READ, tenantId, employeeId, LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31));
 		return computeBalance(tenantId, employeeId, year);
 	}
 	private LeaveBalanceView computeBalance(UUID tenantId, UUID employeeId, int year) {
@@ -125,7 +125,7 @@ class LeaveService {
 	}
 	@Transactional(readOnly = true)
 	List<LeaveView> list(UUID tenantId, UUID employeeId, int year) {
-		access.requireRead(LeavePermissions.LEAVE_READ, tenantId, employeeId);
+		access.requireRead(LeavePermissions.LEAVE_READ, tenantId, employeeId, LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31));
 		return requests.findByTenantIdAndEmployeeIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(tenantId,
 				employeeId, LocalDate.of(year, 12, 31), LocalDate.of(year, 1, 1)).stream().map(mapper::toView).toList();
 	}

@@ -83,7 +83,7 @@ trực tiếp của `vn.crewlink` (`platform`, `organization`, `employee`, `iam`
   hình cùng Lombok binding trong `pom.xml`) — không viết mapper thủ công
   lặp lại logic MapStruct đã cover.
 
-## 4. Bảo mật (IAM) — JWT + RBAC thật, chưa có scope enforcement
+## 4. Bảo mật (IAM) — JWT + RBAC thật, scope enforcement theo cây tổ chức ở chấm công/nghỉ phép/lương
 
 `iam.internal.security.SecurityConfig` (Sprint 1) yêu cầu JWT bearer token
 hợp lệ cho mọi request trừ `/api/auth/**` và các path public liệt kê trong
@@ -98,10 +98,18 @@ hợp lệ cho mọi request trừ `/api/auth/**` và các path public liệt k�
   của module, rồi chạy `crew upgrade` để đồng bộ DB. Không sửa migration cũ.
   Settings khai báo qua `SettingPatch` trong `vn.crewlink.platform`.
   Xem `src/main/java/vn/crewlink/platform/upgrade.md`.
-- **Chưa có scope enforcement** (self/org_unit/work_site/company theo
-  ADR-004) — `@PreAuthorize` hiện chỉ kiểm tra "có permission hay không",
-  không kiểm tra "được thao tác trên đối tượng này hay không". Đừng viết
-  code giả định scope đã được lọc sẵn.
+- **Scope enforcement (ADR-004) mới áp ở chấm công, nghỉ phép, lương
+  (`payroll`, `salary`)**; các module khác (roster, hợp đồng...) vẫn chỉ có
+  COMPANY/SELF qua `DataScopeService.grants`, đừng giả định scope đã lọc sẵn.
+  `@PreAuthorize` chỉ kiểm tra "có permission hay không"; "được xem nhân viên
+  này không" do service quyết định bằng `DataScopeService.canAccess(...)`
+  (một nhân viên) hoặc `visible(...)` (lọc danh sách): COMPANY → tất cả,
+  SELF → chính mình, ORG_UNIT → cây con người đó quản lý trong đúng khoảng
+  ngày (`graph.ScopeQuery`, qua cổng `iam.ManagedEmployees` để không tạo vòng
+  phụ thuộc module). Neo4j lỗi → `ScopeUnavailableException` → HTTP 503, từ
+  chối chứ không cấp quyền rộng; COMPANY/SELF không chạm Neo4j nên không bị
+  ảnh hưởng. Thêm danh sách/endpoint đọc dữ liệu theo nhân viên thì phải lọc
+  bằng hai hàm này, không dùng `requireCompany` cho dữ liệu cá nhân.
 - Lỗi 401 (thiếu/sai token) và 403 (thiếu quyền) được Security filter
   chain xử lý riêng qua `ProblemDetailAuthenticationEntryPoint` /
   `ProblemDetailAccessDeniedHandler` (không đi qua

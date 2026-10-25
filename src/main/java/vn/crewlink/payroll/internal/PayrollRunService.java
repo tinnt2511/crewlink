@@ -245,15 +245,18 @@ class PayrollRunService {
 
 	@Transactional(readOnly = true)
 	List<PayslipRow> payslips(UUID tenantId, UUID runId) {
-		access.requireCompany(PayrollPermissions.PAYROLL_READ, tenantId);
 		PayrollRun run = find(tenantId, runId);
-		return rows(run, payslips.findByRunId(run.getId()));
+		YearMonth period = YearMonth.of(run.getYear(), run.getMonth());
+		var visible = access.visible(PayrollPermissions.PAYROLL_READ, tenantId, period.atDay(1), period.atEndOfMonth());
+		return rows(run, payslips.findByRunId(run.getId()).stream().filter(p -> visible.contains(p.getEmployeeId())).toList());
 	}
 
 	@Transactional(readOnly = true)
 	PayslipDetail detail(UUID tenantId, UUID runId, UUID employeeId) {
-		access.requireCompany(PayrollPermissions.PAYROLL_READ, tenantId);
-		return detail(find(tenantId, runId), employeeId);
+		PayrollRun run = find(tenantId, runId);
+		YearMonth period = YearMonth.of(run.getYear(), run.getMonth());
+		access.requireEmployee(PayrollPermissions.PAYROLL_READ, tenantId, employeeId, period.atDay(1), period.atEndOfMonth());
+		return detail(run, employeeId);
 	}
 
 	/** ES-01: nhân viên chỉ xem phiếu của chính mình và chỉ của kỳ đã khóa, tức đã được duyệt. */
@@ -265,7 +268,7 @@ class PayrollRunService {
 	/** Người có PAYROLL_READ xem phiếu của một nhân viên bất kỳ trong công ty; như phiếu của chính mình, chỉ lấy kỳ đã khóa. */
 	@Transactional(readOnly = true)
 	List<PayslipDetail> ofEmployee(UUID tenantId, UUID employeeId, int year) {
-		access.requireCompany(PayrollPermissions.PAYROLL_READ, tenantId);
+		access.requireEmployee(PayrollPermissions.PAYROLL_READ, tenantId, employeeId, LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31));
 		return slipsOf(tenantId, employeeId, year);
 	}
 
