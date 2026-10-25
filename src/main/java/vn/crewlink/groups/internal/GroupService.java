@@ -122,6 +122,33 @@ class GroupService {
 	}
 
 	@Transactional(readOnly = true)
+	MyMembershipView myMembership(UUID tenantId, UUID groupId) {
+		UUID actor = access.ownEmployee(GroupPermissions.GROUP_READ, tenantId);
+		requireGroup(tenantId, groupId);
+		String role = members.findByGroupIdAndEmployeeId(groupId, actor).map(GroupMember::getRole).orElse(null);
+		UUID pending = requests.findByGroupIdAndEmployeeIdAndStatus(groupId, actor, "PENDING").map(GroupJoinRequest::getId).orElse(null);
+		return new MyMembershipView(role, pending);
+	}
+
+	@Transactional
+	GroupMemberView addMemberDirectly(UUID tenantId, UUID groupId, UUID employeeId) {
+		UUID actor = access.ownEmployee(GroupPermissions.GROUP_JOIN, tenantId);
+		requireGroup(tenantId, groupId);
+		access.requireRole(groupId, actor, MANAGERS);
+		var employee = employees.summary(employeeId);
+		if (!employee.tenantId().equals(tenantId)) throw new NoSuchElementException("Không tìm thấy nhân viên trong công ty");
+		if (!"ACTIVE".equals(employee.status())) throw new BusinessConflictException("Nhân viên không còn hoạt động");
+		if (members.findByGroupIdAndEmployeeId(groupId, employeeId).isPresent())
+			throw new BusinessConflictException("Nhân viên đã là thành viên của nhóm");
+		Instant now = Instant.now();
+		// Thêm trực tiếp người đang chờ duyệt thì coi như duyệt luôn, để không còn yêu cầu treo.
+		requests.findByGroupIdAndEmployeeIdAndStatus(groupId, employeeId, "PENDING").ifPresent(r -> r.decide(true, actor, now));
+		addMember(tenantId, groupId, employeeId, "MEMBER", actor, now);
+		audit.record(tenantId, AUDIT_TYPE, groupId, AuditActions.UPDATED, Set.of("members"));
+		return new GroupMemberView(employeeId, employee.fullName(), "MEMBER", now);
+	}
+
+	@Transactional(readOnly = true)
 	List<JoinRequestView> pendingRequests(UUID tenantId, UUID groupId) {
 		UUID actor = access.ownEmployee(GroupPermissions.GROUP_JOIN, tenantId);
 		requireGroup(tenantId, groupId);

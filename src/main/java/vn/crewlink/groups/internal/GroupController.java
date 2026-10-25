@@ -70,6 +70,19 @@ class GroupController {
 		return service.join(tenantId, groupId);
 	}
 
+	@GetMapping("/{groupId}/membership")
+	@PreAuthorize("hasAuthority('" + GROUP_READ + "')")
+	MyMembershipView membership(@PathVariable UUID tenantId, @PathVariable UUID groupId) {
+		return service.myMembership(tenantId, groupId);
+	}
+
+	@PostMapping("/{groupId}/members")
+	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("hasAuthority('" + GROUP_JOIN + "')")
+	GroupMemberView addMember(@PathVariable UUID tenantId, @PathVariable UUID groupId, @Valid @RequestBody AddMemberRequest request) {
+		return service.addMemberDirectly(tenantId, groupId, request.employeeId());
+	}
+
 	@GetMapping("/{groupId}/requests")
 	@PreAuthorize("hasAuthority('" + GROUP_JOIN + "')")
 	List<JoinRequestView> pendingRequests(@PathVariable UUID tenantId, @PathVariable UUID groupId) {

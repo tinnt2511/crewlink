@@ -168,4 +168,42 @@ class GroupIntegrationTest extends AbstractIntegrationTest {
 		assertThat(rest.postForEntity(base(), auth(outsiderToken, Map.of("name", "Nhóm", "type", "PROJECT",
 				"visibility", "PUBLIC")), Map.class).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
 	}
+
+	@Test void membershipShowsPendingRequestAndManagerCanAddMemberDirectly() {
+		String groupId = createGroup("PRIVATE");
+		String membership = base() + "/" + groupId + "/membership";
+
+		var before = rest.exchange(membership, HttpMethod.GET, auth(memberToken, null), Map.class);
+		assertThat(before.getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(before.getBody().get("role")).isNull();
+		assertThat(before.getBody().get("pendingRequestId")).isNull();
+
+		String requestId = (String) rest.postForEntity(base() + "/" + groupId + "/join", auth(memberToken, null), Map.class)
+				.getBody().get("requestId");
+		var pending = rest.exchange(membership, HttpMethod.GET, auth(memberToken, null), Map.class);
+		assertThat(pending.getBody().get("pendingRequestId")).isEqualTo(requestId);
+		assertThat(rest.exchange(membership, HttpMethod.GET, auth(ownerToken, null), Map.class).getBody().get("role")).isEqualTo("OWNER");
+
+		// Thành viên thường không được thêm người khác.
+		UUID colleague = employee("E4", "Phạm Đồng Nghiệp");
+		var added = rest.postForEntity(base() + "/" + groupId + "/members", auth(ownerToken, Map.of("employeeId", memberEmployee)), Map.class);
+		assertThat(added.getStatusCode()).as("%s", added.getBody()).isEqualTo(HttpStatus.CREATED);
+		assertThat(added.getBody().get("role")).isEqualTo("MEMBER");
+		assertThat(rest.postForEntity(base() + "/" + groupId + "/members", auth(memberToken, Map.of("employeeId", colleague)), Map.class)
+				.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+		// Thêm trực tiếp người đang chờ thì yêu cầu được duyệt luôn.
+		var after = rest.exchange(membership, HttpMethod.GET, auth(memberToken, null), Map.class);
+		assertThat(after.getBody().get("role")).isEqualTo("MEMBER");
+		assertThat(after.getBody().get("pendingRequestId")).isNull();
+		assertThat(jdbc.queryForObject("SELECT status FROM group_join_requests WHERE id = ?::uuid", String.class, requestId)).isEqualTo("APPROVED");
+
+		assertThat(rest.postForEntity(base() + "/" + groupId + "/members", auth(ownerToken, Map.of("employeeId", memberEmployee)), Map.class)
+				.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+		assertThat(rest.postForEntity(base() + "/" + groupId + "/members", auth(ownerToken, Map.of("employeeId", UUID.randomUUID())), Map.class)
+				.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+		assertThat(rest.postForEntity(base() + "/" + groupId + "/members", auth(ownerToken, Map.of("employeeId", colleague)), Map.class)
+				.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+		assertThat(rest.exchange(base() + "/" + groupId + "/members", HttpMethod.GET, auth(ownerToken, null), List.class).getBody()).hasSize(3);
+	}
 }

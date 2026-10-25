@@ -15,6 +15,8 @@ sẽ dùng `GroupMembershipQuery` và lắng nghe `GroupDeleted`, không gọi v
 4. Chỉ `OWNER` được đổi vai trò, xoá nhóm và xoá một chủ nhóm khác. `ADMIN` xoá `OWNER` bị 403.
 5. Nhóm riêng tư chỉ cho thành viên xem danh sách thành viên (người ngoài nhận 403).
 6. Mỗi cặp nhóm–nhân viên chỉ có một yêu cầu `PENDING` (unique index một phần).
+   `OWNER`/`ADMIN` có thể thêm thẳng nhân viên đang hoạt động cùng công ty vào nhóm; nếu người đó đang có
+   yêu cầu `PENDING` thì yêu cầu được đánh dấu `APPROVED` luôn.
 7. Xoá nhóm là xoá mềm (`deleted_at`); nhóm đã xoá trả 404 ở mọi API.
 8. Đổi vai trò dùng effective dating: đóng bản ghi cũ ở `group_member_role_history`, mở bản ghi mới;
    exclusion constraint chặn hai vai trò hiệu lực cùng lúc.
@@ -65,9 +67,11 @@ Base: `/api/groups/tenants/{tenantId}/groups`
 | PUT | `/{groupId}` | GROUP_JOIN + OWNER/ADMIN | `{name?, description?, visibility?}` |
 | DELETE | `/{groupId}` | GROUP_JOIN + OWNER | 204 |
 | POST | `/{groupId}/join` | GROUP_JOIN | `{joined, requestId}` |
+| GET | `/{groupId}/membership` | GROUP_READ | Vai trò của người gọi và yêu cầu đang chờ: `{role, pendingRequestId}` |
 | GET | `/{groupId}/requests` | GROUP_JOIN + OWNER/ADMIN | Yêu cầu đang chờ |
 | PUT | `/{groupId}/requests/{requestId}` | GROUP_JOIN + OWNER/ADMIN | `{approve}` |
 | GET | `/{groupId}/members` | GROUP_READ | `GroupMemberView[]` (có tên nhân viên) |
+| POST | `/{groupId}/members` | GROUP_JOIN + OWNER/ADMIN | `{employeeId}` → 201, thêm với vai trò MEMBER |
 | PUT | `/{groupId}/members/{employeeId}/role` | GROUP_JOIN + OWNER | `{role}` |
 | DELETE | `/{groupId}/members/{employeeId}` | GROUP_JOIN (tự rời) hoặc OWNER/ADMIN | 204 |
 
@@ -86,4 +90,4 @@ quan hệ `(:Employee)-[:MEMBER_OF {role}]->(:Group)` và xoá quan hệ khi `ro
 ```
 
 `GroupIntegrationTest` kiểm tra vòng đời nhóm công khai, duyệt nhóm riêng tư, xoá mềm, lịch sử
-vai trò trong PostgreSQL và các lỗi 400/401/403/404/409.
+vai trò trong PostgreSQL, trạng thái yêu cầu của chính mình, thêm thành viên trực tiếp và các lỗi 400/401/403/404/409.
