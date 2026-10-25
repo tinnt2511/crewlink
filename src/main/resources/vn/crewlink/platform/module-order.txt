@@ -24,3 +24,4 @@ graph
 salary
 payroll
 groups
+events
