@@ -63,7 +63,7 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 			jdbc.update("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?) ON CONFLICT DO NOTHING", HR, permission);
 			if (code.equals("GRAPH_LINEAGE_SELF")) jdbc.update("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?) ON CONFLICT DO NOTHING", EMPLOYEE_ROLE, permission);
 		}
-		hrToken = login(HR, employee, "COMPANY", tenant);
+		hrToken = login(HR, null, "COMPANY", tenant);
 		selfToken = login(EMPLOYEE_ROLE, employee, "SELF", employee);
 		otherToken = login(EMPLOYEE_ROLE, other, "SELF", other);
 		user = jdbc.queryForObject("SELECT id FROM users LIMIT 1", UUID.class);

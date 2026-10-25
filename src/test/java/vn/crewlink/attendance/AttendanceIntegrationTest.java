@@ -56,6 +56,8 @@ class AttendanceIntegrationTest extends AbstractIntegrationTest {
 			UUID permission = jdbc.queryForObject("SELECT id FROM permissions WHERE code = ?", UUID.class, code);
 			jdbc.update("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?) ON CONFLICT DO NOTHING", HR, permission);
 		}
+		// DB dùng chung giữa các test: test khác có thể đã cấp ATTENDANCE_ADJUST cho HR, làm hỏng kỳ vọng "chấm hộ bị cấm".
+		jdbc.update("DELETE FROM role_permissions WHERE role_id = ? AND permission_id IN (SELECT id FROM permissions WHERE code = 'ATTENDANCE_ADJUST')", HR);
 		token = login(user, employee);
 	}
 	private String login(UUID id, UUID employeeId) {
