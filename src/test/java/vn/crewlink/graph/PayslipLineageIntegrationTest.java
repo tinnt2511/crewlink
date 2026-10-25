@@ -28,6 +28,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
+import vn.crewlink.payroll.PayrollLineageQuery;
 import vn.crewlink.payroll.PayrollRunLocked;
 import vn.crewlink.support.AbstractIntegrationTest;
 
@@ -47,7 +48,8 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 	@Autowired Driver neo4j;
 	@Autowired ApplicationEventPublisher publisher;
 	@Autowired TransactionTemplate transactions;
-	private UUID tenant, employee, other, shift, user, snapshotId, voidedPunch, voidId, manualEntryId, manualPunch, leaveId;
+	@Autowired PayrollLineageQuery payrollLineage;
+	private UUID tenant, employee, other, shift, user, salaryId, employeeRateId, employerRateId, snapshotId, voidedPunch, voidId, manualEntryId, manualPunch, leaveId;
 	private String hrToken, selfToken, otherToken;
 	private final List<UUID> punchIds = new ArrayList<>();
 	private final List<LocalDate> workDays = new ArrayList<>();
@@ -67,16 +69,18 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 		selfToken = login(EMPLOYEE_ROLE, employee, "SELF", employee);
 		otherToken = login(EMPLOYEE_ROLE, other, "SELF", other);
 		user = jdbc.queryForObject("SELECT id FROM users LIMIT 1", UUID.class);
+		salaryId = UUID.randomUUID();
 		jdbc.update("INSERT INTO salary_records (id, tenant_id, employee_id, base_salary, allowance, currency, effective_from, created_at, updated_at) VALUES (?, ?, ?, 10400000, 500000, 'VND', ?, now(), now())",
-				UUID.randomUUID(), tenant, employee, LocalDate.of(2025, 1, 1));
+				salaryId, tenant, employee, LocalDate.of(2025, 1, 1));
 		var created = rest.postForEntity("/api/attendance/tenants/" + tenant + "/shifts", auth(hrToken, Map.of("code", "HC", "name", "Hành chính", "mode", "FIXED",
 				"shiftStart", "08:00:00", "shiftEnd", "17:00:00", "breakMinutes", 60, "toleranceMinutes", 5)), Map.class);
 		assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 		shift = UUID.fromString((String) created.getBody().get("id"));
 		seedAttendanceMonth();
-		for (String code : new String[] {"SOCIAL_INSURANCE_EMPLOYEE_RATE", "SOCIAL_INSURANCE_EMPLOYER_RATE"})
+		employeeRateId = UUID.randomUUID(); employerRateId = UUID.randomUUID();
+		for (var entry : Map.of("SOCIAL_INSURANCE_EMPLOYEE_RATE", employeeRateId, "SOCIAL_INSURANCE_EMPLOYER_RATE", employerRateId).entrySet())
 			jdbc.update("INSERT INTO legal_parameter_versions (id, tenant_id, code, value, unit, effective_from, legal_reference, source_url) VALUES (?, ?, ?, 8::numeric, 'PERCENT', ?, 'Luật', 'https://example.test')",
-					UUID.randomUUID(), tenant, code, LocalDate.of(2025, 1, 1));
+					entry.getValue(), tenant, entry.getKey(), LocalDate.of(2025, 1, 1));
 	}
 	private String login(UUID role, UUID linkedEmployee, String scopeType, UUID scopeId) {
 		UUID id = UUID.randomUUID();
@@ -186,6 +190,58 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 		assertThat(idsOf(depth2, "PunchLog")).isEmpty();
 	}
 
+	@Test void linesTraceToTheSalaryRecordAndLegalParametersTheyUsed() {
+		UUID runId = lockedRun();
+		List<Map<String, Object>> lines = lines(runId);
+		awaitBuilt(runId, 8);
+		int salaryLines = 0, employeeRateLines = 0, employerRateLines = 0;
+		for (Map<String, Object> line : lines) {
+			Set<String> variables = ((Map<String, Object>) line.get("inputs")).keySet();
+			var nodes = nodesOf(lineage(hrToken, line.get("id"), "/payslip-lines/{id}/lineage?depth=1"));
+			boolean usesSalary = variables.contains("luong_cb") || variables.contains("phu_cap");
+			assertThat(idsOf(nodes, "SalaryRecord")).as("dòng %s", line.get("componentCode")).isEqualTo(usesSalary ? Set.of(salaryId.toString()) : Set.of());
+			Set<String> legal = idsOf(nodes, "LegalParameter");
+			Set<String> expected = new HashSet<>();
+			if (variables.contains("tl_bhxh_nv")) expected.add(employeeRateId.toString());
+			if (variables.contains("tl_bhxh_dn")) expected.add(employerRateId.toString());
+			assertThat(legal).as("dòng %s", line.get("componentCode")).isEqualTo(expected);
+			if (usesSalary) {
+				salaryLines++;
+				var salary = nodes.stream().filter(n -> n.get("kind").equals("SalaryRecord")).findFirst().orElseThrow();
+				Map<String, Object> detail = (Map<String, Object>) salary.get("detail");
+				assertThat(detail).containsEntry("effectiveFrom", "2025-01-01").doesNotContainKeys("baseSalary", "allowance", "amount", "value");
+				assertThat((List<String>) detail.get("variables")).isNotEmpty().allMatch(v -> variables.contains(v));
+			}
+			if (variables.contains("tl_bhxh_nv")) {
+				employeeRateLines++;
+				var param = nodes.stream().filter(n -> n.get("kind").equals("LegalParameter")).findFirst().orElseThrow();
+				assertThat((Map<String, Object>) param.get("detail")).containsEntry("code", "SOCIAL_INSURANCE_EMPLOYEE_RATE").containsEntry("variables", List.of("tl_bhxh_nv")).doesNotContainKey("value");
+			}
+			if (variables.contains("tl_bhxh_dn")) employerRateLines++;
+		}
+		assertThat(salaryLines).isGreaterThanOrEqualTo(3);
+		assertThat(employeeRateLines).isEqualTo(1);
+		assertThat(employerRateLines).isEqualTo(1);
+		// Hồ sơ đã ghi lúc tính: đổi hồ sơ lương sau khóa kỳ không làm đổi bằng chứng.
+		assertThat(jdbc.queryForObject("SELECT count(DISTINCT ref_id) FROM payroll_payslip_line_inputs i JOIN payroll_payslip_lines l ON l.id = i.line_id WHERE ref_type = 'SALARY_RECORD' AND l.component_code = 'luong_theo_cong'", Long.class)).isEqualTo(1L);
+	}
+
+	@Test void inputsOfRunsLockedBeforeRecordingAreDerivedFromTheRecordsEffectiveAtPeriodEnd() {
+		UUID runId = lockedRun();
+		awaitBuilt(runId, 8);
+		var recorded = payrollLineage.lines(tenant, runId).lines();
+		assertThat(recorded).anyMatch(l -> !l.inputs().isEmpty()).flatExtracting(PayrollLineageQuery.Line::inputs).allMatch(i -> i.origin().equals(PayrollLineageQuery.RECORDED));
+		jdbc.update("DELETE FROM payroll_payslip_line_inputs WHERE line_id IN (SELECT l.id FROM payroll_payslip_lines l JOIN payroll_payslips p ON p.id = l.payslip_id WHERE p.run_id = ?)", runId);
+		var derived = payrollLineage.lines(tenant, runId).lines();
+		assertThat(derived).flatExtracting(PayrollLineageQuery.Line::inputs).isNotEmpty().allMatch(i -> i.origin().equals(PayrollLineageQuery.DERIVED));
+		java.util.function.Function<List<PayrollLineageQuery.Line>, Set<String>> keys = ls -> {
+			Set<String> out = new HashSet<>();
+			ls.forEach(l -> l.inputs().forEach(i -> out.add(l.lineId() + "|" + i.type() + "|" + i.id() + "|" + i.variable())));
+			return out;
+		};
+		assertThat(keys.apply(derived)).isEqualTo(keys.apply(recorded));          // cùng khóa tham chiếu dù chỉ khác nhãn ghi lại/suy ra
+	}
+
 	@Test void adjustmentsAreSettledInTheLockingRunAndTheReverseQueryFindsTheRunAndItsLines() {
 		UUID runId = lockedRun();
 		awaitBuilt(runId, 8);
@@ -212,21 +268,28 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 				"PayrollRun", Set.of("tenantId", "id", "year", "month"),
 				"PayslipLine", Set.of("tenantId", "id", "employeeId", "componentCode", "formulaVersion"),
 				"TimesheetSnapshot", Set.of("tenantId", "id", "employeeId", "year", "month"),
-				"DailyAttendance", Set.of("tenantId", "id", "employeeId", "workDate"),
+				"DailyAttendance", Set.of("tenantId", "id", "employeeId", "workDate", "origin"),
 				"PunchLog", Set.of("tenantId", "id", "direction", "source", "occurredAt"),
 				"Request", Set.of("tenantId", "id", "kind"),
 				"Roster", Set.of("tenantId", "id", "workDate"),
-				"Adjustment", Set.of("tenantId", "id", "kind", "punchId"));
+				"Adjustment", Set.of("tenantId", "id", "kind", "punchId"),
+				"SalaryRecord", Set.of("tenantId", "id", "effectiveFrom"),
+				"LegalParameter", Set.of("tenantId", "id", "code", "effectiveFrom"));
 		try (var session = neo4j.session()) {
 			for (var entry : allowed.entrySet()) {
 				var keys = session.run("MATCH (n:" + entry.getKey() + " {tenantId: $t}) UNWIND keys(n) AS k RETURN DISTINCT k", Map.of("t", tenant.toString())).list(r -> r.get("k").asString());
 				assertThat(keys).as("thuộc tính của %s", entry.getKey()).isNotEmpty().isSubsetOf(entry.getValue());
 			}
+			// Cạnh USES_INPUT chỉ mang tên biến và nhãn nguồn, không có giá trị.
+			assertThat(session.run("MATCH (:PayslipLine {tenantId: $t})-[r:USES_INPUT]->() UNWIND keys(r) AS k RETURN DISTINCT k", Map.of("t", tenant.toString())).list(r -> r.get("k").asString()))
+					.isNotEmpty().isSubsetOf(Set.of("variable", "origin"));
+			// Ngày công của tháng seed (chốt bằng JDBC, không qua engine) được backfill nên mang nhãn "suy ra", không phải "ghi lại".
+			assertThat(session.run("MATCH (d:DailyAttendance {tenantId: $t}) RETURN DISTINCT d.origin AS o", Map.of("t", tenant.toString())).list(r -> r.get("o").asString())).containsExactly("DERIVED");
 			// Không cạnh truy vết nào mang thuộc tính (đặc biệt không có giá trị).
 			assertThat(session.run("MATCH (:PayslipLine {tenantId: $t})-[r:IN_RUN|USES_FORMULA|FROM_SNAPSHOT]->() WHERE size(keys(r)) > 0 RETURN count(r)", Map.of("t", tenant.toString())).single().get(0).asLong()).isZero();
 			// Không có giá trị số thực (số tiền/số phút lẻ) ở bất kỳ nút truy vết nào: chỉ có số nguyên year/month/formulaVersion.
 			assertThat(session.run("""
-					MATCH (n {tenantId: $t}) WHERE (n:PayrollRun OR n:PayslipLine OR n:TimesheetSnapshot OR n:DailyAttendance OR n:PunchLog OR n:Request OR n:Roster OR n:Adjustment)
+					MATCH (n {tenantId: $t}) WHERE (n:PayrollRun OR n:PayslipLine OR n:TimesheetSnapshot OR n:DailyAttendance OR n:PunchLog OR n:Request OR n:Roster OR n:Adjustment OR n:SalaryRecord OR n:LegalParameter)
 					UNWIND keys(n) AS k WITH n, k WHERE n[k] IS :: FLOAT RETURN count(*)
 					""", Map.of("t", tenant.toString())).single().get(0).asLong()).isZero();
 		}

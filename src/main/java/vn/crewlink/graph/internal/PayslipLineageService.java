@@ -19,7 +19,7 @@ import vn.crewlink.iam.DataScopeService;
 
 /**
  * Cây nguồn gốc của một dòng lương và truy vấn ngược "chỉnh sửa này ảnh hưởng kỳ lương nào". Cấu trúc cố định nên duyệt theo từng tầng
- * (mỗi tầng một truy vấn theo nhãn của tầng cha, dùng được chỉ mục khóa): dòng → công thức + bảng công (tầng 1) → ngày công (tầng 2) → log/đơn/phân ca (tầng 3).
+ * (mỗi tầng một truy vấn theo nhãn của tầng cha, dùng được chỉ mục khóa): dòng → công thức + hồ sơ lương/tham số pháp lý + bảng công (tầng 1) → ngày công (tầng 2) → log/đơn/phân ca (tầng 3).
  * Dòng lương không dùng biến bảng công chỉ có tầng công thức.
  */
 @Service
@@ -32,8 +32,8 @@ class PayslipLineageService {
 			RETURN pl.employeeId AS employeeId, pl.componentCode AS code, pl.formulaVersion AS version, r.id AS runId, r.year AS year, r.month AS month
 			""";
 	private static final String LEVEL_1 = """
-			MATCH (pl:PayslipLine {tenantId: $tenantId, id: $lineId})-[:USES_FORMULA|FROM_SNAPSHOT]->(b)
-			RETURN labels(b)[0] AS kind, b.id AS id, properties(b) AS props
+			MATCH (pl:PayslipLine {tenantId: $tenantId, id: $lineId})-[r:USES_FORMULA|FROM_SNAPSHOT|USES_INPUT]->(b)
+			RETURN labels(b)[0] AS kind, b.id AS id, properties(b) AS props, r.variable AS variable
 			""";
 	private static final String FORMULA_BY_PROPS = """
 			MATCH (v:FormulaVersion {tenantId: $tenantId, version: $version})-[:OF]->(c:PayComponent {tenantId: $tenantId, code: $code})
@@ -66,6 +66,7 @@ class PayslipLineageService {
 	private final EmployeeQuery employees;
 	PayslipLineageService(Neo4jReader neo4j, DataScopeService scopes, EmployeeQuery employees) { this.neo4j = neo4j; this.scopes = scopes; this.employees = employees; }
 
+	@SuppressWarnings("unchecked")
 	PayslipLineLineage lineage(UUID tenantId, UUID lineId, int depth, boolean self) {
 		if (depth < 1 || depth > MAX_DEPTH) throw new IllegalArgumentException("depth phải trong 1.." + MAX_DEPTH);
 		String tenant = tenantId.toString();
@@ -81,7 +82,12 @@ class PayslipLineageService {
 		Map<String, LineageNode> snapshots = new LinkedHashMap<>();
 		for (Record r : neo4j.read(LEVEL_1, Map.of("tenantId", tenant, "lineId", lineId.toString()))) {
 			var node = node(r.get("kind").asString(), r.get("id").asString(), r.get("props").asMap());
-			level1.add(node);
+			if (r.get("variable").isNull()) level1.add(node);
+			else { // USES_INPUT: một hồ sơ lương/tham số có thể được nhiều biến lấy, gộp vào một nút với danh sách biến
+				var existing = level1.stream().filter(n -> n.kind().equals(node.kind()) && n.id().equals(node.id())).findFirst().orElse(null);
+				if (existing == null) { node.detail().put("variables", new ArrayList<String>()); level1.add(node); existing = node; }
+				((List<String>) existing.detail().get("variables")).add(r.get("variable").asString());
+			}
 			if (node.kind().equals("FormulaVersion")) hasFormula = true;
 			if (node.kind().equals("TimesheetSnapshot")) snapshots.put(node.id(), node);
 		}

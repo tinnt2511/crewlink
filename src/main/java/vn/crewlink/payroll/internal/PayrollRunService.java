@@ -124,6 +124,7 @@ class PayrollRunService {
 			LegalRates rates, BigDecimal standardDays, Map<UUID, BigDecimal> previousNet, PolicyContext policyContext) {
 		List<Payslip> slips = new ArrayList<>();
 		Map<UUID, List<PayslipLine>> pendingLines = new LinkedHashMap<>();
+		Map<UUID, List<Set<InputRef>>> pendingRefs = new HashMap<>(); // song song với pendingLines
 		for (EmployeeQuery.Summary employee : employeesInChunk) {
 			SalaryRecordView salary = salaryByEmployee.get(employee.id());
 			AttendanceMonthQuery.Line line = attendanceByEmployee.get(employee.id());
@@ -148,18 +149,21 @@ class PayrollRunService {
 			Map<String, Map<String, Object>> sources = policyValues(policyContext, employee.id(), values);
 			Payslip slip;
 			List<PayslipLine> slipLines = new ArrayList<>();
+			List<Set<InputRef>> slipRefs = new ArrayList<>();
+			Map<String, Set<InputRef>> refsByCode = new HashMap<>(); // thành phần dùng kết quả thành phần khác thì kế thừa đầu vào của nó
 			try {
 				BigDecimal gross = BigDecimal.ZERO, deductions = BigDecimal.ZERO;
 				int order = 0;
 				List<Object[]> computed = new ArrayList<>();
 				for (Step step : steps) {
+					boolean[] taxUsed = {false};
 					Formula.Context context = new Formula.Context() {
 						public BigDecimal variable(String name) {
 							BigDecimal value = values.get(name);
 							if (value == null) throw new Formula.FormulaException(missingMessage(name));
 							return value;
 						}
-						public BigDecimal progressiveTax(BigDecimal taxable) { return rates.progressiveTax(taxable); }
+						public BigDecimal progressiveTax(BigDecimal taxable) { taxUsed[0] = true; return rates.progressiveTax(taxable); }
 					};
 					BigDecimal value;
 					try { value = step.formula().evaluate(context).setScale(2, RoundingMode.HALF_UP); }
@@ -169,7 +173,16 @@ class PayrollRunService {
 					values.put(step.component().getCode(), value);
 					Map<String, String> inputs = new LinkedHashMap<>();
 					for (String variable : step.formula().variables()) inputs.put(variable, values.get(variable).toPlainString());
-					computed.add(new Object[] { step, value, inputs, order++ });
+					Set<InputRef> refs = new java.util.LinkedHashSet<>();
+					for (String variable : step.formula().variables()) {
+						if (variable.equals("luong_cb") || variable.equals("phu_cap")) refs.add(new InputRef(InputRef.SALARY_RECORD, salary.id(), variable));
+						else if (variable.equals("tl_bhxh_nv")) rates.employeeRateId().ifPresent(id -> refs.add(new InputRef(InputRef.LEGAL_PARAMETER, id, variable)));
+						else if (variable.equals("tl_bhxh_dn")) rates.employerRateId().ifPresent(id -> refs.add(new InputRef(InputRef.LEGAL_PARAMETER, id, variable)));
+						else refs.addAll(refsByCode.getOrDefault(variable, Set.of()));
+					}
+					if (taxUsed[0]) rates.taxBracketIds().forEach(id -> refs.add(new InputRef(InputRef.LEGAL_PARAMETER, id, "THUE_LUY_TIEN")));
+					refsByCode.put(step.component().getCode(), refs);
+					computed.add(new Object[] { step, value, inputs, order++, refs });
 					if (step.component().getKind().equals("EARNING")) gross = gross.add(value);
 					else if (step.component().getKind().equals("DEDUCTION")) deductions = deductions.add(value);
 				}
@@ -183,22 +196,43 @@ class PayrollRunService {
 					slipLines.add(new PayslipLine(null, step.component().getCode(), step.component().getName(),
 							step.component().getKind(), (BigDecimal) c[1], step.version().getFormula(),
 							step.version().getVersion(), inputs, (Integer) c[3]));
+					@SuppressWarnings("unchecked") Set<InputRef> refs = (Set<InputRef>) c[4];
+					slipRefs.add(refs);
 				}
 			} catch (Formula.FormulaException ex) {
 				slip = Payslip.error(run.getId(), run.getTenantId(), employee.id(), ex.getMessage());
-				slipLines.clear();
+				slipLines.clear(); slipRefs.clear();
 			}
 			slips.add(slip);
-			pendingLines.put(employee.id(), slipLines);
+			pendingLines.put(employee.id(), slipLines); pendingRefs.put(employee.id(), slipRefs);
 		}
 		payslips.saveAll(slips);
 		List<PayslipLine> toSave = new ArrayList<>();
-		for (Payslip slip : slips)
-			for (PayslipLine l : pendingLines.get(slip.getEmployeeId()))
+		List<Set<InputRef>> toSaveRefs = new ArrayList<>();
+		for (Payslip slip : slips) {
+			List<PayslipLine> own = pendingLines.get(slip.getEmployeeId());
+			for (int i = 0; i < own.size(); i++) {
+				PayslipLine l = own.get(i);
 				toSave.add(new PayslipLine(slip.getId(), l.getComponentCode(), l.getComponentName(), l.getKind(),
 						l.getValue(), l.getFormula(), l.getFormulaVersion(), l.getInputs(), l.getSortOrder()));
+				toSaveRefs.add(pendingRefs.get(slip.getEmployeeId()).get(i));
+			}
+		}
 		lines.saveAll(toSave);
 		payslips.flush(); lines.flush();
+		recordInputs(toSave, toSaveRefs);
+	}
+
+	/** Hồ sơ lương/tham số pháp lý đã dùng cho từng dòng: ghi khóa tham chiếu sau khi dòng đã flush (khóa ngoại cần dòng phiếu có trước). */
+	private void recordInputs(List<PayslipLine> saved, List<Set<InputRef>> refs) {
+		List<Object[]> rows = new ArrayList<>();
+		for (int i = 0; i < saved.size(); i++)
+			for (InputRef r : refs.get(i)) rows.add(new Object[] {saved.get(i).getId(), r.type(), r.id(), r.variable()});
+		if (!rows.isEmpty()) jdbc.batchUpdate("INSERT INTO payroll_payslip_line_inputs (line_id, ref_type, ref_id, variable) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", rows);
+	}
+
+	private record InputRef(String type, UUID id, String variable) {
+		static final String SALARY_RECORD = "SALARY_RECORD", LEGAL_PARAMETER = "LEGAL_PARAMETER";
 	}
 
 	/**
@@ -392,6 +426,10 @@ class PayrollRunService {
 		LegalRates(List<LegalParameterView> params) { this.params = params; }
 		java.util.Optional<BigDecimal> employeeRate() { return rate("SOCIAL_INSURANCE_EMPLOYEE_RATE"); }
 		java.util.Optional<BigDecimal> employerRate() { return rate("SOCIAL_INSURANCE_EMPLOYER_RATE"); }
+		java.util.Optional<UUID> employeeRateId() { return paramId("SOCIAL_INSURANCE_EMPLOYEE_RATE"); }
+		java.util.Optional<UUID> employerRateId() { return paramId("SOCIAL_INSURANCE_EMPLOYER_RATE"); }
+		private java.util.Optional<UUID> paramId(String code) { return params.stream().filter(p -> p.code().equals(code)).findFirst().map(LegalParameterView::id); }
+		List<UUID> taxBracketIds() { return params.stream().filter(p -> p.code().equals("PERSONAL_INCOME_TAX_BRACKET")).map(LegalParameterView::id).toList(); }
 		private java.util.Optional<BigDecimal> rate(String code) {
 			return params.stream().filter(p -> p.code().equals(code)).findFirst()
 					.map(p -> p.value().divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP));

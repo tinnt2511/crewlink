@@ -54,13 +54,16 @@ class DailyAttendanceService {
 	private final AttendanceAccess access;
 	private final AuditTrail audit;
 	private final ApplicationEventPublisher events;
+	private final AttendanceProvenance provenance;
 	DailyAttendanceService(DailyAttendanceRepository daily, ShiftScheduleRepository schedules, ShiftPatternRepository patterns,
 			AttendancePunchRepository punches, AttendanceExplanationRepository explanations,
 			AttendanceMonthClosureRepository closures, LeaveQuery leave, HolidayQuery holidays, EmployeeQuery employees,
-			SettingService settings, AttendanceAccess access, AuditTrail audit, ApplicationEventPublisher events) {
+			SettingService settings, AttendanceAccess access, AuditTrail audit, ApplicationEventPublisher events,
+			AttendanceProvenance provenance) {
 		this.daily = daily; this.schedules = schedules; this.patterns = patterns; this.punches = punches;
 		this.explanations = explanations; this.closures = closures; this.leave = leave; this.holidays = holidays;
 		this.employees = employees; this.settings = settings; this.access = access; this.audit = audit; this.events = events;
+		this.provenance = provenance;
 	}
 
 	@Transactional
@@ -76,10 +79,13 @@ class DailyAttendanceService {
 
 		LocalDate dataFrom = from.minusDays(1), dataTo = end.plusDays(1);
 		Map<UUID, Map<LocalDate, UUID>> shiftByDay = new HashMap<>();
+		Map<UUID, Map<LocalDate, UUID>> scheduleIdByDay = new HashMap<>();
 		var scheduleRows = employeeId == null ? schedules.findByTenantIdAndWorkDateBetween(tenantId, dataFrom, dataTo)
 				: schedules.findByTenantIdAndEmployeeIdAndWorkDateBetweenOrderByWorkDate(tenantId, employeeId, dataFrom, dataTo);
-		for (ShiftSchedule row : scheduleRows)
+		for (ShiftSchedule row : scheduleRows) {
 			shiftByDay.computeIfAbsent(row.getEmployeeId(), k -> new HashMap<>()).put(row.getWorkDate(), row.getShiftPatternId());
+			scheduleIdByDay.computeIfAbsent(row.getEmployeeId(), k -> new HashMap<>()).put(row.getWorkDate(), row.getId());
+		}
 		Map<UUID, DailyCalculator.Shift> shifts = new HashMap<>();
 		for (ShiftPattern p : patterns.findByTenantIdOrderByCode(tenantId))
 			shifts.put(p.getId(), new DailyCalculator.Shift(p.getShiftStart(), p.getShiftEnd(), p.getBreakMinutes(), p.getToleranceMinutes()));
@@ -91,10 +97,12 @@ class DailyAttendanceService {
 				: punches.findByTenantIdAndEmployeeIdAndOccurredAtGreaterThanEqualAndOccurredAtLessThanOrderByOccurredAt(tenantId, employeeId, punchFrom, punchTo);
 		for (AttendancePunch p : punchRows) punchesByEmployee.computeIfAbsent(p.getEmployeeId(), k -> new ArrayList<>()).add(p);
 
-		Set<String> explained = new HashSet<>();
+		Map<String, UUID> explained = new HashMap<>(); // khóa nhân viên|ngày → mã giải trình đã duyệt, để ghi nguồn gốc
 		for (AttendanceExplanation x : explanations.findByTenantIdAndWorkDateBetween(tenantId, from, end))
 			if (x.getStatus().equals("APPROVED") && (employeeId == null || x.getEmployeeId().equals(employeeId)))
-				explained.add(x.getEmployeeId() + "|" + x.getWorkDate());
+				explained.put(x.getEmployeeId() + "|" + x.getWorkDate(), x.getId());
+		// Log bị hủy không có trong punchRows nên điều chỉnh (hủy/nhập tay) nạp riêng; mỗi điều chỉnh gắn vào ngày có cửa sổ chứa giờ của log.
+		Map<UUID, List<AttendanceProvenance.Adjustment>> adjustmentsByEmployee = provenance.adjustments(tenantId, employeeId, punchFrom, punchTo);
 		var leaves = leave.approved(tenantId, employeeId, from, end);
 		Set<LocalDate> holidayDates = holidays.dates(tenantId, from, end);
 		Map<String, DailyAttendance> existing = new HashMap<>();
@@ -111,6 +119,7 @@ class DailyAttendanceService {
 		Instant now = Instant.now();
 		int days = 0, skipped = 0;
 		List<DailyAttendance> toSave = new ArrayList<>(), toDelete = new ArrayList<>();
+		List<List<AttendanceProvenance.Link>> saveLinks = new ArrayList<>(); // song song với toSave
 		for (UUID subject : subjects) {
 			Map<LocalDate, UUID> byDay = shiftByDay.getOrDefault(subject, Map.of());
 			List<AttendancePunch> own = punchesByEmployee.getOrDefault(subject, List.of());
@@ -122,9 +131,21 @@ class DailyAttendanceService {
 				List<DailyCalculator.Punch> inWindow = own.stream()
 						.filter(p -> !p.getOccurredAt().isBefore(window[0]) && p.getOccurredAt().isBefore(window[1]))
 						.map(p -> new DailyCalculator.Punch(p.getOccurredAt(), p.getDirection().equals("IN"))).toList();
+				List<AttendanceProvenance.Link> links = new ArrayList<>();
+				UUID scheduleId = scheduleIdByDay.getOrDefault(subject, Map.of()).get(date);
+				if (scheduleId != null) links.add(new AttendanceProvenance.Link(AttendanceProvenance.ROSTER, scheduleId, null));
+				for (AttendancePunch p : own)
+					if (!p.getOccurredAt().isBefore(window[0]) && p.getOccurredAt().isBefore(window[1]))
+						links.add(new AttendanceProvenance.Link(AttendanceProvenance.PUNCH, p.getId(), null));
+				for (AttendanceProvenance.Adjustment a : adjustmentsByEmployee.getOrDefault(subject, List.of()))
+					if (!a.at().isBefore(window[0]) && a.at().isBefore(window[1]))
+						links.add(new AttendanceProvenance.Link(a.type(), a.id(), a.punchId()));
+				UUID explanationId = explained.get(subject + "|" + date);
+				if (explanationId != null) links.add(new AttendanceProvenance.Link(AttendanceProvenance.EXPLANATION, explanationId, null));
 				String leaveKind = null; int ot = 0, late = 0, early = 0;
 				for (LeaveQuery.Approved l : leaves) {
 					if (!l.employeeId().equals(subject) || date.isBefore(l.startDate()) || date.isAfter(l.endDate())) continue;
+					if (l.id() != null) links.add(new AttendanceProvenance.Link(AttendanceProvenance.LEAVE, l.id(), null));
 					if (LEAVE_KINDS.contains(l.kind())) leaveKind = leaveKind == null ? l.kind() : leaveKind;
 					else if (l.kind().equals("OVERTIME")) ot += l.requestedMinutes();
 					else if (l.kind().equals("LATE")) late += l.requestedMinutes();
@@ -140,14 +161,18 @@ class DailyAttendanceService {
 					continue;
 				}
 				var result = DailyCalculator.compute(new DailyCalculator.Input(date, zone, type, shift, inWindow, leaveKind,
-						ot, late, early, explained.contains(key), now));
+						ot, late, early, explained.containsKey(key), now));
 				if (row == null) row = new DailyAttendance(tenantId, subject, date);
 				row.apply(shiftId, type.name(), result);
-				toSave.add(row); days++;
+				toSave.add(row); saveLinks.add(links); days++;
 			}
 		}
 		daily.deleteAll(toDelete);
-		daily.saveAll(toSave);
+		// saveAllAndFlush: khóa ngoại của bảng nguồn gốc cần dòng công ngày (mới) đã được ghi trước khi chèn liên kết bằng JDBC.
+		daily.saveAllAndFlush(toSave);
+		Map<UUID, List<AttendanceProvenance.Link>> linksByDaily = new HashMap<>();
+		for (int i = 0; i < toSave.size(); i++) linksByDaily.put(toSave.get(i).getId(), saveLinks.get(i));
+		provenance.replace(linksByDaily, AttendanceProvenance.RECORDED);
 		publishOvertime(tenantId, toSave, toDelete, now);
 		return new RecalculateResult(days, skipped);
 	}

@@ -59,7 +59,14 @@ Sau mỗi lần `DailyAttendanceService.recalculate` lưu/xóa công ngày, serv
 ### `AttendanceLineageQuery` (truy vết dòng lương)
 
 Public API chỉ đọc cho module graph: với tháng đã chốt, trả `Month(snapshotId, employeeId, days[])`; mỗi ngày có `dailyId`, các nguồn (log chấm công, đơn nghỉ/giải trình đã duyệt, dòng phân ca) và các điều chỉnh của HR (nhập tay, hủy log).
-Liên kết ngày → log/đơn không được lưu lúc tính công nên được dựng lại từ dữ liệu tháng đã chốt bằng `DailyCalculator.window` (cùng hàm cửa sổ ngày với engine). Không trả số phút công hay giá trị tính toán.
+Mỗi `Day` mang `origin`: `RECORDED` (ghi lại lúc engine tính công) hoặc `DERIVED` ("suy ra": dựng lại sau này). Không trả số phút công hay giá trị tính toán.
+
+**Nguồn gốc ngày công (#93).** Bảng `attendance_daily_sources` (migration `V70`) lưu `(daily_id, source_type, source_id, related_id, origin)` — chỉ khóa tham chiếu; `source_type` ∈ PUNCH, LEAVE, EXPLANATION, ROSTER, MANUAL, VOID; `related_id` là log bị MANUAL/VOID tác động.
+Chi tiết hiển thị (hướng/nguồn/giờ log, loại đơn) được nối từ bảng gốc lúc đọc nên không nhân đôi dữ liệu. PK `(daily_id, source_type, source_id)` phục vụ đọc theo ngày, chỉ mục `(source_type, source_id)` phục vụ truy vấn ngược; FK `ON DELETE CASCADE` vì engine xóa dòng công ngày khi hết nguồn. Dung lượng ≈ (log + đơn + 1 phân ca) × ngày × nhân viên (~vài chục hàng nhỏ/nhân viên/tháng), không có cột số.
+- `DailyAttendanceService.recalculate` ghi tập nguồn cho từng ngày tính được (log đã lọc hủy trong cửa sổ ngày, đơn đã duyệt giao ngày, giải trình đã duyệt, dòng phân ca, nhập tay/hủy) và **thay thế** tập cũ của ngày đó.
+- **Đóng băng khi chốt:** `AttendanceClosureService.close` tính lại bắt buộc ngay trước khi ghi `attendance_month_lines`, nên tập nguồn vừa ghi chính là bản đóng băng; về sau engine bỏ qua tháng đã chốt (`skippedClosedDays`) nên liên kết bất biến (có test).
+- **Đối chiếu drift:** `AttendanceLineageQuery.rebuild` dựng lại thuần từ dữ liệu hiện có bằng `DailyCalculator.window`, không đọc/ghi liên kết đã lưu. Hai bên khớp khi dữ liệu nguồn và quy tắc không đổi; lệch nghĩa là quy tắc hoặc dữ liệu nguồn đã đổi sau lúc tính.
+- **Backfill:** `month` gặp ngày công của tháng đã chốt chưa có liên kết (chốt trước V70) thì dựng lại một lần và lưu với `origin = DERIVED`, phân biệt với `RECORDED`; các lần đọc sau dùng liên kết đã lưu.
 
 ## Engine công ngày (TS-01, TS-02, TS-03)
 

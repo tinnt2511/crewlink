@@ -11,16 +11,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class LeaveQuery {
-	public record Approved(UUID employeeId, String kind, LocalDate startDate, LocalDate endDate, Integer requestedMinutes) {}
+	public record Approved(UUID employeeId, String kind, LocalDate startDate, LocalDate endDate, Integer requestedMinutes, UUID id) {
+		public Approved(UUID employeeId, String kind, LocalDate startDate, LocalDate endDate, Integer requestedMinutes) { this(employeeId, kind, startDate, endDate, requestedMinutes, null); }
+	}
 	private final JdbcTemplate jdbc;
 	public LeaveQuery(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 	/** @param employeeId null để lấy toàn tenant. */
 	public List<Approved> approved(UUID tenantId, UUID employeeId, LocalDate from, LocalDate to) {
-		String sql = "SELECT employee_id, kind, start_date, end_date, requested_minutes FROM leave_requests "
+		String sql = "SELECT employee_id, kind, start_date, end_date, requested_minutes, id FROM leave_requests "
 				+ "WHERE tenant_id = ? AND status = 'APPROVED' AND start_date <= ? AND end_date >= ?"
 				+ (employeeId == null ? "" : " AND employee_id = ?");
 		var mapper = (org.springframework.jdbc.core.RowMapper<Approved>) (rs, n) -> new Approved(rs.getObject(1, UUID.class),
-				rs.getString(2), rs.getObject(3, LocalDate.class), rs.getObject(4, LocalDate.class), (Integer) rs.getObject(5));
+				rs.getString(2), rs.getObject(3, LocalDate.class), rs.getObject(4, LocalDate.class), (Integer) rs.getObject(5), rs.getObject(6, UUID.class));
 		return employeeId == null ? jdbc.query(sql, mapper, tenantId, to, from) : jdbc.query(sql, mapper, tenantId, to, from, employeeId);
 	}
 

@@ -18,7 +18,7 @@ import vn.crewlink.payroll.PayrollRunLocked;
 
 /**
  * Dựng đồ thị truy vết của một kỳ lương ngay khi kỳ bị khóa (kỳ khóa và bảng công đã chốt đều bất biến nên ghi một lần, MERGE nên replay an toàn):
- * {@code (:PayslipLine)-[:IN_RUN]->(:PayrollRun)}, {@code -[:USES_FORMULA]->(:FormulaVersion)}, {@code -[:FROM_SNAPSHOT]->(:TimesheetSnapshot)-[:AGGREGATES]->(:DailyAttendance)
+ * {@code (:PayslipLine)-[:IN_RUN]->(:PayrollRun)}, {@code -[:USES_FORMULA]->(:FormulaVersion)}, {@code -[:USES_INPUT {variable}]->(:SalaryRecord|:LegalParameter)}, {@code -[:FROM_SNAPSHOT]->(:TimesheetSnapshot)-[:AGGREGATES]->(:DailyAttendance)
  * -[:DERIVED_FROM]->(:PunchLog|:Request|:Roster)} và {@code (:Adjustment)-[:CORRECTS]->(:DailyAttendance)}, {@code -[:SETTLED_IN]->(:PayrollRun)}.
  * <p>
  * Chỉ lưu khóa tham chiếu và nhãn (mã, ngày, loại); KHÔNG lưu số tiền, giá trị đầu vào hay số phút công. Khối lượng: node log/đơn chỉ được tạo cho tháng
@@ -47,6 +47,19 @@ class LineageProjector {
 			OPTIONAL MATCH (v:FormulaVersion {tenantId: $tenantId, version: l.version})-[:OF]->(:PayComponent {tenantId: $tenantId, code: l.code})
 			FOREACH (x IN CASE WHEN v IS NULL THEN [] ELSE [1] END | MERGE (pl)-[:USES_FORMULA]->(v))
 			""";
+	// Nút hồ sơ lương / tham số pháp lý chỉ mang khóa và ngày hiệu lực (+ mã tham số), không có số tiền hay tỷ lệ; cạnh mang tên biến công thức đã dùng.
+	private static final String SALARY_INPUTS = """
+			UNWIND $items AS i
+			MATCH (pl:PayslipLine {tenantId: $tenantId, id: i.lineId})
+			MERGE (n:SalaryRecord {tenantId: $tenantId, id: i.id}) SET n.effectiveFrom = i.effectiveFrom
+			MERGE (pl)-[u:USES_INPUT {variable: i.variable}]->(n) SET u.origin = i.origin
+			""";
+	private static final String LEGAL_INPUTS = """
+			UNWIND $items AS i
+			MATCH (pl:PayslipLine {tenantId: $tenantId, id: i.lineId})
+			MERGE (n:LegalParameter {tenantId: $tenantId, id: i.id}) SET n.code = i.code, n.effectiveFrom = i.effectiveFrom
+			MERGE (pl)-[u:USES_INPUT {variable: i.variable}]->(n) SET u.origin = i.origin
+			""";
 	private static final String SNAPSHOTS = """
 			UNWIND $snapshots AS s
 			MERGE (n:TimesheetSnapshot {tenantId: $tenantId, id: s.id}) SET n.employeeId = s.employeeId, n.year = $year, n.month = $month
@@ -57,7 +70,7 @@ class LineageProjector {
 	private static final String DAYS = """
 			UNWIND $days AS d
 			MATCH (s:TimesheetSnapshot {tenantId: $tenantId, id: d.snapshotId})
-			MERGE (x:DailyAttendance {tenantId: $tenantId, id: d.id}) SET x.employeeId = d.employeeId, x.workDate = d.date
+			MERGE (x:DailyAttendance {tenantId: $tenantId, id: d.id}) SET x.employeeId = d.employeeId, x.workDate = d.date, x.origin = d.origin
 			MERGE (s)-[:AGGREGATES]->(x)
 			""";
 	private static final String PUNCHES = """
@@ -124,6 +137,16 @@ class LineageProjector {
 		}
 		tx.run(TENANT_LOCK, base);
 		tx.run(LINES, with(base, "lines", lineRows));
+		List<Map<String, Object>> salaryInputs = new ArrayList<>(), legalInputs = new ArrayList<>();
+		for (var l : lines)
+			for (var in : l.inputs()) {
+				Map<String, Object> row = new HashMap<>();
+				row.put("lineId", l.lineId().toString()); row.put("id", in.id().toString()); row.put("variable", in.variable());
+				row.put("code", in.code()); row.put("effectiveFrom", in.effectiveFrom() == null ? null : in.effectiveFrom().toString()); row.put("origin", in.origin());
+				(in.type().equals(PayrollLineageQuery.SALARY_RECORD) ? salaryInputs : legalInputs).add(row);
+			}
+		if (!salaryInputs.isEmpty()) tx.run(SALARY_INPUTS, with(base, "items", salaryInputs));
+		if (!legalInputs.isEmpty()) tx.run(LEGAL_INPUTS, with(base, "items", legalInputs));
 		List<Map<String, Object>> snapshots = new ArrayList<>(), days = new ArrayList<>(), punches = new ArrayList<>(), requests = new ArrayList<>(),
 				rosters = new ArrayList<>(), adjustments = new ArrayList<>();
 		for (var month : months) {
@@ -131,7 +154,7 @@ class LineageProjector {
 			snapshots.add(Map.of("id", snapshot, "employeeId", employee, "lineIds", attendanceLines.getOrDefault(month.employeeId(), List.of())));
 			for (var day : month.days()) {
 				String dailyId = day.dailyId().toString();
-				days.add(Map.of("id", dailyId, "snapshotId", snapshot, "employeeId", employee, "date", day.workDate().toString()));
+				days.add(Map.of("id", dailyId, "snapshotId", snapshot, "employeeId", employee, "date", day.workDate().toString(), "origin", day.origin()));
 				for (var source : day.sources()) {
 					switch (source.kind()) {
 						case AttendanceLineageQuery.PUNCH -> {

@@ -6,8 +6,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Nút trong cây nguồn gốc. {@code kind}: PayslipLine, FormulaVersion, TimesheetSnapshot, DailyAttendance, PunchLog, Request, Roster.
- * {@code detail} chỉ gồm khóa/nhãn (mã, ngày, loại, hướng/nguồn log) — không có số tiền, giá trị đầu vào hay số phút công.
+ * Nút trong cây nguồn gốc. {@code kind}: PayslipLine, FormulaVersion, SalaryRecord, LegalParameter, TimesheetSnapshot, DailyAttendance, PunchLog, Request, Roster.
+ * {@code detail} chỉ gồm khóa/nhãn (mã, ngày, loại, hướng/nguồn log, tên biến công thức đã dùng hồ sơ lương/tham số pháp lý) — không có số tiền, giá trị đầu vào hay số phút công.
  */
 record LineageNode(String kind, String id, Map<String, Object> detail, List<LineageNode> children) {}
 record PayslipLineLineage(UUID lineId, UUID employeeId, String componentCode, int formulaVersion, UUID runId, Integer year, Integer month,
