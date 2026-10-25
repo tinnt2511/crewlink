@@ -12,6 +12,7 @@ import vn.crewlink.workflow.WorkflowPermissions;
 
 @Service
 class FlowService {
+	static final int DEFAULT_ESCALATE_AFTER_HOURS = 24;
 	private final FlowRepository flows;
 	private final StepRepository steps;
 	private final WorkflowMapper mapper;
@@ -22,14 +23,34 @@ class FlowService {
 	@Transactional
 	FlowResponse create(UUID tenantId, FlowRequest request) {
 		access.requireCompany(WorkflowPermissions.WORKFLOW_CONFIGURE, tenantId);
-		if (new HashSet<>(request.approverUserIds()).size() != request.approverUserIds().size())
+		boolean orgTree = "ORG_TREE".equals(request.approverSource());
+		List<UUID> approvers = request.approverUserIds() == null ? List.of() : request.approverUserIds();
+		String onGraphFailure = request.onGraphFailure();
+		Integer orgLevels = request.orgLevels(), escalateAfterHours = request.escalateAfterHours();
+		if (orgTree) {
+			if (orgLevels == null) throw new IllegalArgumentException("Luồng theo cây tổ chức cần số cấp (orgLevels)");
+			if (onGraphFailure == null) onGraphFailure = approvers.isEmpty() ? "REJECT" : "FALLBACK";
+			if (onGraphFailure.equals("FALLBACK") && approvers.isEmpty())
+				throw new IllegalArgumentException("Quay về luồng cấu hình cứng cần danh sách người duyệt");
+			if (onGraphFailure.equals("REJECT") && !approvers.isEmpty())
+				throw new IllegalArgumentException("Từ chối nộp đơn khi đồ thị lỗi thì không cấu hình người duyệt cố định");
+			if (escalateAfterHours == null) escalateAfterHours = DEFAULT_ESCALATE_AFTER_HOURS;
+		}
+		else {
+			if (approvers.isEmpty()) throw new IllegalArgumentException("Luồng duyệt cần ít nhất một người duyệt");
+			if (orgLevels != null || onGraphFailure != null || escalateAfterHours != null)
+				throw new IllegalArgumentException("orgLevels, onGraphFailure, escalateAfterHours chỉ dùng cho luồng ORG_TREE");
+		}
+		if (new HashSet<>(approvers).size() != approvers.size())
 			throw new IllegalArgumentException("Một người không được lặp trong cùng luồng duyệt");
-		request.approverUserIds().forEach(user -> access.requireEligibleApprover(user, tenantId));
+		approvers.forEach(user -> access.requireEligibleApprover(user, tenantId));
 		int version = flows.findTopByTenantIdAndDocumentTypeOrderByVersionDesc(tenantId, request.documentType())
 				.map(flow -> flow.getVersion() + 1).orElse(1);
-		ApprovalFlow flow = flows.saveAndFlush(new ApprovalFlow(tenantId, request.documentType(), version));
-		for (int i = 0; i < request.approverUserIds().size(); i++)
-			steps.save(new ApprovalStep(flow.getId(), i + 1, request.approverUserIds().get(i)));
+		ApprovalFlow flow = flows.saveAndFlush(new ApprovalFlow(tenantId, request.documentType(), version,
+				orgTree ? "ORG_TREE" : "FIXED", orgTree ? orgLevels : null, orgTree ? onGraphFailure : null,
+				orgTree ? escalateAfterHours : null));
+		for (int i = 0; i < approvers.size(); i++)
+			steps.save(new ApprovalStep(flow.getId(), i + 1, approvers.get(i)));
 		return response(flow);
 	}
 	@Transactional
@@ -39,7 +60,7 @@ class FlowService {
 		if (!flow.getStatus().equals("DRAFT")) throw new BusinessConflictException("Chỉ được kích hoạt bản nháp");
 		if (request.effectiveFrom().isBefore(LocalDate.now()))
 			throw new IllegalArgumentException("Không được kích hoạt luồng trong quá khứ");
-		if (steps.countByFlowId(id) == 0) throw new BusinessConflictException("Luồng chưa có cấp duyệt");
+		if (flow.usesFixedSteps() && steps.countByFlowId(id) == 0) throw new BusinessConflictException("Luồng chưa có cấp duyệt");
 		flows.findByTenantIdAndDocumentTypeAndEffectiveToIsNullAndEffectiveFromIsNotNull(
 				tenantId, flow.getDocumentType()).ifPresent(previous -> {
 			if (!request.effectiveFrom().isAfter(previous.getEffectiveFrom()))

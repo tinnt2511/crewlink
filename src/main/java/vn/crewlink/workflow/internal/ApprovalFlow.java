@@ -22,10 +22,27 @@ class ApprovalFlow extends BaseEntity {
 	private LocalDate effectiveFrom;
 	@Column(name = "effective_to")
 	private LocalDate effectiveTo;
+	@Column(name = "approver_source", nullable = false, updatable = false, length = 20)
+	private String approverSource = "FIXED";
+	@Column(name = "org_levels", updatable = false)
+	private Integer orgLevels;
+	@Column(name = "on_graph_failure", updatable = false, length = 20)
+	private String onGraphFailure;
+	@Column(name = "escalate_after_hours", updatable = false)
+	private Integer escalateAfterHours;
 	protected ApprovalFlow() {}
 	ApprovalFlow(UUID tenantId, String documentType, int version) {
 		this.tenantId = tenantId; this.documentType = documentType; this.version = version;
 	}
+	ApprovalFlow(UUID tenantId, String documentType, int version, String approverSource, Integer orgLevels,
+			String onGraphFailure, Integer escalateAfterHours) {
+		this(tenantId, documentType, version);
+		this.approverSource = approverSource; this.orgLevels = orgLevels;
+		this.onGraphFailure = onGraphFailure; this.escalateAfterHours = escalateAfterHours;
+	}
+	boolean isOrgTree() { return "ORG_TREE".equals(approverSource); }
+	/** Luồng cần danh sách người duyệt cố định: luồng thường, hoặc luồng cây tổ chức có phương án quay về. */
+	boolean usesFixedSteps() { return !isOrgTree() || "FALLBACK".equals(onGraphFailure); }
 	void activate(LocalDate date) { status = "ACTIVE"; effectiveFrom = date; }
 	void retire(LocalDate date) { status = "RETIRED"; effectiveTo = date; }
 	public UUID getTenantId() { return tenantId; }
@@ -34,4 +51,8 @@ class ApprovalFlow extends BaseEntity {
 	public String getStatus() { return status; }
 	public LocalDate getEffectiveFrom() { return effectiveFrom; }
 	public LocalDate getEffectiveTo() { return effectiveTo; }
+	public String getApproverSource() { return approverSource; }
+	public Integer getOrgLevels() { return orgLevels; }
+	public String getOnGraphFailure() { return onGraphFailure; }
+	public Integer getEscalateAfterHours() { return escalateAfterHours; }
 }

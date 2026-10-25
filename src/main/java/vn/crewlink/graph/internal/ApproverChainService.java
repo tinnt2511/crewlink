@@ -69,6 +69,11 @@ class ApproverChainService {
 
 	ApproverChain chain(UUID tenantId, UUID employeeId, LocalDate date, int levels) {
 		scopes.requireCompany(GraphPermissions.GRAPH_APPROVER_QUERY, tenantId);
+		return resolve(tenantId, employeeId, date, levels);
+	}
+
+	/** Như {@link #chain} nhưng không kiểm quyền người gọi; dành cho module nội bộ đã tự kiểm quyền (workflow). */
+	ApproverChain resolve(UUID tenantId, UUID employeeId, LocalDate date, int levels) {
 		if (levels < 1 || levels > 10) throw new IllegalArgumentException("levels phải trong 1..10");
 		if (!employees.summary(employeeId).tenantId().equals(tenantId)) throw new AccessDeniedException("Nhân viên thuộc tenant khác");
 		String tenant = tenantId.toString(), who = employeeId.toString(), day = date.toString();

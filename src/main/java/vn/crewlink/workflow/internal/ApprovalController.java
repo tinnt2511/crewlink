@@ -31,6 +31,9 @@ class ApprovalController {
 	@GetMapping("/{id}/history")
 	@PreAuthorize("hasAuthority('" + WORKFLOW_READ + "')")
 	List<DecisionResponse> history(@PathVariable String tenantId, @PathVariable UUID id) { return service.history(tenants.resolve(tenantId), id); }
+	@GetMapping("/{id}/chain")
+	@PreAuthorize("hasAuthority('" + WORKFLOW_READ + "')")
+	RequestChainResponse chain(@PathVariable String tenantId, @PathVariable UUID id) { return service.chain(tenants.resolve(tenantId), id); }
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
 	@PreAuthorize("hasAuthority('" + WORKFLOW_SUBMIT + "')")

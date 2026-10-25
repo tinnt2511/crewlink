@@ -24,6 +24,8 @@ class ApprovalRequest extends BaseEntity {
 	private int currentStep = 1;
 	@Column(nullable = false, length = 20)
 	private String status = "PENDING";
+	@Column(name = "approver_source", nullable = false, length = 20)
+	private String approverSource = "FIXED";
 	@Column(name = "completed_at")
 	private Instant completedAt;
 	protected ApprovalRequest() {}
@@ -31,6 +33,11 @@ class ApprovalRequest extends BaseEntity {
 		this.tenantId = tenantId; this.flowId = flowId; this.documentType = documentType;
 		this.documentId = documentId; this.requesterUserId = requesterUserId;
 	}
+	ApprovalRequest(UUID tenantId, UUID flowId, String documentType, UUID documentId, UUID requesterUserId, String approverSource) {
+		this(tenantId, flowId, documentType, documentId, requesterUserId);
+		this.approverSource = approverSource;
+	}
+	boolean isOrgTree() { return "ORG_TREE".equals(approverSource); }
 	void advance() { currentStep++; }
 	void finish(String outcome, Instant time) { status = outcome; completedAt = time; }
 	public UUID getTenantId() { return tenantId; }
@@ -40,5 +47,6 @@ class ApprovalRequest extends BaseEntity {
 	public UUID getRequesterUserId() { return requesterUserId; }
 	public int getCurrentStep() { return currentStep; }
 	public String getStatus() { return status; }
+	public String getApproverSource() { return approverSource; }
 	public Instant getCompletedAt() { return completedAt; }
 }

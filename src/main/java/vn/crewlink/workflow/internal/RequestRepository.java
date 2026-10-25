@@ -13,6 +13,9 @@ interface RequestRepository extends JpaRepository<ApprovalRequest, UUID> {
 	Optional<ApprovalRequest> findByIdAndTenantId(UUID id, UUID tenantId);
 	List<ApprovalRequest> findByTenantIdOrderByCreatedAtDesc(UUID tenantId);
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT r FROM ApprovalRequest r WHERE r.id = :id")
+	Optional<ApprovalRequest> lockById(@Param("id") UUID id);
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("SELECT r FROM ApprovalRequest r WHERE r.id = :id AND r.tenantId = :tenantId")
 	Optional<ApprovalRequest> lockByIdAndTenantId(@Param("id") UUID id, @Param("tenantId") UUID tenantId);
 }

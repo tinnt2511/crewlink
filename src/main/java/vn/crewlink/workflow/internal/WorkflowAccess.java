@@ -31,6 +31,9 @@ class WorkflowAccess {
 		if (!permitted) throw new AccessDeniedException("Ngoài phạm vi công ty được cấp quyền");
 	}
 	void requireEligibleApprover(UUID userId, UUID tenantId) {
+		if (!isEligibleApprover(userId, tenantId)) throw new IllegalArgumentException("Người duyệt không có quyền trong công ty");
+	}
+	boolean isEligibleApprover(UUID userId, UUID tenantId) {
 		Integer count = jdbc.queryForObject("""
 				SELECT count(*) FROM users u
 				JOIN role_assignments ra ON ra.user_id = u.id
@@ -41,7 +44,7 @@ class WorkflowAccess {
 				AND ((ra.scope_type = 'COMPANY' AND (ra.scope_id IS NULL OR ra.scope_id = ?))
 				     OR EXISTS (SELECT 1 FROM employees e WHERE e.id = u.employee_id AND e.tenant_id = ?))
 				""", Integer.class, userId, WorkflowPermissions.WORKFLOW_APPROVE, tenantId, tenantId);
-		if (count == null || count == 0) throw new IllegalArgumentException("Người duyệt không có quyền trong công ty");
+		return count != null && count > 0;
 	}
 	private boolean belongsToTenant(UUID employeeId, UUID tenantId) {
 		Integer count = jdbc.queryForObject("SELECT count(*) FROM employees WHERE id = ? AND tenant_id = ?",
