@@ -14,6 +14,7 @@ signature
 contract
 leave
 notification
+document
 chat
 attendance
 roster
@@ -22,3 +23,4 @@ integration
 graph
 salary
 payroll
+groups
