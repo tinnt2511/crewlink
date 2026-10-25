@@ -67,6 +67,13 @@ public class EmployeeQuery {
 						rs.getObject(3, LocalDate.class), rs.getObject(4, LocalDate.class)), id, date, date)
 				.stream().findFirst().orElseThrow(() -> new NoSuchElementException("Nhân viên chưa có điều động hiệu lực"));
 	}
+	/** Như {@link #assignmentAt} nhưng trả rỗng thay vì ném lỗi, cho nơi gọi trong transaction không được để lỗi làm hỏng transaction ngoài. */
+	public java.util.Optional<Assignment> findAssignmentAt(UUID id, LocalDate date) {
+		return jdbc.query("SELECT org_unit_id, work_site_id, effective_from, effective_to FROM employee_assignments "
+				+ "WHERE employee_id = ? AND status = 'ACTIVE' AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)",
+				(rs, n) -> new Assignment(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+						rs.getObject(3, LocalDate.class), rs.getObject(4, LocalDate.class)), id, date, date).stream().findFirst();
+	}
 	/** Điều động hiệu lực tại một ngày của mọi nhân viên tenant, dùng để gom chi phí lương theo đơn vị/công trình. */
 	public java.util.Map<UUID, Assignment> assignmentsAt(UUID tenantId, LocalDate date) {
 		java.util.Map<UUID, Assignment> result = new java.util.HashMap<>();
@@ -102,6 +109,14 @@ public class EmployeeQuery {
 		return jdbc.query("SELECT position_id FROM employee_assignments WHERE employee_id = ? AND effective_from <= ? "
 				+ "AND status = 'ACTIVE' AND (effective_to IS NULL OR effective_to > ?)", (rs, n) -> rs.getObject(1, UUID.class), employeeId, date, date)
 				.stream().findFirst();
+	}
+	/** Vị trí đang giữ tại một ngày của mọi nhân viên tenant (chỉ gồm người có vị trí), một truy vấn cho cả lô. */
+	public java.util.Map<UUID, UUID> positionsAt(UUID tenantId, LocalDate date) {
+		java.util.Map<UUID, UUID> result = new java.util.HashMap<>();
+		jdbc.query("SELECT a.employee_id, a.position_id FROM employee_assignments a JOIN employees e ON e.id = a.employee_id "
+				+ "WHERE e.tenant_id = ? AND a.position_id IS NOT NULL AND a.status = 'ACTIVE' AND a.effective_from <= ? "
+				+ "AND (a.effective_to IS NULL OR a.effective_to > ?)", rs -> { result.put(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)); }, tenantId, date, date);
+		return result;
 	}
 	/** Công ty sở hữu vị trí (qua đơn vị của vị trí); 404 nếu không có. */
 	public UUID tenantOfPosition(UUID positionId) {

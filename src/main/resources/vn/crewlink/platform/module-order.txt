@@ -12,13 +12,13 @@ workflow
 audit
 signature
 contract
+policy
 leave
 notification
 document
 chat
 attendance
 roster
-policy
 integration
 graph
 salary

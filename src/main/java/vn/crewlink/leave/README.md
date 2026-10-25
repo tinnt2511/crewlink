@@ -6,6 +6,8 @@ Module sở hữu đơn phép và các đơn tăng ca, công tác, đi muộn/v�
 
 `LeaveSettings` khai báo bốn setting cấp tenant: `leave.annual.days`, `leave.seniority.years_per_bonus`, `leave.carryover.max_days`, `leave.carryover.expiry_month`. Giá trị mặc định đều bằng 0 vì chính sách doanh nghiệp chưa chốt. Số ngày thâm niên tính theo số năm tròn từ ngày vào làm tại 1/1 của năm; phép chuyển không chuyển tiếp nhiều năm. Ngày nghỉ tính từ thứ Hai đến thứ Sáu; lịch lễ và ca đặc thù chưa được khấu trừ. Số dư được tính từ đơn APPROVED và giữ chỗ cho PENDING, khóa advisory transaction theo tenant/employee/năm trước khi gửi để ngăn oversubscribe. Đơn từ khác không trừ phép năm. Phép chuyển hết hạn sau tháng tenant cấu hình nếu khác 0.
 
+Chính sách loại `LEAVE` (module `policy`, issue #87) thắng tham số tenant: `LeaveService` phân giải chính sách cụ thể nhất của nhân viên (cá nhân > vị trí > đơn vị > công ty, nguồn Postgres) tại ngày tham chiếu của năm xem (năm nay = hôm nay, năm trước = 31/12, năm sau = 1/1) và đọc các khóa `annualDays`, `seniorityYearsPerBonus`, `carryoverMaxDays`, `carryoverExpiryMonth` trong `value`. Khóa vắng thì rơi về setting tenant tương ứng; giá trị không phải số nguyên 0–365 → 400. Nhân viên chưa có điều động hiệu lực chỉ dùng setting tenant. Test: `LeavePolicyIntegrationTest`.
+
 ## API và workflow
 
 - `POST /api/leave/tenants/{tenantId}/requests`: `LEAVE_REQUEST`, scope SELF, nhận `kind`, `startDate`, `endDate`, `requestedMinutes` với OVERTIME/LATE/EARLY, `reason`. Các loại: ANNUAL, UNPAID, STATUTORY, OVERTIME, BUSINESS_TRIP, LATE, EARLY.

@@ -122,16 +122,17 @@ Trả `ApproverChain{orgUnitId, approvers[{level, orgUnitName, approverEmployeeI
 - `GET /order?date=` — thứ tự tính các thành phần cho phiên bản **hiệu lực tại ngày** (mặc định hôm nay): đúng thuật toán của engine (DFS hậu thứ tự theo `sortOrder, code`, phụ thuộc theo thứ tự biến trong công thức),
   nên khớp `payroll.PayrollComponentOrder.evaluationOrder` từng vị trí (test so sánh trên bộ mẫu chuẩn và trên công thức đổi phiên bản theo ngày). Trả thêm `unresolvedReferences`
   (biến không phải thành phần hiệu lực cũng không phải biến hệ thống đã biết). Có vòng → 409 kèm đường đi.
-- `GET /cycles` — các vòng phụ thuộc đang có trong đồ thị (tối đa 5, mỗi vòng là một đường đi khép kín). Rỗng nghĩa là DAG.
-- `GET /impact?code=` — `code` là mã thành phần hoặc biến hệ thống: các thành phần phụ thuộc trực tiếp/gián tiếp (kèm cấp `depth`) và số nhân viên bị ảnh hưởng.
+- `GET /cycles?date=` — (ngày mặc định hôm nay) các vòng phụ thuộc đang có trong đồ thị (tối đa 5, mỗi vòng là một đường đi khép kín). Rỗng nghĩa là DAG.
+- `GET /impact?code=&date=` — `code` là mã thành phần hoặc biến hệ thống; `date` (mặc định hôm nay, sai định dạng → 400): các thành phần phụ thuộc trực tiếp/gián tiếp (kèm cấp `depth`) dựng từ **phiên bản công thức hiệu lực tại ngày** (như `order`) và số nhân viên bị ảnh hưởng (#88):
+  `scope = POLICY` khi `code` là biến lấy từ chính sách (`PayrollPolicyVariables`, #87) — `groups[]` chia nhân viên ACTIVE theo chính sách thắng và cấp gán (`policyName, level, targetId, employees`, nguồn Postgres qua `PolicyQuery.resolveAll`, cùng bộ phân giải với engine), `employeesAffected` là tổng (nhân viên không có chính sách không nhận giá trị nên không tính);
+  `scope = TENANT` khi đích áp cho cả công ty (mọi nhân viên ACTIVE); `scope = NONE` (0 nhân viên) khi không công thức nào hiệu lực tại ngày đó dùng đích.
 - **Chặn lưu vòng lặp nằm ở payroll** (`ComponentService.validateFormula`, trả 400 kèm đường đi `a → b → a`), không phải ở Neo4j: Postgres là nguồn gốc và cấu hình lương không được hỏng khi
   Neo4j lỗi hay trễ. Đồ thị là phân tích/kiểm tra trên read model.
 - Mô hình: `(:PayComponent {code, name, kind, sortOrder, version, refs})`, `(:FormulaVersion)-[:OF]->(:PayComponent)`, `(:PayComponent)-[:DEPENDS_ON]->(:PayComponent|:Variable)` theo phiên bản mới nhất,
   `(:Variable {id = code})` cho biến hệ thống (event `FormulaChanged` mang `systemVariables`, `sortOrder`).
 - Duyệt đồ thị làm trong Java (O(V+E)), Cypher chỉ nạp cạnh/phiên bản: duyệt đường đi không giới hạn bằng Cypher nổ tổ hợp trên đồ thị dạng kim cương (test: 300 thành phần, mỗi cái phụ thuộc 3 cái trước, `impact` và `order` ≤ 1 giây).
-- **Chưa có:** `Policy`/`APPLIES`/`INCLUDES` (chưa có aggregate chính sách, issue #78): `employeesAffected` là số nhân viên ACTIVE của công ty và `scope = TENANT`.
-  `DEPENDS_ON` theo phiên bản mới nhất nên `impact`/`cycles` phản ánh cấu hình hiện hành; chỉ `order` theo ngày.
-- Frontend: tab "Phân tích tác động" ở trang Bảng lương (crewlink-web).
+- `impact`/`cycles`/`order` đều dựng từ `refs` của `FormulaVersion` hiệu lực tại ngày (không dùng cạnh `DEPENDS_ON` của phiên bản mới nhất). Test: `FormulaGraphIntegrationTest.impactOfAPolicyVariableIsSplitByPolicyGroupAndFollowsTheDate` đối chiếu tập thành phần với `PayrollComponentOrder` theo từng ngày.
+- Frontend: tab "Phân tích tác động" ở trang Bảng lương (crewlink-web): chọn ngày, hiện nhóm nhân viên bị ảnh hưởng.
 
 ### 2d-quinquies. Chính sách theo cấp (issue #57, #78)
 `GET /api/graph/tenants/{t}/policies/resolve?employeeId&type&date=` (`GRAPH_POLICY_QUERY`, ADMIN/HR): chính sách cụ thể nhất — cá nhân > vị trí > đơn vị gần nhất (đi lên `PARENT_OF`) > công ty —

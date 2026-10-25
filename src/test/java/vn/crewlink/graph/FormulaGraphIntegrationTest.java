@@ -101,7 +101,8 @@ class FormulaGraphIntegrationTest extends AbstractIntegrationTest {
 		component("tong_b", 2, "tong_a");
 		awaitComponents(2);
 		try (var session = neo4j.session()) { // làm hỏng read model: thêm cạnh ngược để có vòng a → b → a
-			session.run("MATCH (a:PayComponent {tenantId: $t, code: 'tong_a'}), (b:PayComponent {tenantId: $t, code: 'tong_b'}) MERGE (a)-[:DEPENDS_ON]->(b)", Map.of("t", tenant.toString())).consume();
+			// Đồ thị dựng từ tham chiếu của phiên bản hiệu lực nên phải làm hỏng refs của phiên bản tong_a để có vòng a → b → a.
+			session.run("MATCH (v:FormulaVersion {tenantId: $t})-[:OF]->(:PayComponent {code: 'tong_a'}) SET v.refs = ['tong_b']", Map.of("t", tenant.toString())).consume();
 		}
 		var cycles = (List<Map<String, Object>>) (List<?>) rest.exchange(graph() + "/cycles", HttpMethod.GET, auth(token, null), List.class).getBody();
 		assertThat(cycles).hasSize(1);
@@ -157,6 +158,72 @@ class FormulaGraphIntegrationTest extends AbstractIntegrationTest {
 		assertThat(((List<Map<String, Object>>) component.get("components")).stream().map(c -> (String) c.get("code")).toList()).containsExactly("ngay", "thue", "ot");
 		assertThat(((List<?>) get(graph() + "/impact?code=thue").get("components"))).isEmpty();      // lá: không ai phụ thuộc
 		assertThat(((List<Map<String, Object>>) get(graph() + "/impact?code=phu_cap").get("components")).stream().map(c -> (String) c.get("code")).toList()).containsExactly("doc_lap");
+	}
+
+	private UUID unit(String code) {
+		UUID id = UUID.randomUUID();
+		jdbc.update("INSERT INTO org_units (id, tenant_id, code) VALUES (?, ?, ?)", id, tenant, code);
+		jdbc.update("INSERT INTO org_unit_versions (id, org_unit_id, parent_id, name, effective_from) VALUES (?, ?, NULL, ?, ?)", UUID.randomUUID(), id, code, effective);
+		return id;
+	}
+	private void staff(UUID unit, String code, String status) {
+		UUID employee = UUID.randomUUID(), level = UUID.randomUUID(), position = UUID.randomUUID();
+		jdbc.update("INSERT INTO employees (id, tenant_id, code, full_name, hired_at, status) VALUES (?, ?, ?, 'NV', ?, ?)", employee, tenant, code, effective, status);
+		jdbc.update("INSERT INTO job_levels (id, code, name, rank) VALUES (?, ?, 'NV', 1)", level, "LV-" + level);
+		jdbc.update("INSERT INTO positions (id, org_unit_id, job_level_id, title, headcount) VALUES (?, ?, ?, 'Thợ', 9)", position, unit, level);
+		jdbc.update("INSERT INTO employee_assignments (id, employee_id, org_unit_id, position_id, assignment_type, effective_from) VALUES (?, ?, ?, ?, 'PRIMARY', ?)", UUID.randomUUID(), employee, unit, position, effective);
+	}
+	private void assignPolicy(String name, String targetType, UUID target, LocalDate from, LocalDate to) {
+		UUID policy = UUID.randomUUID();
+		jdbc.update("INSERT INTO policies (id, tenant_id, type, name, value, created_at, updated_at) VALUES (?, ?, 'OVERTIME', ?, '{\"weekdayMultiplier\": 1.5}'::jsonb, now(), now())", policy, tenant, name);
+		jdbc.update("INSERT INTO policy_assignments (id, tenant_id, policy_id, policy_type, target_type, target_id, effective_from, effective_to, created_at, updated_at) "
+				+ "VALUES (?, ?, ?, 'OVERTIME', ?, ?, ?, ?, now(), now())", UUID.randomUUID(), tenant, policy, targetType, target, from, to);
+	}
+	private List<String> impactCodes(Map<String, Object> impact) {
+		return ((List<Map<String, Object>>) impact.get("components")).stream().map(c -> (String) c.get("code")).toList();
+	}
+
+	@Test void impactOfAPolicyVariableIsSplitByPolicyGroupAndFollowsTheDate() {
+		component("co_ban", 1, "luong_cb");
+		String ot = component("ot_a", 2, "luong_cb * he_so_ot_thuong");
+		component("ot_b", 3, "ot_a + 1");
+		assertThat(version(ot, "luong_cb", LocalDate.of(2026, 6, 1)).getStatusCode()).isEqualTo(HttpStatus.CREATED); // từ tháng 6 không còn dùng hệ số OT
+		UUID teamUnit = unit("TEAM"), otherUnit = unit("OTHER");
+		for (int i = 0; i < 3; i++) staff(teamUnit, "T" + i, "ACTIVE");
+		staff(teamUnit, "TX", "TERMINATED");
+		staff(otherUnit, "O1", "ACTIVE");
+		assignPolicy("OT chung", "TENANT", tenant, effective, null);
+		assignPolicy("OT tổ", "ORG_UNIT", teamUnit, effective, LocalDate.of(2026, 5, 1));
+		awaitComponents(3);
+		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(count("MATCH (v:FormulaVersion {tenantId: $t}) RETURN count(v)", Map.of("t", tenant.toString()))).isEqualTo(4));
+
+		LocalDate march = LocalDate.of(2026, 3, 1), may = LocalDate.of(2026, 5, 15), july = LocalDate.of(2026, 7, 1);
+		Map<String, Object> inMarch = get(graph() + "/impact?code=he_so_ot_thuong&date=" + march);
+		assertThat(inMarch).containsEntry("scope", "POLICY").containsEntry("policyType", "OVERTIME").containsEntry("date", march.toString());
+		assertThat(impactCodes(inMarch)).containsExactly("ot_a", "ot_b");
+		assertThat(((Number) inMarch.get("employeesAffected")).longValue()).isEqualTo(4);         // 3 ACTIVE ở tổ + 1 ở đơn vị khác; TERMINATED không tính
+		List<Map<String, Object>> groups = (List<Map<String, Object>>) inMarch.get("groups");
+		assertThat(groups.stream().map(g -> g.get("policyName") + ":" + g.get("level") + ":" + g.get("employees")).toList())
+				.containsExactly("OT tổ:ORG_UNIT:3", "OT chung:TENANT:1");
+		// Sau khi chính sách của tổ hết hạn, cả bốn nhân viên rơi về chính sách công ty — cùng tập thành phần vì công thức chưa đổi.
+		Map<String, Object> inMay = get(graph() + "/impact?code=he_so_ot_thuong&date=" + may);
+		assertThat(((List<Map<String, Object>>) inMay.get("groups")).stream().map(g -> g.get("level") + ":" + g.get("employees")).toList()).containsExactly("TENANT:4");
+		assertThat(impactCodes(inMay)).isEqualTo(impactCodes(inMarch));
+		// Tác động theo ngày khớp tập thành phần engine thực sự dùng ở kỳ đó.
+		for (LocalDate d : List.of(march, may, july)) {
+			List<String> engine = engineOrder.evaluationOrder(tenant, d);
+			List<String> impacted = impactCodes(get(graph() + "/impact?code=he_so_ot_thuong&date=" + d));
+			assertThat(engine).containsAll(impacted);
+			assertThat(impacted).as("ngày %s", d).isEqualTo(engine.stream().filter(c -> c.startsWith("ot_") && !d.isAfter(LocalDate.of(2026, 5, 31))).sorted().toList());
+		}
+		Map<String, Object> inJuly = get(graph() + "/impact?code=he_so_ot_thuong&date=" + july);
+		assertThat(inJuly).containsEntry("scope", "NONE");
+		assertThat(((Number) inJuly.get("employeesAffected")).longValue()).isZero();
+		assertThat((List<?>) inJuly.get("groups")).isEmpty();
+		// Đích không phải biến chính sách vẫn là cả công ty; cycles nhận ngày.
+		assertThat(get(graph() + "/impact?code=co_ban&date=" + march)).containsEntry("scope", "TENANT");
+		assertThat(rest.exchange(graph() + "/cycles?date=" + july, HttpMethod.GET, auth(token, null), List.class).getBody()).isEmpty();
+		assertThat(rest.exchange(graph() + "/impact?code=co_ban&date=khong-phai-ngay", HttpMethod.GET, auth(token, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 	}
 
 	@Test void errorsAre401Then403Then404AndMissingConfigurationIs404() {

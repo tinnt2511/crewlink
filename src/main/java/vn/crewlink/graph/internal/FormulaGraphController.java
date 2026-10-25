@@ -25,9 +25,13 @@ class FormulaGraphController {
 
 	@GetMapping("/cycles")
 	@PreAuthorize("hasAuthority('" + GRAPH_PAYROLL_QUERY + "')")
-	List<FormulaCycle> cycles(@PathVariable UUID tenantId) { return formulas.cycles(tenantId); }
+	List<FormulaCycle> cycles(@PathVariable UUID tenantId, @RequestParam(required = false) LocalDate date) {
+		return formulas.cycles(tenantId, date == null ? LocalDate.now() : date);
+	}
 
 	@GetMapping("/impact")
 	@PreAuthorize("hasAuthority('" + GRAPH_PAYROLL_QUERY + "')")
-	FormulaImpact impact(@PathVariable UUID tenantId, @RequestParam String code) { return formulas.impact(tenantId, code); }
+	FormulaImpact impact(@PathVariable UUID tenantId, @RequestParam String code, @RequestParam(required = false) LocalDate date) {
+		return formulas.impact(tenantId, code, date == null ? LocalDate.now() : date);
+	}
 }

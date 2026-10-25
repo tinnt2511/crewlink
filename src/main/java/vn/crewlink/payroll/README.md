@@ -62,6 +62,18 @@ tham chiếu (mã thành phần khác hoặc biến hệ thống), `systemVariab
 | POST | `/runs/{runId}/lock` | `PAYROLL_LOCK` | Khóa kỳ; 409 nếu còn phiếu lỗi |
 | GET | `/me/payslips?year=` | `PAYSLIP_VIEW` | Phiếu của chính mình, chỉ kỳ đã khóa |
 
+### Biến lấy từ chính sách theo cấp (issue #87)
+Engine đọc chính sách hiệu lực của từng nhân viên **tại cuối kỳ** bằng `PolicyQuery.resolveAll` (nguồn Postgres, không phụ thuộc Neo4j; một lần phân giải theo lô cho cả kỳ, mỗi loại chính sách mà công thức hiệu lực thực sự dùng).
+Quyết định thiết kế: thêm **biến hệ thống mới** thay vì thay tham số tenant; ánh xạ tường minh trong `PayrollVariables.POLICY` (tên biến → loại chính sách + khóa trong `value`), để phân tích tác động (#88) đọc cùng ánh xạ:
+
+| Biến | Loại | Khóa trong `value` |
+|---|---|---|
+| `he_so_luong` | `SALARY` | `multiplier` |
+| `he_so_ot_thuong` / `he_so_ot_nghi` / `he_so_ot_le` | `OVERTIME` | `weekdayMultiplier` / `restDayMultiplier` / `holidayMultiplier` |
+| `phu_cap_chinh_sach` | `ALLOWANCE` | `amount` |
+
+Không có chính sách hiệu lực (hoặc thiếu khóa) thì **biến vắng mặt** và phiếu của nhân viên đó là `ERROR` với thông báo nêu rõ loại chính sách và khóa; không mặc định ngầm vì sẽ đổi tiền lương mà không ai biết. Phiếu lương lưu **nguồn gốc** trong cột `payroll_payslips.policy_sources` (JSONB, `V70`): theo từng loại là `policyId, policyName, level (EMPLOYEE/POSITION/ORG_UNIT/TENANT), targetId, depth, assignmentId`; `GET /runs/{runId}/payslips/{employeeId}` trả thêm `policySources[]`.
+
 ## IV. Bảo mật
 
 Quyền COMPANY theo tenant qua `DataScopeService.requireCompany`. `PAYROLL_READ/CONFIGURE/RUN`: ADMIN, HR; `PAYROLL_LOCK`: ADMIN (người duyệt cuối); `PAYSLIP_VIEW`: mọi vai trò nhưng chỉ thấy phiếu của nhân viên gắn với tài khoản (ID lấy từ JWT/grant, không từ client). Audit (`AuditTrail`) ghi tạo thành phần, thêm phiên bản, tính và khóa kỳ — chỉ tên trường, không ghi giá trị lương. Chưa mã hóa cột lương (ARD yêu cầu AES-256 theo tenant) và chưa có MFA riêng cho HR/kế toán.
@@ -70,6 +82,7 @@ Quyền COMPANY theo tenant qua `DataScopeService.requireCompany`. `PAYROLL_READ
 
 - `payroll/internal/FormulaTest`: parser, độ ưu tiên, BigDecimal, hàm, đầu vào độc hại, vòng lặp (chạy không cần Docker).
 - `payroll/PayrollIntegrationTest` (Testcontainers + JWT thật): validate công thức, bộ mẫu, thiếu tham số pháp lý → phiếu lỗi, tính đúng 9.668.000 từ bảng công 24 ngày + 1 ngày giải trình, version công thức theo ngày hiệu lực, cờ chênh lệch kỳ trước, khóa kỳ, xem phiếu cá nhân.
+- `payroll/PayrollPolicyIntegrationTest`: lương theo chính sách ở từng cấp (công ty/đơn vị/đơn vị cha/vị trí/cá nhân) kèm nguồn gốc trong phiếu, `resolveAll` khớp 100% `resolve` (35 phép so sánh qua nhiều ngày/đầu mút), thiếu chính sách → chỉ phiếu đó lỗi, biến chính sách không bị đặt trùng tên.
 - Chạy: `JAVA_HOME=... ./mvnw clean verify`.
 
 ## Báo cáo chi phí, BHXH và file chuyển khoản (XS-04, XS-05, PY-07)

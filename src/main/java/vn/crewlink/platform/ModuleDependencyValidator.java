@@ -32,8 +32,8 @@ public class ModuleDependencyValidator {
 			"signature", Set.of("storage"),
 			"attendance", Set.of("employee", "organization", "workflow", "audit", "leave", "catalog", "iam"),
 			"integration", Set.of("attendance", "audit", "organization", "employee"),
-			"leave", Set.of("employee", "workflow", "audit"),
-			"payroll", Set.of("employee", "organization", "attendance", "salary", "catalog", "audit", "iam"));
+			"leave", Set.of("employee", "workflow", "audit", "policy"),
+			"payroll", Set.of("employee", "organization", "attendance", "salary", "catalog", "audit", "iam", "policy"));
 
 	static Map<String, Set<String>> defaultDependencies() {
 		return DEFAULT_DEPENDENCIES;
@@ -79,7 +79,7 @@ public class ModuleDependencyValidator {
 	public Set<String> discoverActiveModules() {
 		Set<String> modules = new HashSet<>();
 		String[] knownModules = {"platform", "organization", "employee", "iam", "graph", "storage",
-				"catalog", "workflow", "audit", "contract", "signature", "attendance", "integration", "leave"};
+				"catalog", "workflow", "audit", "contract", "signature", "attendance", "integration", "leave", "policy"};
 
 		for (String mod : knownModules) {
 			try {

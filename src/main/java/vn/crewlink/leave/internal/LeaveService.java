@@ -22,6 +22,9 @@ import vn.crewlink.platform.BusinessConflictException;
 import vn.crewlink.platform.NotificationCommand;
 import vn.crewlink.platform.NotificationService;
 import vn.crewlink.platform.SettingService;
+import vn.crewlink.policy.PolicyQuery;
+import vn.crewlink.policy.PolicyResolution;
+import vn.crewlink.policy.PolicyTypes;
 import vn.crewlink.workflow.ApprovalFinished;
 import vn.crewlink.workflow.ApprovalGateway;
 
@@ -38,12 +41,14 @@ class LeaveService {
 	private final JdbcTemplate jdbc;
 	private final org.springframework.context.ApplicationEventPublisher events;
 	private final NotificationService notifications;
+	private final PolicyQuery policies;
 	LeaveService(LeaveRequestRepository requests, LeaveMapper mapper, LeaveAccess access, EmployeeQuery employees,
 			SettingService settings, ApprovalGateway approvals, AuditTrail audit, JdbcTemplate jdbc,
-			org.springframework.context.ApplicationEventPublisher events, NotificationService notifications) {
+			org.springframework.context.ApplicationEventPublisher events, NotificationService notifications,
+			PolicyQuery policies) {
 		this.requests = requests; this.mapper = mapper; this.access = access; this.employees = employees;
 		this.settings = settings; this.approvals = approvals; this.audit = audit; this.jdbc = jdbc;
-		this.events = events; this.notifications = notifications;
+		this.events = events; this.notifications = notifications; this.policies = policies;
 	}
 	@Transactional
 	LeaveView submit(UUID tenantId, SubmitLeaveRequest input) {
@@ -84,13 +89,15 @@ class LeaveService {
 		if (year < 2000 || year > 2100) throw new IllegalArgumentException("Năm không hợp lệ");
 		var employee = employees.summary(employeeId);
 		if (!employee.tenantId().equals(tenantId)) throw new NoSuchElementException("Không tìm thấy nhân viên trong tenant");
-		int annual = nonnegative(settings.getTenantSetting(tenantId, LeaveSettings.ANNUAL_DAYS));
+		var policy = leavePolicy(tenantId, employeeId, year);
+		int annualBase = policyOrSetting(policy, LeaveSettings.POLICY_ANNUAL_DAYS, tenantId, LeaveSettings.ANNUAL_DAYS);
+		int annual = annualBase;
 		if (employee.hiredAt() != null && employee.hiredAt().isAfter(LocalDate.of(year, 12, 31))) annual = 0;
-		int step = nonnegative(settings.getTenantSetting(tenantId, LeaveSettings.SENIORITY_YEARS));
+		int step = policyOrSetting(policy, LeaveSettings.POLICY_SENIORITY_YEARS, tenantId, LeaveSettings.SENIORITY_YEARS);
 		int seniority = step == 0 || employee.hiredAt() == null ? 0 :
 				(int) Math.max(0, ChronoUnit.YEARS.between(employee.hiredAt(), LocalDate.of(year, 1, 1))) / step;
-		int carryMax = nonnegative(settings.getTenantSetting(tenantId, LeaveSettings.CARRYOVER_MAX_DAYS));
-		int expiryMonth = nonnegative(settings.getTenantSetting(tenantId, LeaveSettings.CARRYOVER_EXPIRY_MONTH));
+		int carryMax = policyOrSetting(policy, LeaveSettings.POLICY_CARRYOVER_MAX_DAYS, tenantId, LeaveSettings.CARRYOVER_MAX_DAYS);
+		int expiryMonth = policyOrSetting(policy, LeaveSettings.POLICY_CARRYOVER_EXPIRY_MONTH, tenantId, LeaveSettings.CARRYOVER_EXPIRY_MONTH);
 		if (expiryMonth > 12) throw new IllegalArgumentException("Tháng hết hạn phép chuyển không hợp lệ");
 		int carried = 0;
 		if (carryMax > 0 && year == LocalDate.now().getYear()
@@ -100,7 +107,7 @@ class LeaveService {
 			int priorUsed = days(requests.findByTenantIdAndEmployeeIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
 					tenantId, employeeId, LocalDate.of(year - 1, 12, 31), LocalDate.of(year - 1, 1, 1)), "APPROVED");
 			int priorAnnual = employee.hiredAt() != null && employee.hiredAt().isAfter(LocalDate.of(year - 1, 12, 31)) ? 0
-					: nonnegative(settings.getTenantSetting(tenantId, LeaveSettings.ANNUAL_DAYS));
+					: annualBase;
 			carried = Math.min(carryMax, Math.max(0, priorAnnual + priorSeniority - priorUsed));
 		}
 		List<LeaveRequest> current = requests.findByTenantIdAndEmployeeIdAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
@@ -108,6 +115,24 @@ class LeaveService {
 		int used = days(current, "APPROVED"), pending = days(current, "PENDING");
 		return new LeaveBalanceView(year, annual, seniority, carried, used, pending,
 				annual + seniority + carried - used - pending);
+	}
+	/**
+	 * Chính sách LEAVE cụ thể nhất của nhân viên (nguồn Postgres) tại ngày tham chiếu của năm đang xem: năm hiện tại dùng hôm nay,
+	 * năm quá khứ dùng cuối năm, năm tương lai dùng đầu năm. Nhân viên chưa có điều động hiệu lực thì không có chính sách theo cấp.
+	 */
+	private Map<String, Object> leavePolicy(UUID tenantId, UUID employeeId, int year) {
+		LocalDate today = LocalDate.now();
+		LocalDate reference = year == today.getYear() ? today : year < today.getYear() ? LocalDate.of(year, 12, 31) : LocalDate.of(year, 1, 1);
+		// Kiểm trước thay vì bắt lỗi: lỗi chạy qua proxy @Transactional của PolicyQuery sẽ đánh dấu transaction ngoài chỉ-rollback.
+		if (employees.findAssignmentAt(employeeId, reference).isEmpty()) return Map.of();
+		return policies.resolve(tenantId, employeeId, PolicyTypes.LEAVE, reference).map(PolicyResolution::value).orElse(Map.of());
+	}
+	/** Khóa có trong chính sách thì thắng tham số tenant (chính sách là cụ thể hơn); vẫn kiểm tra hợp lệ vì JSON chính sách là tự do. */
+	private int policyOrSetting(Map<String, Object> policy, String key, UUID tenantId, vn.crewlink.platform.SettingKey<Integer> setting) {
+		Object raw = policy.get(key);
+		if (raw == null) return nonnegative(settings.getTenantSetting(tenantId, setting));
+		if (!(raw instanceof Number n) || n.doubleValue() != Math.rint(n.doubleValue())) throw new IllegalArgumentException("Chính sách phép có khóa " + key + " không hợp lệ");
+		return nonnegative(n.intValue());
 	}
 	private int days(List<LeaveRequest> items, String status) {
 		return items.stream().filter(r -> r.getKind().equals("ANNUAL") && r.getStatus().equals(status))

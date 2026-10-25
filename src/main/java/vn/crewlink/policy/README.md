@@ -15,6 +15,7 @@ Chính sách (lương, làm thêm, phụ cấp, quỹ phép) gắn ở **công t
   sau mỗi thay đổi (tạo, gán, kết thúc gán) để consumer thay thế cả tập và replay idempotent.
 - `PolicyQuery.resolve(tenantId, employeeId, type, date)` → `Optional<PolicyResolution>`: bộ phân giải tham chiếu trên Postgres. `PolicyResolution.candidates` là mọi lượt gán hiệu lực, cụ thể nhất
   trước (`Candidate.rank()`); phần tử đầu là lượt thắng, kèm `level`, `targetId`, `depth` (số cấp đi lên từ đơn vị của nhân viên), `assignmentId`, hiệu lực.
+- `PolicyQuery.resolveAll(tenantId, employeeIds, type, date)` → `Map<employeeId, PolicyResolution>`: phân giải theo lô (một truy vấn lượt gán, một truy vấn vị trí/đơn vị cho cả lô) bằng **cùng** thuật toán `resolve` (chung hàm `pick`); engine lương/phép dùng (issue #87). Nhân viên không có chính sách vắng mặt trong kết quả.
 - `PolicyQuery.snapshot()` — mọi chính sách dưới dạng `PolicyChanged`, dùng đối soát Neo4j.
 - `PolicyPermissions` (`POLICY_READ`, `POLICY_CONFIGURE`; ADMIN, HR).
 

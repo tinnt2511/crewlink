@@ -19,7 +19,10 @@ import org.springframework.stereotype.Service;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.graph.GraphPermissions;
 import vn.crewlink.iam.DataScopeService;
+import vn.crewlink.payroll.PayrollPolicyVariables;
 import vn.crewlink.platform.BusinessConflictException;
+import vn.crewlink.policy.PolicyQuery;
+import vn.crewlink.policy.PolicyResolution;
 
 /**
  * Đồ thị công thức lương: thứ tự tính, phát hiện vòng lặp và phân tích tác động. Cypher chỉ nạp cạnh/phiên bản; việc duyệt đồ thị làm trong
@@ -31,11 +34,6 @@ import vn.crewlink.platform.BusinessConflictException;
  */
 @Service
 class FormulaGraphService {
-	private static final String COMPONENTS = "MATCH (c:PayComponent {tenantId: $tenantId}) RETURN c.code AS code, c.name AS name, c.kind AS kind";
-	private static final String EDGES = """
-			MATCH (a:PayComponent {tenantId: $tenantId})-[:DEPENDS_ON]->(b)
-			RETURN a.code AS from, b.code AS to
-			""";
 	private static final String EFFECTIVE = """
 			MATCH (v:FormulaVersion {tenantId: $tenantId})-[:OF]->(c:PayComponent)
 			WHERE v.effectiveFrom <= $date AND (v.effectiveTo IS NULL OR v.effectiveTo > $date)
@@ -51,8 +49,9 @@ class FormulaGraphService {
 	private final Neo4jReader neo4j;
 	private final DataScopeService scopes;
 	private final EmployeeQuery employees;
-	FormulaGraphService(Neo4jReader neo4j, DataScopeService scopes, EmployeeQuery employees) {
-		this.neo4j = neo4j; this.scopes = scopes; this.employees = employees;
+	private final PolicyQuery policies;
+	FormulaGraphService(Neo4jReader neo4j, DataScopeService scopes, EmployeeQuery employees, PolicyQuery policies) {
+		this.neo4j = neo4j; this.scopes = scopes; this.employees = employees; this.policies = policies;
 	}
 
 	FormulaOrder order(UUID tenantId, LocalDate date) {
@@ -89,9 +88,9 @@ class FormulaGraphService {
 	}
 
 	/** Các vòng phụ thuộc đang có trong đồ thị (tối đa 5, mỗi back-edge một đường đi). Rỗng nghĩa là đồ thị là DAG. */
-	List<FormulaCycle> cycles(UUID tenantId) {
+	List<FormulaCycle> cycles(UUID tenantId, LocalDate date) {
 		scopes.requireCompany(GraphPermissions.GRAPH_PAYROLL_QUERY, tenantId);
-		Map<String, Set<String>> adjacency = adjacency(tenantId);
+		Map<String, Set<String>> adjacency = adjacency(tenantId, date);
 		List<FormulaCycle> found = new ArrayList<>();
 		Set<String> done = new HashSet<>();
 		for (String start : new ArrayList<>(adjacency.keySet())) {
@@ -114,15 +113,14 @@ class FormulaGraphService {
 		path.remove(path.size() - 1); onPath.remove(node); done.add(node);
 	}
 
-	FormulaImpact impact(UUID tenantId, String code) {
+	FormulaImpact impact(UUID tenantId, String code, LocalDate date) {
 		scopes.requireCompany(GraphPermissions.GRAPH_PAYROLL_QUERY, tenantId);
 		List<Record> target = neo4j.read(TARGET, Map.of("tenantId", tenantId.toString(), "code", code));
 		if (target.isEmpty()) throw new NoSuchElementException("Không tìm thấy thành phần hoặc biến: " + code);
+		// Đồ thị dựng từ phiên bản công thức hiệu lực tại ngày (cùng nguồn với order), không phải cạnh DEPENDS_ON của phiên bản mới nhất.
+		Map<String, ComponentStep> effective = effectiveSteps(tenantId, date);
 		Map<String, Set<String>> dependents = new HashMap<>(); // đích → những thành phần phụ thuộc trực tiếp vào nó
-		for (var e : adjacency(tenantId).entrySet()) for (String to : e.getValue()) dependents.computeIfAbsent(to, k -> new LinkedHashSet<>()).add(e.getKey());
-		Map<String, ComponentStep> meta = new HashMap<>();
-		for (Record r : neo4j.read(COMPONENTS, Map.of("tenantId", tenantId.toString())))
-			meta.put(r.get("code").asString(), new ComponentStep(r.get("code").asString(), r.get("name").asString(null), r.get("kind").asString(null), 0, List.of()));
+		for (ComponentStep step : effective.values()) for (String to : step.dependsOn()) dependents.computeIfAbsent(to, k -> new LinkedHashSet<>()).add(step.code());
 		Map<String, Integer> depth = new LinkedHashMap<>();
 		Deque<String> queue = new ArrayDeque<>(); queue.add(code); depth.put(code, 0);
 		while (!queue.isEmpty()) {
@@ -132,20 +130,52 @@ class FormulaGraphService {
 		}
 		depth.remove(code);
 		List<ImpactedComponent> components = depth.entrySet().stream().map(e -> {
-			ComponentStep m = meta.get(e.getKey());
+			ComponentStep m = effective.get(e.getKey());
 			return new ImpactedComponent(e.getKey(), m == null ? null : m.name(), m == null ? null : m.kind(), e.getValue());
 		}).sorted(Comparator.comparingInt(ImpactedComponent::depth).thenComparing(ImpactedComponent::code)).toList();
-		return new FormulaImpact(code, target.getFirst().get("kind").asString(), components, employees.activeSummaries(tenantId).size(), "TENANT");
+		// Đích được dùng tại ngày đó nếu chính nó là thành phần hiệu lực hoặc có thành phần hiệu lực tham chiếu tới nó.
+		boolean used = effective.containsKey(code) || dependents.containsKey(code);
+		String kind = target.getFirst().get("kind").asString();
+		var binding = PayrollPolicyVariables.of(code);
+		if (!used) return new FormulaImpact(code, kind, date, components, 0, "NONE", null, List.of());
+		if (binding.isEmpty())
+			return new FormulaImpact(code, kind, date, components, employees.activeSummaries(tenantId).size(), "TENANT", null, List.of());
+		// Biến lấy từ chính sách: chỉ nhân viên có chính sách thắng tại ngày đó mới nhận giá trị (nguồn Postgres, cùng bộ phân giải với engine).
+		List<UUID> active = employees.activeSummaries(tenantId).stream().map(EmployeeQuery.Summary::id).toList();
+		Map<UUID, PolicyResolution> resolved = policies.resolveAll(tenantId, active, binding.get().policyType(), date);
+		Map<String, long[]> counts = new LinkedHashMap<>();
+		Map<String, ImpactedGroup> heads = new HashMap<>();
+		for (PolicyResolution r : resolved.values()) {
+			var w = r.winner();
+			String key = w.assignmentId().toString();
+			counts.computeIfAbsent(key, k -> new long[1])[0]++;
+			heads.putIfAbsent(key, new ImpactedGroup(binding.get().policyType(), r.policyId(), r.name(), w.level(), w.targetId(), 0));
+		}
+		List<ImpactedGroup> groups = counts.entrySet().stream().map(e -> {
+			ImpactedGroup h = heads.get(e.getKey());
+			return new ImpactedGroup(h.policyType(), h.policyId(), h.policyName(), h.level(), h.targetId(), e.getValue()[0]);
+		}).sorted(Comparator.comparingLong(ImpactedGroup::employees).reversed().thenComparing(ImpactedGroup::policyName)).toList();
+		return new FormulaImpact(code, kind, date, components, resolved.size(), "POLICY", binding.get().policyType(), groups);
 	}
 
-	/** Cạnh phụ thuộc giữa các thành phần (bỏ cạnh tới biến hệ thống), nguồn → các đích. */
-	private Map<String, Set<String>> adjacency(UUID tenantId) {
+	/** Thành phần hiệu lực tại ngày kèm các tham chiếu (thành phần khác và biến), theo thứ tự {@code sortOrder, code}. */
+	private Map<String, ComponentStep> effectiveSteps(UUID tenantId, LocalDate date) {
+		Map<String, ComponentStep> byCode = new LinkedHashMap<>();
+		for (Record r : neo4j.read(EFFECTIVE, Map.of("tenantId", tenantId.toString(), "date", date.toString())))
+			byCode.put(r.get("code").asString(), new ComponentStep(r.get("code").asString(), r.get("name").asString(null), r.get("kind").asString(null),
+					r.get("sortOrder").asInt(), r.get("refs").asList(v -> v.asString())));
+		return byCode;
+	}
+
+	/** Cạnh phụ thuộc giữa các thành phần hiệu lực tại ngày (bỏ cạnh tới biến), nguồn → các đích. */
+	private Map<String, Set<String>> adjacency(UUID tenantId, LocalDate date) {
+		Map<String, ComponentStep> effective = effectiveSteps(tenantId, date);
 		Map<String, Set<String>> adjacency = new LinkedHashMap<>();
-		Set<String> componentCodes = new HashSet<>();
-		Map<String, Object> params = Map.of("tenantId", tenantId.toString());
-		for (Record r : neo4j.read(COMPONENTS, params)) componentCodes.add(r.get("code").asString());
-		for (String code : componentCodes) adjacency.put(code, new LinkedHashSet<>());
-		for (Record r : neo4j.read(EDGES, params)) adjacency.computeIfAbsent(r.get("from").asString(), k -> new LinkedHashSet<>()).add(r.get("to").asString());
+		for (ComponentStep step : effective.values()) {
+			Set<String> to = new LinkedHashSet<>();
+			for (String ref : step.dependsOn()) if (effective.containsKey(ref)) to.add(ref);
+			adjacency.put(step.code(), to);
+		}
 		return adjacency;
 	}
 }

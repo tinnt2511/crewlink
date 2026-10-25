@@ -24,7 +24,10 @@ import vn.crewlink.catalog.LegalParameterQuery;
 import vn.crewlink.catalog.LegalParameterView;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.payroll.PayrollPermissions;
+import vn.crewlink.payroll.PayrollPolicyVariables;
 import vn.crewlink.platform.BusinessConflictException;
+import vn.crewlink.policy.PolicyQuery;
+import vn.crewlink.policy.PolicyResolution;
 import vn.crewlink.salary.SalaryQuery;
 import vn.crewlink.salary.SalaryRecordView;
 
@@ -52,18 +55,23 @@ class PayrollRunService {
 	private final JdbcTemplate jdbc;
 	private final org.springframework.context.ApplicationEventPublisher events;
 	private final ComponentOrderService order;
+	private final PolicyQuery policies;
 	PayrollRunService(PayComponentRepository components, PayComponentVersionRepository versions,
 			PayrollRunRepository runs, PayslipRepository payslips, PayslipLineRepository lines,
 			AttendanceMonthQuery attendance, SalaryQuery salaries, LegalParameterQuery legal,
 			EmployeeQuery employees, PayrollAccess access, AuditTrail audit, JdbcTemplate jdbc,
-			org.springframework.context.ApplicationEventPublisher events, ComponentOrderService order) {
+			org.springframework.context.ApplicationEventPublisher events, ComponentOrderService order,
+			PolicyQuery policies) {
 		this.components = components; this.versions = versions; this.runs = runs; this.payslips = payslips;
 		this.lines = lines; this.attendance = attendance; this.salaries = salaries; this.legal = legal;
-		this.employees = employees; this.access = access; this.audit = audit; this.jdbc = jdbc; this.events = events; this.order = order;
+		this.employees = employees; this.access = access; this.audit = audit; this.jdbc = jdbc; this.events = events; this.order = order; this.policies = policies;
 	}
 
 	/** Thành phần đã chọn version hiệu lực cuối kỳ, kèm công thức đã parse để dùng lại cho mọi nhân viên. */
 	private record Step(PayComponent component, PayComponentVersion version, Formula formula) {}
+
+	/** Chính sách đã tải trước cho cả kỳ: biến chính sách mà công thức thực sự dùng và chính sách thắng của từng nhân viên theo loại. */
+	private record PolicyContext(List<PayrollPolicyVariables.Binding> bindings, Map<String, Map<UUID, PolicyResolution>> byType) {}
 
 	@Transactional
 	RunView calculate(UUID tenantId, CalculateRequest request) {
@@ -88,6 +96,7 @@ class PayrollRunService {
 				.sorted(Comparator.comparing(EmployeeQuery.Summary::code)).toList();
 		LegalRates rates = new LegalRates(legal.at(tenantId, periodEnd));
 		Map<UUID, BigDecimal> previousNet = previousNet(tenantId, year, month);
+		PolicyContext policyContext = policyContext(tenantId, steps, active, periodEnd);
 
 		if (run == null) run = runs.save(new PayrollRun(tenantId, year, month, standardDays, threshold, access.userId()));
 		else {
@@ -101,9 +110,9 @@ class PayrollRunService {
 		for (EmployeeQuery.Summary employee : active) {
 			if (!salaryByEmployee.containsKey(employee.id())) { skippedNoSalary++; continue; }
 			batch.add(employee);
-			if (batch.size() == CHUNK) { persist(run, steps, batch, salaryByEmployee, attendanceByEmployee, rates, standardDays, previousNet); batch.clear(); }
+			if (batch.size() == CHUNK) { persist(run, steps, batch, salaryByEmployee, attendanceByEmployee, rates, standardDays, previousNet, policyContext); batch.clear(); }
 		}
-		if (!batch.isEmpty()) persist(run, steps, batch, salaryByEmployee, attendanceByEmployee, rates, standardDays, previousNet);
+		if (!batch.isEmpty()) persist(run, steps, batch, salaryByEmployee, attendanceByEmployee, rates, standardDays, previousNet, policyContext);
 		if (skippedNoSalary > 0) warnings.add(skippedNoSalary + " nhân viên đang hoạt động chưa có hồ sơ lương hiệu lực cuối kỳ nên không được tính");
 		if (previousNet.isEmpty()) warnings.add("Không có kỳ lương tháng trước để so sánh chênh lệch");
 		audit.record(tenantId, AuditEntityTypes.PAYROLL_RUN, run.getId(), AuditActions.CALCULATED, Set.of("year", "month", "standardDays", "varianceThreshold"));
@@ -112,7 +121,7 @@ class PayrollRunService {
 
 	private void persist(PayrollRun run, List<Step> steps, List<EmployeeQuery.Summary> employeesInChunk,
 			Map<UUID, SalaryRecordView> salaryByEmployee, Map<UUID, AttendanceMonthQuery.Line> attendanceByEmployee,
-			LegalRates rates, BigDecimal standardDays, Map<UUID, BigDecimal> previousNet) {
+			LegalRates rates, BigDecimal standardDays, Map<UUID, BigDecimal> previousNet, PolicyContext policyContext) {
 		List<Payslip> slips = new ArrayList<>();
 		Map<UUID, List<PayslipLine>> pendingLines = new LinkedHashMap<>();
 		for (EmployeeQuery.Summary employee : employeesInChunk) {
@@ -136,6 +145,7 @@ class PayrollRunService {
 			values.put("phut_ve_som", BigDecimal.valueOf(line == null ? 0 : line.earlyMinutes()));
 			rates.employeeRate().ifPresent(r -> values.put("tl_bhxh_nv", r));
 			rates.employerRate().ifPresent(r -> values.put("tl_bhxh_dn", r));
+			Map<String, Map<String, Object>> sources = policyValues(policyContext, employee.id(), values);
 			Payslip slip;
 			List<PayslipLine> slipLines = new ArrayList<>();
 			try {
@@ -146,8 +156,7 @@ class PayrollRunService {
 					Formula.Context context = new Formula.Context() {
 						public BigDecimal variable(String name) {
 							BigDecimal value = values.get(name);
-							if (value == null) throw new Formula.FormulaException(PayrollVariables.isSystem(name)
-									? "Chưa có tham số pháp lý cho biến " + name : "Biến chưa có giá trị: " + name);
+							if (value == null) throw new Formula.FormulaException(missingMessage(name));
 							return value;
 						}
 						public BigDecimal progressiveTax(BigDecimal taxable) { return rates.progressiveTax(taxable); }
@@ -165,7 +174,7 @@ class PayrollRunService {
 					else if (step.component().getKind().equals("DEDUCTION")) deductions = deductions.add(value);
 				}
 				String note = line == null ? "Không có dữ liệu chấm công trong bảng công đã chốt" : null;
-				slip = Payslip.ok(run.getId(), run.getTenantId(), employee.id(), gross, deductions, note);
+				slip = Payslip.ok(run.getId(), run.getTenantId(), employee.id(), gross, deductions, note, sources);
 				BigDecimal previous = previousNet.get(employee.id());
 				if (previous != null) slip.compareWith(previous, variance(slip.getNet(), previous));
 				for (Object[] c : computed) {
@@ -190,6 +199,47 @@ class PayrollRunService {
 						l.getValue(), l.getFormula(), l.getFormulaVersion(), l.getInputs(), l.getSortOrder()));
 		lines.saveAll(toSave);
 		payslips.flush(); lines.flush();
+	}
+
+	/**
+	 * Tải trước chính sách của cả kỳ bằng một lần phân giải theo lô cho mỗi loại (nguồn Postgres, không phụ thuộc Neo4j), tại cuối kỳ như
+	 * lương cơ bản và tham số pháp lý. Chỉ tải loại mà công thức hiệu lực thực sự tham chiếu.
+	 */
+	private PolicyContext policyContext(UUID tenantId, List<Step> steps, List<EmployeeQuery.Summary> active, LocalDate periodEnd) {
+		Set<String> used = new java.util.HashSet<>();
+		for (Step step : steps) used.addAll(step.formula().variables());
+		List<PayrollPolicyVariables.Binding> bindings = PayrollVariables.POLICY.stream().filter(b -> used.contains(b.name())).toList();
+		List<UUID> ids = active.stream().map(EmployeeQuery.Summary::id).toList();
+		Map<String, Map<UUID, PolicyResolution>> byType = new HashMap<>();
+		for (String type : bindings.stream().map(PayrollPolicyVariables.Binding::policyType).distinct().toList())
+			byType.put(type, policies.resolveAll(tenantId, ids, type, periodEnd));
+		return new PolicyContext(bindings, byType);
+	}
+
+	/** Đưa giá trị chính sách vào biến của nhân viên và trả nguồn gốc (chính sách thắng + cấp gán) của từng loại đã dùng để ghi vào phiếu. */
+	private static Map<String, Map<String, Object>> policyValues(PolicyContext context, UUID employeeId, Map<String, BigDecimal> values) {
+		Map<String, Map<String, Object>> sources = new LinkedHashMap<>();
+		for (PayrollPolicyVariables.Binding binding : context.bindings()) {
+			PolicyResolution resolution = context.byType().get(binding.policyType()).get(employeeId);
+			if (resolution == null) continue;
+			if (!sources.containsKey(binding.policyType())) {
+				var winner = resolution.winner();
+				Map<String, Object> source = new LinkedHashMap<>();
+				source.put("policyId", resolution.policyId().toString()); source.put("policyName", resolution.name());
+				source.put("level", winner.level()); source.put("targetId", winner.targetId().toString());
+				source.put("depth", winner.depth()); source.put("assignmentId", winner.assignmentId().toString());
+				sources.put(binding.policyType(), source);
+			}
+			Object raw = resolution.value().get(binding.key());
+			if (raw instanceof Number n) values.put(binding.name(), new BigDecimal(n.toString()));
+		}
+		return sources.isEmpty() ? null : sources;
+	}
+
+	private static String missingMessage(String name) {
+		var binding = PayrollVariables.policyBinding(name);
+		if (binding.isPresent()) return "Chưa có chính sách " + binding.get().policyType() + " hiệu lực (hoặc thiếu khóa " + binding.get().key() + ") cho biến " + name;
+		return PayrollVariables.isSystem(name) ? "Chưa có tham số pháp lý cho biến " + name : "Biến chưa có giá trị: " + name;
 	}
 
 	private static BigDecimal hours(int minutes) {
@@ -289,7 +339,15 @@ class PayrollRunService {
 				l.getId(), l.getComponentCode(), l.getComponentName(), l.getKind(), l.getValue(), l.getFormula(),
 				l.getFormulaVersion(), l.getInputs())).toList();
 		return new PayslipDetail(run.getId(), run.getYear(), run.getMonth(), run.getStatus(),
-				rows(run, List.of(slip)).get(0), views);
+				rows(run, List.of(slip)).get(0), views, sourceViews(slip));
+	}
+
+	private static List<PolicySourceView> sourceViews(Payslip slip) {
+		if (slip.getPolicySources() == null) return List.of();
+		return slip.getPolicySources().entrySet().stream().map(e -> new PolicySourceView(e.getKey(),
+				UUID.fromString((String) e.getValue().get("policyId")), (String) e.getValue().get("policyName"), (String) e.getValue().get("level"),
+				UUID.fromString((String) e.getValue().get("targetId")), ((Number) e.getValue().get("depth")).intValue(),
+				UUID.fromString((String) e.getValue().get("assignmentId")))).toList();
 	}
 
 	private List<PayslipRow> rows(PayrollRun run, List<Payslip> slips) {

@@ -35,4 +35,6 @@ record PayslipRow(UUID employeeId, String employeeCode, String employeeName, Str
 		BigDecimal variancePercent, boolean flagged) {}
 record LineView(UUID id, String componentCode, String componentName, String kind, BigDecimal value, String formula,
 		int formulaVersion, Map<String, String> inputs) {}
-record PayslipDetail(UUID runId, int year, int month, String runStatus, PayslipRow summary, List<LineView> lines) {}
+/** Chính sách thắng của một loại tại cuối kỳ: {@code level} là cấp gán (EMPLOYEE/POSITION/ORG_UNIT/TENANT), {@code depth} là số cấp đi lên cây tổ chức. */
+record PolicySourceView(String policyType, UUID policyId, String policyName, String level, UUID targetId, int depth, UUID assignmentId) {}
+record PayslipDetail(UUID runId, int year, int month, String runStatus, PayslipRow summary, List<LineView> lines, List<PolicySourceView> policySources) {}
