@@ -1,0 +1,38 @@
+-- Module: notification. Template cho module events (tạo, huỷ, dời buổi, nhắc lịch). Body dùng chr(36) tránh Flyway placeholder.
+-- Chỉ IN_APP,PUSH: có MAIL thì IN_APP bị chặn khi Firebase tắt (xem V49).
+INSERT INTO notification_template (
+	id, tenant_id, code, channel_default, title_template, body_template,
+	data_schema, locale, active, created_at, updated_at
+) VALUES
+	('a6800000-0000-0000-0000-000000000001', NULL, 'EVENT_CREATED', 'IN_APP,PUSH',
+	 'Sự kiện mới',
+	 chr(36) || '{title}' || ' lúc ' || chr(36) || '{time}',
+	 '["title","time"]'::jsonb, 'vi', true, now(), now()),
+	('a6800000-0000-0000-0000-000000000002', NULL, 'EVENT_CREATED', 'IN_APP,PUSH',
+	 'New event',
+	 chr(36) || '{title}' || ' at ' || chr(36) || '{time}',
+	 '["title","time"]'::jsonb, 'en', true, now(), now()),
+	('a6800000-0000-0000-0000-000000000003', NULL, 'EVENT_CANCELLED', 'IN_APP,PUSH',
+	 'Sự kiện bị huỷ',
+	 chr(36) || '{title}' || ' (' || chr(36) || '{time}' || ') đã bị huỷ',
+	 '["title","time"]'::jsonb, 'vi', true, now(), now()),
+	('a6800000-0000-0000-0000-000000000004', NULL, 'EVENT_CANCELLED', 'IN_APP,PUSH',
+	 'Event cancelled',
+	 chr(36) || '{title}' || ' (' || chr(36) || '{time}' || ') was cancelled',
+	 '["title","time"]'::jsonb, 'en', true, now(), now()),
+	('a6800000-0000-0000-0000-000000000005', NULL, 'EVENT_RESCHEDULED', 'IN_APP,PUSH',
+	 'Sự kiện đổi giờ',
+	 chr(36) || '{title}' || ' dời sang ' || chr(36) || '{time}',
+	 '["title","time"]'::jsonb, 'vi', true, now(), now()),
+	('a6800000-0000-0000-0000-000000000006', NULL, 'EVENT_RESCHEDULED', 'IN_APP,PUSH',
+	 'Event rescheduled',
+	 chr(36) || '{title}' || ' moved to ' || chr(36) || '{time}',
+	 '["title","time"]'::jsonb, 'en', true, now(), now()),
+	('a6800000-0000-0000-0000-000000000007', NULL, 'EVENT_REMINDER', 'IN_APP,PUSH',
+	 'Sắp đến giờ',
+	 chr(36) || '{title}' || ' bắt đầu lúc ' || chr(36) || '{time}',
+	 '["title","time","minutes"]'::jsonb, 'vi', true, now(), now()),
+	('a6800000-0000-0000-0000-000000000008', NULL, 'EVENT_REMINDER', 'IN_APP,PUSH',
+	 'Starting soon',
+	 chr(36) || '{title}' || ' starts at ' || chr(36) || '{time}',
+	 '["title","time","minutes"]'::jsonb, 'en', true, now(), now());

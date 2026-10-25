@@ -36,7 +36,7 @@ qua bảng `group_members`. Sau khi thêm/đổi quyền, chạy `./crew upgrade
 
 | Kiểu | Tên | Nội dung |
 |---|---|---|
-| Service | `GroupMembershipQuery` | `roleOf(tenantId, groupId, employeeId)`, `canManage(...)`, `isActive(tenantId, groupId)` |
+| Service | `GroupMembershipQuery` | `roleOf(tenantId, groupId, employeeId)`, `canManage(...)`, `isActive(tenantId, groupId)`, `groupIdsOf(tenantId, employeeId)`, `memberIds(tenantId, groupId)`, `names(tenantId, groupIds)` (dùng bởi module `events`) |
 | Event | `GroupMembershipChanged` | `tenantId, groupId, employeeId, role, occurredAt` — `role = null` khi rời nhóm |
 | Event | `GroupDeleted` | `tenantId, groupId, occurredAt` |
 
