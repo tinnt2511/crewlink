@@ -36,6 +36,10 @@ public final class AuditEntityTypes {
 	public static final String ROSTER_POSITION_REQUIREMENT = "ROSTER_POSITION_REQUIREMENT";
 	public static final String ROSTER_SLOT = "ROSTER_SLOT";
 	public static final String ROSTER_SWAP_WANT = "ROSTER_SWAP_WANT";
+	public static final String POST = "POST";
+	public static final String BLOG = "BLOG";
+	public static final String BLOG_CATEGORY = "BLOG_CATEGORY";
+	public static final String CONTENT_COMMENT = "CONTENT_COMMENT";
 
 	private AuditEntityTypes() {
 	}

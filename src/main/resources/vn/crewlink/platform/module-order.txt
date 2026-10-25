@@ -17,6 +17,7 @@ leave
 notification
 document
 chat
+post
 attendance
 roster
 integration

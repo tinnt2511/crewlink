@@ -61,11 +61,18 @@ public class EmployeeQuery {
 				UUID.class, positionId, date, date));
 	}
 	public Assignment assignmentAt(UUID id, LocalDate date) {
+		return findAssignmentAt(id, date).orElseThrow(() -> new NoSuchElementException("Nhân viên chưa có điều động hiệu lực"));
+	}
+	/**
+	 * Như {@link #assignmentAt} nhưng không ném lỗi: exception đi qua proxy @Transactional sẽ đánh dấu rollback-only
+	 * cả transaction của bên gọi, kể cả khi bên gọi bắt lỗi đó.
+	 */
+	public java.util.Optional<Assignment> findAssignmentAt(UUID id, LocalDate date) {
 		return jdbc.query("SELECT org_unit_id, work_site_id, effective_from, effective_to FROM employee_assignments "
 				+ "WHERE employee_id = ? AND status = 'ACTIVE' AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)",
 				(rs, n) -> new Assignment(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
 						rs.getObject(3, LocalDate.class), rs.getObject(4, LocalDate.class)), id, date, date)
-				.stream().findFirst().orElseThrow(() -> new NoSuchElementException("Nhân viên chưa có điều động hiệu lực"));
+				.stream().findFirst();
 	}
 	/** Như {@link #assignmentAt} nhưng trả rỗng thay vì ném lỗi, cho nơi gọi trong transaction không được để lỗi làm hỏng transaction ngoài. */
 	public java.util.Optional<Assignment> findAssignmentAt(UUID id, LocalDate date) {
