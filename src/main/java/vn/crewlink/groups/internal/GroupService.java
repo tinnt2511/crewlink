@@ -23,7 +23,10 @@ import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.groups.GroupDeleted;
 import vn.crewlink.groups.GroupMembershipChanged;
 import vn.crewlink.groups.GroupPermissions;
+import vn.crewlink.iam.UserDirectory;
 import vn.crewlink.platform.BusinessConflictException;
+import vn.crewlink.platform.NotificationCommand;
+import vn.crewlink.platform.NotificationService;
 
 @Service
 class GroupService {
@@ -46,13 +49,15 @@ class GroupService {
 	private final AuditTrail audit;
 	private final ApplicationEventPublisher events;
 	private final JdbcTemplate jdbc;
+	private final UserDirectory users;
+	private final NotificationService notifications;
 
 	GroupService(EmployeeGroupRepository groups, GroupMemberRepository members, GroupMemberRoleHistoryRepository history,
 			GroupJoinRequestRepository requests, GroupAccess access, GroupMapper mapper, EmployeeQuery employees,
-			AuditTrail audit, ApplicationEventPublisher events, JdbcTemplate jdbc) {
+			AuditTrail audit, ApplicationEventPublisher events, JdbcTemplate jdbc, UserDirectory users, NotificationService notifications) {
 		this.groups = groups; this.members = members; this.history = history; this.requests = requests;
 		this.access = access; this.mapper = mapper; this.employees = employees; this.audit = audit; this.events = events;
-		this.jdbc = jdbc;
+		this.jdbc = jdbc; this.users = users; this.notifications = notifications;
 	}
 
 	@Transactional
@@ -183,6 +188,11 @@ class GroupService {
 		if (requests.existsByGroupIdAndEmployeeIdAndStatus(groupId, actor, "PENDING"))
 			throw new BusinessConflictException("Yêu cầu tham gia đang chờ duyệt");
 		GroupJoinRequest saved = requests.save(new GroupJoinRequest(tenantId, groupId, actor));
+		// Báo người duyệt được (chủ nhóm, quản trị nhóm) để yêu cầu không nằm im.
+		List<UUID> managers = members.findByGroupIdOrderByCreatedAt(groupId).stream().filter(m -> MANAGERS.contains(m.getRole()))
+				.map(GroupMember::getEmployeeId).toList();
+		notifyEmployees(tenantId, managers, "GROUP_JOIN_REQUESTED", Map.of("group", group.getName(), "name", employees.summary(actor).fullName()),
+				groupId, "group:request:" + saved.getId() + ":");
 		return new JoinResult(false, saved.getId());
 	}
 
@@ -198,7 +208,7 @@ class GroupService {
 	@Transactional
 	GroupMemberView addMemberDirectly(UUID tenantId, UUID groupId, UUID employeeId) {
 		UUID actor = access.ownEmployee(GroupPermissions.GROUP_JOIN, tenantId);
-		requireGroup(tenantId, groupId);
+		EmployeeGroup group = requireGroup(tenantId, groupId);
 		access.requireRole(groupId, actor, MANAGERS);
 		var employee = employees.summary(employeeId);
 		if (!employee.tenantId().equals(tenantId)) throw new NoSuchElementException("Không tìm thấy nhân viên trong công ty");
@@ -210,6 +220,9 @@ class GroupService {
 		requests.findByGroupIdAndEmployeeIdAndStatus(groupId, employeeId, "PENDING").ifPresent(r -> r.decide(true, actor, now));
 		addMember(tenantId, groupId, employeeId, "MEMBER", actor, now);
 		audit.record(tenantId, AUDIT_TYPE, groupId, AuditActions.UPDATED, Set.of("members"));
+		// Mỗi lần được thêm là một thông báo riêng (rời nhóm rồi được thêm lại vẫn được báo), nên khoá gồm cả thời điểm.
+		notifyEmployees(tenantId, List.of(employeeId), "GROUP_MEMBER_ADDED", Map.of("group", group.getName(), "by", employees.summary(actor).fullName()),
+				groupId, "group:added:" + groupId + ":" + employeeId + ":" + now.toEpochMilli() + ":");
 		return new GroupMemberView(employeeId, employee.fullName(), "MEMBER", now);
 	}
 
@@ -232,6 +245,8 @@ class GroupService {
 		Instant now = Instant.now();
 		request.decide(approve, actor, now);
 		if (approve) addMember(tenantId, groupId, request.getEmployeeId(), "MEMBER", actor, now);
+		notifyEmployees(tenantId, List.of(request.getEmployeeId()), approve ? "GROUP_REQUEST_APPROVED" : "GROUP_REQUEST_REJECTED",
+				Map.of("group", requireGroup(tenantId, groupId).getName()), groupId, "group:decision:" + requestId + ":");
 		return mapper.toView(request);
 	}
 
@@ -302,6 +317,16 @@ class GroupService {
 			open.closeAt(at);
 			history.saveAndFlush(open);
 		});
+	}
+
+	// ---------- Thông báo ----------
+
+	/** Gửi theo tài khoản gắn với nhân viên; người chưa có tài khoản bị bỏ qua. Bấm thông báo mở đúng nhóm. */
+	private void notifyEmployees(UUID tenantId, List<UUID> employeeIds, String template, Map<String, String> params, UUID groupId, String keyPrefix) {
+		if (employeeIds.isEmpty()) return;
+		for (UUID userId : users.usersOfEmployees(employeeIds).values())
+			notifications.notify(new NotificationCommand(tenantId, userId, template, params, Map.of("path", "/groups?group=" + groupId), null,
+					keyPrefix + userId, null));
 	}
 
 	// ---------- Cây nhóm ----------

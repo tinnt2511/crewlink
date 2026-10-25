@@ -262,4 +262,30 @@ class GroupIntegrationTest extends AbstractIntegrationTest {
 		assertThat(((Number) nodeA.get("memberCount")).intValue()).isEqualTo(1);
 		assertThat(nodes.stream().filter(n -> root.equals(n.get("id"))).findFirst().orElseThrow().get("parentId")).isNull();
 	}
+
+	private List<String> notificationKeys(String prefix) {
+		return jdbc.queryForList("""
+				SELECT DISTINCT k FROM (
+					SELECT idempotency_key k FROM notification_message WHERE tenant_id = ?
+					UNION ALL SELECT idempotency_key FROM notification_history WHERE tenant_id = ?) x
+				WHERE k LIKE ?
+				""", String.class, tenant, tenant, prefix + "%");
+	}
+
+	@Test void notifiesManagersOfRequestsAndMembersOfDecisionsAndDirectAdds() {
+		String groupId = createGroup("PRIVATE");
+		var join = rest.postForEntity(base() + "/" + groupId + "/join", auth(memberToken, null), Map.class);
+		String requestId = (String) join.getBody().get("requestId");
+		// Chủ nhóm được báo có yêu cầu mới.
+		assertThat(notificationKeys("group:request:" + requestId + ":")).hasSize(1);
+
+		assertThat(rest.exchange(base() + "/" + groupId + "/requests/" + requestId, HttpMethod.PUT,
+				auth(ownerToken, Map.of("approve", false)), Map.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(notificationKeys("group:decision:" + requestId + ":")).hasSize(1);
+
+		// Thêm thẳng sau khi bị từ chối: người được thêm nhận thông báo riêng.
+		assertThat(rest.postForEntity(base() + "/" + groupId + "/members", auth(ownerToken, Map.of("employeeId", memberEmployee)), Map.class)
+				.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+		assertThat(notificationKeys("group:added:" + groupId + ":" + memberEmployee + ":")).hasSize(1);
+	}
 }

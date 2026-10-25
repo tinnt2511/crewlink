@@ -5,5 +5,5 @@
  * không bao giờ chạm vào {@code groups.internal}.
  */
 @org.springframework.modulith.ApplicationModule(allowedDependencies = {"platform", "iam", "employee", "audit"})
-@vn.crewlink.platform.RequiredModules({"platform", "iam", "employee", "audit"})
+@vn.crewlink.platform.RequiredModules({"platform", "iam", "employee", "audit", "notification"})
 package vn.crewlink.groups;

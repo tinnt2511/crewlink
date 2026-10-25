@@ -219,9 +219,12 @@ class EventService {
 		requireVisible(event, me);
 		Slot slot = slot(event, occurrenceKey);
 		List<EventRsvp> rows = rsvps.findByEventIdAndOccurrenceKeyOrderByCreatedAt(eventId, slot.key());
-		Map<UUID, String> names = employees.summaries(rows.stream().map(EventRsvp::getEmployeeId).toList()).stream()
-				.collect(Collectors.toMap(EmployeeQuery.Summary::id, EmployeeQuery.Summary::fullName, (a, b) -> a));
-		return rows.stream().map(r -> new AttendeeView(r.getEmployeeId(), names.get(r.getEmployeeId()), r.getStatus(), r.isCheckedIn())).toList();
+		Map<UUID, EmployeeQuery.Summary> people = employees.summaries(rows.stream().map(EventRsvp::getEmployeeId).toList()).stream()
+				.collect(Collectors.toMap(EmployeeQuery.Summary::id, e -> e, (a, b) -> a));
+		return rows.stream().map(r -> {
+			EmployeeQuery.Summary e = people.get(r.getEmployeeId());
+			return new AttendeeView(r.getEmployeeId(), e == null ? null : e.code(), e == null ? null : e.fullName(), r.getStatus(), r.isCheckedIn());
+		}).toList();
 	}
 
 	// ---------- Tham dự và điểm danh ----------
@@ -262,12 +265,15 @@ class EventService {
 			throw new BusinessConflictException("Chỉ điểm danh được từ 30 phút trước giờ bắt đầu");
 		var employee = employees.summary(input.employeeId());
 		if (!employee.tenantId().equals(tenantId)) throw new NoSuchElementException("Không tìm thấy nhân viên trong công ty");
-		EventRsvp row = rsvps.findByEventIdAndOccurrenceKeyAndEmployeeId(eventId, slot.key(), input.employeeId())
-				.orElseGet(() -> new EventRsvp(tenantId, eventId, slot.key(), input.employeeId(), "GOING"));
+		var existing = rsvps.findByEventIdAndOccurrenceKeyAndEmployeeId(eventId, slot.key(), input.employeeId());
+		// Người có mặt mà chưa trả lời trước vẫn điểm danh được (ghi nhận là Tham dự), nhưng phải thuộc đối tượng của sự kiện.
+		if (existing.isEmpty() && !canSee(event, input.employeeId()))
+			throw new IllegalArgumentException("Người này không thuộc đối tượng của sự kiện");
+		EventRsvp row = existing.orElseGet(() -> new EventRsvp(tenantId, eventId, slot.key(), input.employeeId(), "GOING"));
 		row.markPresent(input.present(), now);
 		rsvps.save(row);
 		changed(event);
-		return new AttendeeView(row.getEmployeeId(), employee.fullName(), row.getStatus(), row.isCheckedIn());
+		return new AttendeeView(row.getEmployeeId(), employee.code(), employee.fullName(), row.getStatus(), row.isCheckedIn());
 	}
 
 	// ---------- Phản ứng với module nhóm và nhắc lịch ----------

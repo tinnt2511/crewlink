@@ -272,4 +272,25 @@ class EventIntegrationTest extends AbstractIntegrationTest {
 				auth(memberToken, Map.of("occurrenceKey", key, "employeeId", member.toString(), "present", true)), Map.class).getStatusCode())
 				.isEqualTo(HttpStatus.FORBIDDEN);
 	}
+
+	@Test void walkInCheckInNeedsAudienceAndAttendeesCarryEmployeeCode() {
+		Instant start = Instant.now().plus(Duration.ofMinutes(20)).truncatedTo(ChronoUnit.SECONDS);
+		String eventId = createOk(eventBody("GROUP", start, Map.of()));
+		Object key = calendar(ownerToken, 1).getFirst().get("occurrenceKey");
+
+		// Thành viên nhóm chưa trả lời vẫn được điểm danh có mặt (ghi nhận là Tham dự).
+		var walkIn = rest.exchange(base() + "/events/" + eventId + "/attendance", HttpMethod.PUT,
+				auth(ownerToken, Map.of("occurrenceKey", key, "employeeId", member.toString(), "present", true)), Map.class);
+		assertThat(walkIn.getStatusCode()).as("%s", walkIn.getBody()).isEqualTo(HttpStatus.OK);
+		assertThat(walkIn.getBody()).containsEntry("status", "GOING").containsEntry("checkedIn", true).containsEntry("code", "E2");
+		// Người ngoài nhóm không thuộc đối tượng nên không được thêm qua điểm danh.
+		assertThat(rest.exchange(base() + "/events/" + eventId + "/attendance", HttpMethod.PUT,
+				auth(ownerToken, Map.of("occurrenceKey", key, "employeeId", outsider.toString(), "present", true)), Map.class).getStatusCode())
+				.isEqualTo(HttpStatus.BAD_REQUEST);
+
+		var attendees = rest.exchange(base() + "/events/" + eventId + "/attendees?occurrence=" + key, HttpMethod.GET, auth(ownerToken, null), LIST);
+		assertThat(attendees.getBody()).singleElement().satisfies(a -> {
+			assertThat(a).containsEntry("code", "E2").containsEntry("fullName", "Trần Thành").containsEntry("checkedIn", true);
+		});
+	}
 }
