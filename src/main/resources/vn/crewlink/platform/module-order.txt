@@ -14,7 +14,9 @@ signature
 contract
 leave
 notification
+document
 chat
+post
 attendance
 roster
 policy

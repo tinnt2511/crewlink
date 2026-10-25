@@ -356,6 +356,57 @@ Realtime qua WebSocket STOMP tại `ws://localhost:8088/ws`: gửi header
 `/app/chat.send|read|typing|recall`, nhận ở `/user/queue/chat.messages|recalled|read|typing|errors`.
 Chi tiết payload ở [Chat README](../src/main/java/vn/crewlink/chat/README.md).
 
+## Posts & Blogs nội bộ
+
+Chỉ thành viên công ty (phạm vi `COMPANY` trên tenant hoặc nhân viên của tenant) dùng được; người ngoài công ty
+nhận `403`. Nội dung có `visibility` `COMPANY` / `GROUP` (đơn vị tổ chức, gồm cả đơn vị con) / `PRIVATE`; không được
+xem thì `404`. Bình luận và cảm xúc dùng chung cho post và blog, cần `CONTENT_INTERACT`. Chi tiết quy tắc, vòng đời
+blog và DTO ở [Post README](../src/main/java/vn/crewlink/post/README.md).
+
+**Posts** — base path `/api/posts/tenants/{tenantId}`
+
+| Method | Endpoint | Permission | Body / tham số |
+|---|---|---|---|
+| GET | `/posts` | `POST_READ` | `before`, `limit` (1..50), `groupId`, `authorId`, `tag` → `{items, nextBefore}` |
+| GET | `/posts/pinned` | `POST_READ` | — |
+| GET | `/posts/{postId}` | `POST_READ` | — |
+| POST | `/posts` | `POST_CREATE` | `{content (≤ 5000, mention @[userId]), visibility?, groupId?, tags? (≤ 10)}` → `201` |
+| PUT | `/posts/{postId}` | `POST_UPDATE_OWN` | như trên — chỉ tác giả |
+| DELETE | `/posts/{postId}` | `POST_DELETE_OWN` / `POST_MODERATE` | — → `204` |
+| POST | `/posts/{postId}/media` | `POST_UPDATE_OWN` | multipart `file` (ảnh hoặc pdf/office/txt/csv/zip ≤ 10 MB, ≤ 10 tệp/bài) → `201` |
+| DELETE | `/posts/{postId}/media/{mediaId}` | `POST_UPDATE_OWN` | — → `204` |
+| GET | `/posts/{postId}/media/{mediaId}/url` | `POST_READ` | — → `{url, expiresAt, ...}` signed URL 10 phút |
+| PUT / DELETE | `/posts/{postId}/pin` | `POST_MODERATE` | — (tối đa 5 bài ghim/tenant) |
+| PUT / DELETE | `/posts/{postId}/hide` | `POST_MODERATE` | PUT `{reason}` ẩn bài; DELETE bỏ ẩn |
+| GET | `/posts/{postId}/comments` | `POST_READ` | `after`, `limit` (1..100) → `{items, nextAfter}` |
+| POST | `/posts/{postId}/comments` | `CONTENT_INTERACT` | `{content}` (≤ 2000) → `201` |
+| PUT / DELETE | `/posts/{postId}/comments/{commentId}` | `CONTENT_INTERACT` / `POST_MODERATE` | PUT `{content}` chỉ người viết; DELETE → `204` |
+| GET | `/posts/{postId}/reactions` | `POST_READ` | `type?`, `before`, `limit` → `{items, nextBefore}` |
+| PUT / DELETE | `/posts/{postId}/reactions` | `CONTENT_INTERACT` | PUT `{type: LIKE\|LOVE\|HAHA\|WOW\|SAD\|ANGRY}` → `{total, byType, myReaction}` |
+| GET | `/tags` | `POST_READ` / `BLOG_READ` | `q`, `limit` (1..20) |
+
+**Blogs** — base path `/api/blogs/tenants/{tenantId}`
+
+| Method | Endpoint | Permission | Body / tham số |
+|---|---|---|---|
+| GET | `/blogs` | `BLOG_READ` | `before`, `limit` (1..50), `categoryId`, `tag`, `q` (full-text) → `{items, nextBefore}` |
+| GET | `/blogs/mine` | `BLOG_CREATE` | `status?`, `before`, `limit` |
+| GET | `/blogs/review-queue` | `BLOG_REVIEW` | `after`, `limit` (1..100) |
+| GET | `/blogs/{blogId}` · `/blogs/by-slug/{slug}` | `BLOG_READ` | — |
+| POST | `/blogs` | `BLOG_CREATE` | `{title, summary?, body (JSON ProseMirror type=doc), categoryId?, coverMediaId?, visibility?, groupId?, tags?}` → `201` (`DRAFT`) |
+| PUT | `/blogs/{blogId}` | `BLOG_UPDATE_OWN` | như trên — chỉ tác giả; bài đã xuất bản cần thêm `BLOG_PUBLISH` |
+| DELETE | `/blogs/{blogId}` | `BLOG_DELETE_OWN` / `BLOG_MANAGE` | — → `204` |
+| POST | `/blogs/{blogId}/submit` · `/withdraw` | `BLOG_UPDATE_OWN` | — |
+| POST | `/blogs/{blogId}/publish` | `BLOG_PUBLISH` | — (bài của chính mình, bỏ qua duyệt) |
+| POST | `/blogs/{blogId}/approve` · `/reject` | `BLOG_REVIEW` | approve `{comment?}`; reject `{reason}` — không tự duyệt bài mình |
+| POST | `/blogs/{blogId}/archive` | `BLOG_UPDATE_OWN` / `BLOG_MANAGE` | — |
+| GET | `/blogs/{blogId}/revisions` · `/reviews` | `BLOG_READ` | tác giả / người duyệt / quản lý |
+| POST | `/blogs/{blogId}/media` | `BLOG_UPDATE_OWN` | multipart `file` (ảnh ≤ 10 MB, ≤ 30 ảnh/blog) → `201` |
+| GET | `/blogs/{blogId}/media/{mediaId}/url` | `BLOG_READ` | — |
+| … | `/blogs/{blogId}/comments`, `/reactions` | như post (gỡ bình luận người khác cần `BLOG_MANAGE`) | như post |
+| GET | `/categories` | `BLOG_READ` | — |
+| POST / PUT | `/categories[/{categoryId}]` | `BLOG_MANAGE` | `{name, sortOrder?, active?}` |
+
 ## Roster và đổi ca vòng
 Chi tiết DTO và quy tắc ở [Roster](../src/main/java/vn/crewlink/roster/README.md) và
 [Graph](../src/main/java/vn/crewlink/graph/README.md). Base path `/api/roster/tenants/{tenantId}`.
