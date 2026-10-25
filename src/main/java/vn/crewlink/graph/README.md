@@ -77,6 +77,8 @@ Public API duy nhất là `GraphPermissions` (khai báo quyền). Các endpoint 
 | GET | `/tenants/{t}/roster/cross-training` | Gợi ý đào tạo chéo: người đã đủ mọi kỹ năng còn lại của một dây chuyền và chỉ thiếu đúng một cấp ở một kỹ năng; kỹ năng `singlePoint` xếp trước. Chỉ tính người ACTIVE. |
 | GET | `/tenants/{t}/roster/shortages?from&to` | Dự báo thiếu người theo ca (tối đa 63 ngày): ô ca có `minMembers` > 0 mà số người xếp trừ người nghỉ phép đã duyệt (loại làm vắng cả ngày) hoặc không còn ACTIVE vẫn thấp hơn mức tối thiểu. Chỉ dùng dữ liệu Postgres (`RosterQuery`, `LeaveQuery`), không phụ thuộc độ trễ Neo4j. |
 | POST | `/reconcile?tenantId=` | `GRAPH_RECONCILE` (ADMIN): đối soát một công ty (hoặc mọi công ty khi bỏ `tenantId`), trả `ReconcileReport` (xem mục 2e). |
+| POST | `/tenants/{tenantId}/lineage-backfill?maxRuns=20` | `GRAPH_RECONCILE` (COMPANY): backfill đồ thị truy vết cho kỳ lương `LOCKED` chưa đủ dòng trong Neo4j (xem mục 2d-septies). `maxRuns` 1–500, ngoài khoảng → 400; đang chạy → 409. |
+| GET | `/tenants/{tenantId}/lineage-backfill` | `GRAPH_RECONCILE`: tiến độ lần backfill gần nhất (`state` RUNNING/DONE/FAILED, `totalRuns`, `doneRuns`, `currentRunId`); 404 nếu chưa chạy. |
 
 - Topology vòng được liệt kê bằng Cypher (3 pattern cố định cho k=2,3,4; người đầu có `id` nhỏ nhất để mỗi vòng một lần),
   ràng buộc từng người kiểm tra trong Java (`ShiftReplacementService.feasible`).
@@ -161,6 +163,14 @@ kèm `candidates` (mọi lượt gán hiệu lực, cụ thể nhất trước) 
   chỉnh sửa/ngày công ảnh hưởng tới kỳ lương nào (kèm mã các dòng lương), rỗng nếu tháng đó chưa có kỳ lương khóa.
 - **Phạm vi truy vết:** dòng chỉ dùng biến lương cơ bản/phụ cấp/tham số pháp lý truy được về công thức (không có cạnh tới bảng công); hồ sơ lương và tham số pháp lý chưa được mô hình hóa trong đồ thị. Đối soát đêm chưa phủ nhóm nút này (kỳ khóa bất biến, dựng lại bằng cách phát lại `PayrollRunLocked`).
 - Hiệu năng (test `PayslipLineageIntegrationTest`): truy vết một dòng trên đồ thị ~36.000 nút của một tháng 300 nhân viên, p95 ≤ 500 ms (đo cả HTTP + JWT).
+
+### 2d-septies. Backfill truy vết kỳ lương đã khóa (issue #92) — `LineageBackfillService`
+- Kỳ khóa **trước** khi có truy vết không có node trong đồ thị nên "Vì sao?" báo 404. `POST /api/graph/tenants/{tenantId}/lineage-backfill` duyệt kỳ `LOCKED` có số dòng trong Neo4j ít hơn Postgres (chưa có node `PayrollRun` hoặc dựng dở), kỳ cũ nhất trước, và dựng bằng đúng `LineageProjector.rebuildRun` (MERGE, idempotent; chạy lại không nhân đôi).
+- **Theo lô, chạy lại được:** mỗi lần tối đa `maxRuns` kỳ (mặc định 20), báo `remainingRuns` để gọi tiếp; bên trong mỗi kỳ ghi theo lô 100 nhân viên/transaction Neo4j. Mỗi công ty chỉ một backfill một lúc (409 nếu trùng). Chỉ đọc Postgres (kỳ khóa bất biến, không giữ transaction), nên không chặn luồng chạy lương. Tiến độ xem qua `GET` cùng đường dẫn (trong bộ nhớ) và log.
+- **Chỉ tháng bảng công đã chốt:** kỳ có dòng dùng bảng công mà tháng chưa chốt bị bỏ qua (`outcome = MONTH_NOT_CLOSED`, vẫn tính vào `remainingRuns`) chứ không dựng nửa vời.
+- **Báo cáo:** `lockedRuns`, `pendingBefore`, `rebuiltRuns`, `skippedRuns`, `lines` (số dòng lương đã dựng), `untraceableLines` (dòng chưa truy được đầy đủ: thiếu `USES_FORMULA`, hoặc dùng bảng công mà thiếu `FROM_SNAPSHOT`) kèm kết quả từng kỳ. Dòng thiếu công thức thường do phiên bản công thức chưa được chiếu — chạy `POST /reconcile` rồi backfill lại.
+- Đối soát đêm (2e) vẫn tự dựng lại kỳ thiếu dòng; backfill là đường chạy có kiểm soát, có tiến độ và báo cáo cho lần triển khai đầu.
+- Test: `PayslipLineageIntegrationTest` (kỳ khóa bằng SQL thẳng không qua event → backfill → 100% dòng truy được, chạy lại và phát lại event không nhân đôi, tháng chưa chốt bị bỏ qua, 400/401/403/404).
 
 ### 2e. Đối soát (`GraphReconciliationService`) — theo từng công ty
 - **Chạy theo từng tenant:** `@Scheduled` 02:15 (`crewlink.graph.reconcile-cron`) lần lượt từng công ty (lỗi của một công ty được ghi log và không chặn các công ty còn lại; Neo4j không khả dụng thì dừng cả đêm).

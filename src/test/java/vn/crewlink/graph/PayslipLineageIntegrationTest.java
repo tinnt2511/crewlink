@@ -331,4 +331,65 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 			}
 		}
 	}
+
+	/** Kỳ tính xong nhưng khóa bằng SQL thẳng (như kỳ khóa trước khi có tính năng): không phát PayrollRunLocked nên đồ thị không có gì. */
+	private UUID runLockedBySql() {
+		assertThat(rest.postForEntity(payroll() + "/components/standard-template", auth(hrToken, Map.of("effectiveFrom", "2025-01-01")), Object.class).getStatusCode()).isEqualTo(HttpStatus.CREATED);
+		var run = rest.postForEntity(payroll() + "/runs", auth(hrToken, Map.of("year", YEAR, "month", MONTH)), Map.class);
+		assertThat(run.getStatusCode()).isEqualTo(HttpStatus.OK);
+		UUID runId = UUID.fromString((String) run.getBody().get("id"));
+		jdbc.update("UPDATE payroll_runs SET status = 'LOCKED', locked_by = ?, locked_at = now() WHERE id = ?", user, runId);
+		// Công thức được chiếu bất đồng bộ khi tạo thành phần; chờ có đủ để phân biệt "chưa chiếu xong" với "thật sự thiếu công thức".
+		int versions = jdbc.queryForObject("SELECT count(*) FROM payroll_component_versions WHERE tenant_id = ?", Integer.class, tenant);
+		await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(count("MATCH (v:FormulaVersion {tenantId: $t}) RETURN count(v)", Map.of("t", tenant.toString()))).isEqualTo(versions));
+		return runId;
+	}
+	private String backfillUrl(int maxRuns) { return graph() + "/lineage-backfill?maxRuns=" + maxRuns; }
+
+	@Test void backfillBuildsTheLineageOfARunLockedBeforeDeploymentTracesEveryLineAndRerunsDoNotDuplicate() {
+		UUID runId = runLockedBySql();
+		assertThat(count("MATCH (n:PayrollRun {tenantId: $t}) RETURN count(n)", Map.of("t", tenant.toString()))).isZero();
+		var report = rest.exchange(backfillUrl(10), HttpMethod.POST, auth(hrToken, null), Map.class);
+		assertThat(report.getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(report.getBody()).containsEntry("lockedRuns", 1).containsEntry("pendingBefore", 1).containsEntry("rebuiltRuns", 1).containsEntry("skippedRuns", 0)
+				.containsEntry("lines", 8).containsEntry("untraceableLines", 0).containsEntry("remainingRuns", 0);
+		var progress = rest.exchange(graph() + "/lineage-backfill", HttpMethod.GET, auth(hrToken, null), Map.class);
+		assertThat(progress.getBody()).containsEntry("state", "DONE").containsEntry("totalRuns", 1).containsEntry("doneRuns", 1);
+		for (Map<String, Object> line : lines(runId)) {
+			List<Map<String, Object>> nodes = nodesOf(lineage(hrToken, line.get("id"), "/payslip-lines/{id}/lineage"));
+			assertThat(idsOf(nodes, "FormulaVersion")).as("dòng %s", line.get("componentCode")).hasSize(1);
+		}
+		var nodes = nodesOf(lineage(hrToken, lines(runId).getFirst().get("id"), "/payslip-lines/{id}/lineage"));
+		assertThat(idsOf(nodes, "PunchLog")).containsAll(punchIds.stream().map(UUID::toString).toList());
+		String all = "MATCH (n {tenantId: $t}) WHERE n:PayslipLine OR n:PayrollRun OR n:DailyAttendance OR n:PunchLog OR n:Request OR n:Roster OR n:Adjustment OR n:TimesheetSnapshot RETURN count(n)";
+		String edges = "MATCH (a {tenantId: $t})-[r]->() WHERE a:PayslipLine OR a:DailyAttendance OR a:Adjustment OR a:TimesheetSnapshot RETURN count(r)";
+		long nodeCount = count(all, Map.of("t", tenant.toString())), edgeCount = count(edges, Map.of("t", tenant.toString()));
+		var again = rest.exchange(backfillUrl(10), HttpMethod.POST, auth(hrToken, null), Map.class);
+		assertThat(again.getBody()).containsEntry("pendingBefore", 0).containsEntry("rebuiltRuns", 0).containsEntry("remainingRuns", 0);
+		assertThat(count(all, Map.of("t", tenant.toString()))).isEqualTo(nodeCount);
+		assertThat(count(edges, Map.of("t", tenant.toString()))).isEqualTo(edgeCount);
+		// Dựng lại cưỡng bức (đồ thị mất một phần) cũng không nhân đôi.
+		try (var session = neo4j.session()) { session.run("MATCH (n:PunchLog {tenantId: $t}) DETACH DELETE n", Map.of("t", tenant.toString())).consume(); }
+		transactions.executeWithoutResult(s -> publisher.publishEvent(new PayrollRunLocked(tenant, runId, YEAR, MONTH, Set.of(employee))));
+		await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(count(all, Map.of("t", tenant.toString()))).isEqualTo(nodeCount));
+		assertThat(count(edges, Map.of("t", tenant.toString()))).isEqualTo(edgeCount);
+	}
+
+	@Test void backfillSkipsRunsWhoseAttendanceMonthIsNotClosedAndReportsThem() {
+		UUID runId = runLockedBySql();
+		jdbc.update("DELETE FROM attendance_month_lines WHERE id = ?", snapshotId);
+		jdbc.update("DELETE FROM attendance_month_closures WHERE tenant_id = ? AND year = ? AND month = ?", tenant, YEAR, MONTH);
+		var report = rest.exchange(backfillUrl(10), HttpMethod.POST, auth(hrToken, null), Map.class);
+		assertThat(report.getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(report.getBody()).containsEntry("rebuiltRuns", 0).containsEntry("skippedRuns", 1).containsEntry("remainingRuns", 1);
+		assertThat(((List<Map<String, Object>>) report.getBody().get("runs")).getFirst()).containsEntry("runId", runId.toString()).containsEntry("outcome", "MONTH_NOT_CLOSED");
+		assertThat(count("MATCH (n:PayrollRun {tenantId: $t}) RETURN count(n)", Map.of("t", tenant.toString()))).isZero();
+	}
+
+	@Test void backfillRejectsBadInputAndUnauthorizedCallers() {
+		assertThat(rest.exchange(backfillUrl(0), HttpMethod.POST, auth(hrToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+		assertThat(rest.exchange(backfillUrl(10), HttpMethod.POST, auth(null, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+		assertThat(rest.exchange(backfillUrl(10), HttpMethod.POST, auth(selfToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+		assertThat(rest.exchange(graph() + "/lineage-backfill", HttpMethod.GET, auth(hrToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+	}
 }

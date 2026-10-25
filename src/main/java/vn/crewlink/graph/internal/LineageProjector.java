@@ -97,8 +97,10 @@ class LineageProjector {
 	void on(PayrollRunLocked event) { rebuildRun(event.tenantId(), event.runId()); }
 
 	/** Dựng (hoặc dựng lại, idempotent) đồ thị truy vết của một kỳ đã khóa; dùng cho event khóa kỳ và cho đối soát/backfill. */
-	void rebuildRun(UUID tenantId, UUID runId) {
-		var run = payroll.lines(tenantId, runId);
+	void rebuildRun(UUID tenantId, UUID runId) { rebuildRun(tenantId, payroll.lines(tenantId, runId)); }
+
+	/** Như trên nhưng nhận sẵn dòng của kỳ (backfill đã đọc để thống kê, không đọc lại). */
+	void rebuildRun(UUID tenantId, PayrollLineageQuery.RunLines run) {
 		Map<UUID, List<PayrollLineageQuery.Line>> byEmployee = run.lines().stream().collect(Collectors.groupingBy(PayrollLineageQuery.Line::employeeId));
 		List<UUID> employees = new ArrayList<>(byEmployee.keySet());
 		for (int i = 0; i < employees.size(); i += CHUNK) {
