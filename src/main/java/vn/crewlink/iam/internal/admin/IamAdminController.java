@@ -29,6 +29,7 @@ import vn.crewlink.iam.internal.role.Role;
 import vn.crewlink.iam.internal.role.RoleAssignment;
 import vn.crewlink.iam.internal.role.RoleAssignmentRepository;
 import vn.crewlink.iam.internal.role.RoleRepository;
+import vn.crewlink.iam.internal.auth.RefreshTokenReuseGuard;
 import vn.crewlink.iam.internal.user.User;
 import vn.crewlink.iam.internal.user.UserRepository;
 import vn.crewlink.iam.DataScopeService;
@@ -46,16 +47,19 @@ class IamAdminController {
 	private final PasswordEncoder passwordEncoder;
 	private final DataScopeService scopes;
 	private final JdbcTemplate jdbc;
-	IamAdminController(UserRepository users, RoleRepository roles, PermissionRepository permissionRepository, RoleAssignmentRepository assignments, PasswordEncoder passwordEncoder, DataScopeService scopes, JdbcTemplate jdbc) {
+	private final RefreshTokenReuseGuard refreshTokenReuseGuard;
+	IamAdminController(UserRepository users, RoleRepository roles, PermissionRepository permissionRepository, RoleAssignmentRepository assignments, PasswordEncoder passwordEncoder, DataScopeService scopes, JdbcTemplate jdbc, RefreshTokenReuseGuard refreshTokenReuseGuard) {
 		this.users = users; this.roles = roles; this.permissionRepository = permissionRepository; this.assignments = assignments; this.passwordEncoder = passwordEncoder;
 		this.scopes = scopes;
 		this.jdbc = jdbc;
+		this.refreshTokenReuseGuard = refreshTokenReuseGuard;
 	}
-	record UserView(UUID id, UUID employeeId, String phone, String status) {}
+	record UserView(UUID id, UUID employeeId, String phone, String status, List<String> roleNames) {}
 	record EmployeeLinkRequest(@NotNull UUID employeeId) {}
 	record EmployeeLinkView(UUID userId, UUID employeeId) {}
 	record CreateUserRequest(UUID employeeId, @NotBlank @Pattern(regexp = "[0-9+() -]{8,30}") String phone,
 			@NotBlank @Size(min = 12, max = 200) String password) {}
+	record PasswordRequest(@NotBlank @Size(min = 12, max = 200) String password) {}
 	record StatusRequest(@NotBlank String status) {}
 	record CreateRoleRequest(@NotBlank @Pattern(regexp = "[A-Z][A-Z0-9_]{1,49}") String code, @NotBlank @Size(max = 200) String name) {}
 	record RolePermissionsRequest(@NotNull Set<@NotBlank String> permissionCodes) {}
@@ -72,19 +76,29 @@ class IamAdminController {
 
 	@GetMapping("/users")
 	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
-	List<UserView> users() { return users.findAll().stream().map(u -> new UserView(u.getId(), u.getEmployeeId(), u.getPhone(), u.getStatus())).toList(); }
+	List<UserView> users() { return users.findAll().stream().map(this::userView).toList(); }
 	@PostMapping("/users")
 	@ResponseStatus(HttpStatus.CREATED)
 	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
 	UserView create(@Valid @RequestBody CreateUserRequest request) {
 		User user = users.save(new User(request.employeeId(), request.phone(), passwordEncoder.encode(request.password())));
-		return new UserView(user.getId(), user.getEmployeeId(), user.getPhone(), user.getStatus());
+		return userView(user);
 	}
 	@PutMapping("/users/{id}/status")
 	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
 	UserView status(@PathVariable UUID id, @Valid @RequestBody StatusRequest request) {
 		User user = users.findById(id).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy user"));
-		user.changeStatus(request.status()); return new UserView(user.getId(), user.getEmployeeId(), user.getPhone(), user.getStatus());
+		user.changeStatus(request.status()); return userView(user);
+	}
+	@PutMapping("/users/{id}/password")
+	@Transactional
+	@PreAuthorize("hasAuthority('" + IAM_ADMIN + "')")
+	UserView password(@PathVariable UUID id, @Valid @RequestBody PasswordRequest request) {
+		User user = users.findById(id).orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy user"));
+		user.changePasswordHash(passwordEncoder.encode(request.password()));
+		users.save(user);
+		refreshTokenReuseGuard.revokeAllActiveTokens(id);
+		return userView(user);
 	}
 	@PutMapping("/users/{id}/employee")
 	@Transactional
@@ -160,4 +174,9 @@ class IamAdminController {
 		assignment.revoke(revokeDate); assignments.save(assignment);
 	}
 	private AssignmentView view(RoleAssignment a) { return new AssignmentView(a.getId(), a.getUserId(), a.getRoleId(), a.getScopeType(), a.getScopeId(), a.getValidFrom(), a.getValidTo()); }
+	private UserView userView(User user) {
+		List<UUID> roleIds = assignments.findActiveByUserId(user.getId()).stream().map(RoleAssignment::getRoleId).distinct().toList();
+		List<String> roleNames = roles.findAllById(roleIds).stream().map(Role::getName).sorted().toList();
+		return new UserView(user.getId(), user.getEmployeeId(), user.getPhone(), user.getStatus(), roleNames);
+	}
 }
