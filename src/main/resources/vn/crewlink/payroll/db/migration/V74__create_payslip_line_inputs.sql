@@ -1,4 +1,4 @@
--- Migration: V71__create_payslip_line_inputs.sql
+-- Migration: V74__create_payslip_line_inputs.sql
 -- Module: payroll
 
 -- Hồ sơ lương và tham số pháp lý mà engine lương thực sự dùng cho từng dòng phiếu lương (truy vết "Vì sao?").
