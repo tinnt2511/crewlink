@@ -26,6 +26,7 @@ record EventView(UUID id, UUID groupId, String groupName, String audience, Strin
 record OccurrenceView(UUID eventId, Instant occurrenceKey, Instant startAt, Instant endAt, String title, String type,
 		String audience, UUID groupId, String groupName, String location, String onlineLink, boolean recurring, boolean moved,
 		String myRsvp, boolean checkedIn, long goingCount, Integer maxAttendees, boolean canManage) {}
-record AttendeeView(UUID employeeId, String fullName, String status, boolean checkedIn) {}
+/** {@code code}: mã nhân viên, dùng khi xuất danh sách. */
+record AttendeeView(UUID employeeId, String code, String fullName, String status, boolean checkedIn) {}
 /** {@code conflicts}: các buổi khác bạn đã nhận tham dự trùng giờ, chỉ để cảnh báo, không chặn. */
 record RsvpResult(String status, List<OccurrenceView> conflicts) {}

@@ -1,0 +1,38 @@
+-- Module: notification. Template cho module groups (yêu cầu tham gia, kết quả duyệt, được thêm vào nhóm).
+-- Body dùng chr(36) tránh Flyway placeholder. Chỉ IN_APP,PUSH như V69 (có MAIL thì IN_APP bị chặn khi Firebase tắt, xem V49).
+INSERT INTO notification_template (
+	id, tenant_id, code, channel_default, title_template, body_template,
+	data_schema, locale, active, created_at, updated_at
+) VALUES
+	('a6900000-0000-0000-0000-000000000001', NULL, 'GROUP_JOIN_REQUESTED', 'IN_APP,PUSH',
+	 'Yêu cầu tham gia nhóm',
+	 chr(36) || '{name}' || ' muốn tham gia nhóm ' || chr(36) || '{group}',
+	 '["group","name"]'::jsonb, 'vi', true, now(), now()),
+	('a6900000-0000-0000-0000-000000000002', NULL, 'GROUP_JOIN_REQUESTED', 'IN_APP,PUSH',
+	 'Group join request',
+	 chr(36) || '{name}' || ' asked to join ' || chr(36) || '{group}',
+	 '["group","name"]'::jsonb, 'en', true, now(), now()),
+	('a6900000-0000-0000-0000-000000000003', NULL, 'GROUP_REQUEST_APPROVED', 'IN_APP,PUSH',
+	 'Đã được duyệt vào nhóm',
+	 'Bạn đã là thành viên nhóm ' || chr(36) || '{group}',
+	 '["group"]'::jsonb, 'vi', true, now(), now()),
+	('a6900000-0000-0000-0000-000000000004', NULL, 'GROUP_REQUEST_APPROVED', 'IN_APP,PUSH',
+	 'Join request approved',
+	 'You are now a member of ' || chr(36) || '{group}',
+	 '["group"]'::jsonb, 'en', true, now(), now()),
+	('a6900000-0000-0000-0000-000000000005', NULL, 'GROUP_REQUEST_REJECTED', 'IN_APP,PUSH',
+	 'Yêu cầu tham gia bị từ chối',
+	 'Yêu cầu tham gia nhóm ' || chr(36) || '{group}' || ' không được duyệt',
+	 '["group"]'::jsonb, 'vi', true, now(), now()),
+	('a6900000-0000-0000-0000-000000000006', NULL, 'GROUP_REQUEST_REJECTED', 'IN_APP,PUSH',
+	 'Join request declined',
+	 'Your request to join ' || chr(36) || '{group}' || ' was declined',
+	 '["group"]'::jsonb, 'en', true, now(), now()),
+	('a6900000-0000-0000-0000-000000000007', NULL, 'GROUP_MEMBER_ADDED', 'IN_APP,PUSH',
+	 'Bạn được thêm vào nhóm',
+	 chr(36) || '{by}' || ' đã thêm bạn vào nhóm ' || chr(36) || '{group}',
+	 '["group","by"]'::jsonb, 'vi', true, now(), now()),
+	('a6900000-0000-0000-0000-000000000008', NULL, 'GROUP_MEMBER_ADDED', 'IN_APP,PUSH',
+	 'Added to a group',
+	 chr(36) || '{by}' || ' added you to ' || chr(36) || '{group}',
+	 '["group","by"]'::jsonb, 'en', true, now(), now());

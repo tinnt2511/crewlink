@@ -30,6 +30,7 @@ Phụ thuộc: `platform`, `iam`, `employee`, `groups` (qua `GroupMembershipQuer
 8. Nhắc lịch: `reminderMinutes` (0–10080). Job chạy mỗi phút, gửi `EVENT_REMINDER` cho người trả lời
    `GOING`/`MAYBE` khi giờ nhắc nằm trong 10 phút vừa qua. idempotencyKey `event:reminder:{event}:{buổi}:{user}` nên chạy lại không gửi trùng.
 9. Điểm danh: chỉ người quản lý sự kiện, từ 30 phút trước giờ bắt đầu.
+   Điểm danh được cả người chưa trả lời trước (ghi nhận là `GOING` + có mặt), miễn là người đó thuộc đối tượng của sự kiện; người ngoài → 400.
 10. Nhóm bị xoá (`GroupDeleted`) → huỷ mọi sự kiện của nhóm. Thành viên rời nhóm (`GroupMembershipChanged`, `role = null`)
     → xoá trả lời tham dự từ lúc rời và lời mời của người đó.
 
@@ -76,6 +77,8 @@ Base: `/api/events/tenants/{tenantId}` — mọi endpoint cần `EVENT_READ`; qu
 | PUT | `/events/{eventId}/rsvp` | `{occurrenceKey, status}` → `{status, conflicts}` |
 | GET | `/events/{eventId}/attendees?occurrence=` | Danh sách trả lời của một buổi |
 | PUT | `/events/{eventId}/attendance` | `{occurrenceKey, employeeId, present}` điểm danh |
+
+`GET .../attendees` trả `{employeeId, code, fullName, status, checkedIn}`; `code` (mã nhân viên) dùng khi frontend xuất danh sách CSV.
 
 Mã lỗi: 400 dữ liệu sai, 401 thiếu token, 403 không thuộc đối tượng / không có quyền quản lý, 404 không thấy sự kiện hoặc buổi, 409 đã huỷ / đủ người / đã kết thúc.
 

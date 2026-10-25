@@ -4,7 +4,7 @@ Nhóm theo phòng ban, dự án hoặc sở thích. Mỗi nhóm có thành viên
 (`OWNER`, `ADMIN`, `MEMBER`). Nhóm công khai cho vào thẳng; nhóm riêng tư phải gửi yêu cầu và
 chờ chủ nhóm hoặc quản trị nhóm duyệt.
 
-Module chỉ phụ thuộc `platform`, `iam`, `employee`, `audit`. Module sự kiện (lịch họp, hoạt động)
+Module chỉ phụ thuộc `platform`, `iam`, `employee`, `audit` (cần module `notification` chạy để gửi thông báo). Module sự kiện (lịch họp, hoạt động)
 sẽ dùng `GroupMembershipQuery` và lắng nghe `GroupDeleted`, không gọi vào `groups.internal`.
 
 ## Quy tắc nghiệp vụ
@@ -24,6 +24,10 @@ sẽ dùng `GroupMembershipQuery` và lắng nghe `GroupDeleted`, không gọi v
    và nhóm cha. Tối đa 5 cấp (gốc là cấp 1). Chuyển vào chính nó hoặc nhóm con của nó bị từ chối (400). Các thao tác
    trên cây khoá theo tenant (`pg_advisory_xact_lock`) để hai lần chuyển đồng thời không tạo vòng.
 10. Nhóm còn nhóm con chưa xoá được (409): chuyển hoặc xoá nhóm con trước. Nhóm có cha đã bị xoá (dữ liệu cũ) được coi là gốc.
+11. Thông báo (`NotificationService`, template seed ở `notification/db/migration/V75__seed_group_templates.sql`, kênh IN_APP,PUSH,
+    bấm mở `/groups?group={id}`): `GROUP_JOIN_REQUESTED` cho chủ nhóm/quản trị nhóm khi có yêu cầu vào nhóm riêng tư;
+    `GROUP_REQUEST_APPROVED` / `GROUP_REQUEST_REJECTED` cho người gửi; `GROUP_MEMBER_ADDED` cho người được thêm thẳng.
+    Idempotent theo khoá `group:request:{requestId}:{user}`, `group:decision:{requestId}:{user}`, `group:added:{group}:{employee}:{millis}:{user}`.
 
 ## Quyền (`GroupPermissions`)
 
