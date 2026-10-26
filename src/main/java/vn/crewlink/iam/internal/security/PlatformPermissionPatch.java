@@ -25,6 +25,8 @@ class PlatformPermissionPatch implements PermissionPatch {
 	@Override
 	public List<PermissionDefinition> permissions() {
 		return List.of(new PermissionDefinition(PlatformPermissions.API_TRACE_READ,
-				"Xem nhật ký truy vết request API", Set.of(Roles.ADMIN)));
+				"Xem nhật ký truy vết request API", Set.of(Roles.ADMIN)),
+				new PermissionDefinition(PlatformPermissions.JOB_READ,
+						"Xem danh mục job định kỳ, lịch chạy và lịch sử chạy", Set.of(Roles.ADMIN)));
 	}
 }

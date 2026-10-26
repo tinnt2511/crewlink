@@ -9,5 +9,11 @@ public interface AttendanceIngest {
 	UUID ingest(ExternalPunch punch);
 	record ExternalPunch(UUID tenantId, UUID employeeId, UUID workSiteId, String source,
 			String direction, String externalEventId, Instant occurredAt,
-			BigDecimal latitude, BigDecimal longitude) {}
+			BigDecimal latitude, BigDecimal longitude, String deviceId, String wifiBssid, UUID kioskId) {
+		/** Nguồn không có định danh thiết bị (máy chấm công, Excel, web cũ). */
+		public ExternalPunch(UUID tenantId, UUID employeeId, UUID workSiteId, String source, String direction,
+				String externalEventId, Instant occurredAt, BigDecimal latitude, BigDecimal longitude) {
+			this(tenantId, employeeId, workSiteId, source, direction, externalEventId, occurredAt, latitude, longitude, null, null, null);
+		}
+	}
 }

@@ -26,10 +26,12 @@ record ScheduleView(UUID id, UUID tenantId, UUID employeeId, UUID workSiteId,
 		UUID shiftPatternId, LocalDate workDate) {}
 record GpsPunchRequest(@NotNull UUID workSiteId, @NotBlank String eventId,
 		@NotBlank @Pattern(regexp = "IN|OUT") String direction,
-		@NotNull BigDecimal latitude, @NotNull BigDecimal longitude) {}
+		@NotNull BigDecimal latitude, @NotNull BigDecimal longitude,
+		@Pattern(regexp = "[A-Za-z0-9._:-]{8,100}") String deviceId) {}
 /** Chấm công trên web: không gửi vị trí; employeeId trống là tự chấm, khác bản thân là chấm hộ; workSiteId trống thì lấy công trình điều động hiệu lực. */
 record WebPunchRequest(UUID employeeId, UUID workSiteId, @NotBlank @Pattern(regexp = "IN|OUT") String direction,
-		@NotBlank @Pattern(regexp = "[A-Za-z0-9._:-]{1,150}") String eventId) {}
+		@NotBlank @Pattern(regexp = "[A-Za-z0-9._:-]{1,150}") String eventId,
+		@Pattern(regexp = "[A-Za-z0-9._:-]{8,100}") String deviceId) {}
 record PunchView(UUID id, UUID tenantId, UUID employeeId, UUID workSiteId,
 		String source, String direction, String externalEventId, Instant occurredAt,
 		BigDecimal latitude, BigDecimal longitude, UUID actorUserId) {}
@@ -58,8 +60,10 @@ record AdjustmentView(String kind, UUID punchId, UUID replacesPunchId, UUID empl
 record WifiRequest(@NotBlank @Pattern(regexp = "(?i)([0-9a-f]{2}[:-]){5}[0-9a-f]{2}") String bssid, @Size(max = 64) String ssid) {}
 record WifiView(UUID id, UUID workSiteId, String bssid, String ssid) {}
 record WifiPunchRequest(@NotBlank String eventId, @NotBlank @Pattern(regexp = "IN|OUT") String direction,
-		@NotBlank @Pattern(regexp = "(?i)([0-9a-f]{2}[:-]){5}[0-9a-f]{2}") String bssid) {}
-record QrPunchRequest(@NotBlank @Size(max = 200) String token, @NotBlank String eventId, @NotBlank @Pattern(regexp = "IN|OUT") String direction) {}
+		@NotBlank @Pattern(regexp = "(?i)([0-9a-f]{2}[:-]){5}[0-9a-f]{2}") String bssid,
+		@Pattern(regexp = "[A-Za-z0-9._:-]{8,100}") String deviceId) {}
+record QrPunchRequest(@NotBlank @Size(max = 200) String token, @NotBlank String eventId, @NotBlank @Pattern(regexp = "IN|OUT") String direction,
+		@Pattern(regexp = "[A-Za-z0-9._:-]{8,100}") String deviceId) {}
 record KioskRequest(@NotBlank @Size(max = 255) String name, @NotNull UUID workSiteId) {}
 record KioskUpdate(@NotBlank @Size(max = 255) String name, boolean enabled) {}
 record KioskView(UUID id, UUID workSiteId, String name, boolean enabled, int keyVersion, boolean online, Instant lastSeenAt) {}

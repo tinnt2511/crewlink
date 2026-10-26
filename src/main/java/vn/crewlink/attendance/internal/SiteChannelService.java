@@ -86,7 +86,7 @@ class SiteChannelService {
 	PunchView punchByWifi(UUID tenantId, WifiPunchRequest request) {
 		SiteWifi site = wifi.findByTenantIdAndBssid(tenantId, normalizeBssid(request.bssid()))
 				.orElseThrow(() -> new AccessDeniedException("Wifi hiện tại không phải Wifi chấm công của công ty"));
-		return punches.selfService(tenantId, "WIFI", site.getWorkSiteId(), request.eventId(), request.direction());
+		return punches.selfService(tenantId, "WIFI", site.getWorkSiteId(), request.eventId(), request.direction(), request.deviceId(), normalizeBssid(request.bssid()), null);
 	}
 
 	// ---- Kiosk QR ----
@@ -140,7 +140,7 @@ class SiteChannelService {
 				.orElseThrow(() -> new AccessDeniedException("Mã QR không hợp lệ hoặc đã hết hạn"));
 		if (!QrToken.valid(masterKey, parsed, kiosk.getKeyVersion(), Instant.now()))
 			throw new AccessDeniedException("Mã QR không hợp lệ hoặc đã hết hạn");
-		return punches.selfService(tenantId, "QR", kiosk.getWorkSiteId(), request.eventId(), request.direction());
+		return punches.selfService(tenantId, "QR", kiosk.getWorkSiteId(), request.eventId(), request.direction(), request.deviceId(), null, kiosk.getId());
 	}
 
 	private KioskView view(Kiosk k) {

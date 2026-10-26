@@ -164,6 +164,19 @@ Test: `QrTokenTest` (cửa sổ, hết hạn, giả mạo, xoay version — khô
 
 `GET /api/attendance/tenants/{t}/punches/anomalies?from&to&jumpMinutes=10` (`ATTENDANCE_AUDIT`, ADMIN/HR, phạm vi công ty, tối đa 32 ngày). Chỉ dùng dữ liệu đã có, **không lưu thêm thiết bị hay vị trí**. Hai tín hiệu: `SAME_COORDINATES` (nhiều nhân viên chấm GPS trong 2 phút với tọa độ trùng khít từng chữ số, thường là cùng một máy hoặc vị trí giả) và `SITE_JUMP` (một nhân viên chấm ở hai công trình cách nhau chưa tới `jumpMinutes` phút). Đây là tín hiệu để hỏi lại, không phải kết luận; kết quả không trả tọa độ, log đã hủy bị loại. Chưa phát hiện được chấm hộ bằng máy khác nhau hay chung thiết bị, vì cần định danh thiết bị mà hệ thống cố ý không lưu.
 
+## Chấm hộ / dùng chung thiết bị (issue #55)
+
+`V76__add_punch_device_and_fraud_suspects.sql`: thêm `device_id`, `wifi_bssid`, `kiosk_id` (nullable) vào `attendance_punches` và bảng `attendance_fraud_suspects` (kind `SHARED_DEVICE`/`CO_PUNCH_PAIR`/`CO_PUNCH_CLUSTER`, `subject_key` unique theo `(tenant, kind, subject_key)`, `employee_ids`/`evidence` JSONB, `risk_score`, `status` OPEN/RESOLVED/DISMISSED).
+- Request GPS/web/Wifi/QR nhận thêm `deviceId` tùy chọn (`[A-Za-z0-9._:-]{8,100}`; nên là mã cài đặt ứng dụng đã băm, **do client khai báo nên chỉ là bằng chứng yếu**). `ExternalPunch` có thêm `deviceId, wifiBssid, kioskId` (constructor 9 tham số cũ vẫn dùng được, cho máy chấm công/Excel không có thiết bị). Log mới có thiết bị phát `PunchDeviceObserved` (chỉ mã, không vị trí) cho module `graph`.
+- Cổng `FraudSuspectSink` (public) để `graph` đẩy nghi vấn về Postgres; ghi idempotent, làm mới điểm/bằng chứng nhưng **không mở lại** nghi vấn HR đã xử lý.
+
+| Method | Path | Quyền |
+|---|---|---|
+| GET | `/api/attendance/tenants/{t}/fraud-suspects?status=` (điểm rủi ro cao trước) | `ATTENDANCE_AUDIT` + COMPANY |
+| POST | `/api/attendance/tenants/{t}/fraud-suspects/{id}/resolve` `{status: RESOLVED|DISMISSED, note?}` | `ATTENDANCE_AUDIT` + COMPANY |
+
+Phát hiện nằm ở module `graph` (README graph, mục 2i). Chưa có: giao việc cho tổ trưởng theo cây tổ chức (hiện HR/ADMIN xem và xử lý), loại log đã hủy khỏi đồ thị.
+
 ## Phạm vi dữ liệu theo cây tổ chức (issue #85)
 
 Các endpoint đọc theo nhân viên (`GET /punches`, `/schedules`, `/daily`) và danh sách (`GET /anomalies`, `/explanations`, `/month-closures/{y}/{m}/lines`) dùng

@@ -174,3 +174,21 @@ Lỗi: 400 (page/size/method/khoảng status/thời gian sai, UUID sai định d
 lưu DB kèm user và không lưu query string, request 401 vẫn được ghi, path
 ngoài `/api` không bị trace, tìm kiếm + 401/403/400, `traceId` trong
 `ProblemDetail`, job retention.
+
+
+## Job định kỳ và lịch sử chạy (`platform.internal.jobs`)
+
+Mọi method `@Scheduled` được ghi lại tự động, không phải sửa từng job: `JobObservationConfig` (`SchedulingConfigurer`) gắn `JobRunRecorder` (`ObservationHandler<ScheduledTaskObservationContext>` của Micrometer/Spring Scheduling) vào bộ lập lịch, nên không cần AOP.
+- **Khóa job** = `TênClass.tênPhươngThức` (vd. `FraudDetectionService.nightly`). Danh mục lấy trực tiếp từ `ScheduledTaskHolder` (`JobRegistry`), luôn khớp code đang chạy: kiểu (CRON/FIXED_DELAY/FIXED_RATE), biểu thức, lần chạy tới.
+- **Bảng** `scheduled_job_runs` (`V77`): trạng thái `RUNNING/SUCCESS/FAILED/INTERRUPTED`, `started_at`, `finished_at`, `duration_ms`, `error_message` (rút gọn 1000 ký tự, không stack trace), `node` (hostname). Khởi động lại thì các dòng `RUNNING` của máy này thành `INTERRUPTED`.
+- **Job chạy dày** (khoảng cách < 5 phút, như retry thông báo, webhook, nhắc sự kiện) chỉ ghi dòng DB cho lần **lỗi**; lần thành công chỉ đếm trong bộ nhớ (`runsSinceStart`, lần chạy gần nhất), để bảng không phình hàng chục nghìn dòng mỗi ngày. Danh sách job cờ `recordsEveryRun` cho biết job thuộc loại nào.
+- Ghi lịch sử lỗi không bao giờ làm hỏng job (lỗi DB chỉ được log). Job thường log INFO khi xong, mọi job log ERROR khi lỗi.
+- **Dọn**: `JobRunRetentionJob` 02:40 xóa dòng cũ hơn `crewlink.jobs.retention` (mặc định `P90D`, `crewlink.jobs.cleanup-cron`).
+- **Giới hạn**: chưa có khóa phân tán, nếu chạy nhiều instance thì mỗi instance chạy job riêng (cột `node` giúp nhận ra); chưa có nút "chạy ngay" cho job chung, chỉ xem.
+
+| Method | Path | Quyền |
+|---|---|---|
+| GET | `/api/platform/jobs` → `{registered, runningNow, failedLastRun, jobs[]}` (lịch, lần chạy tới, lần chạy gần nhất, số lần chạy/lỗi 24 giờ và từ lúc khởi động) | `JOB_READ` (ADMIN) |
+| GET | `/api/platform/jobs/runs?jobKey&status&from&to&page&size` (size ≤ 200, mới nhất trước) | `JOB_READ` |
+
+Test: `JobRunRecorderTest` (không cần Docker: thành công, lỗi, job chạy dày, lỗi DB không phá job) và `JobHistoryIntegrationTest`.

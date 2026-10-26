@@ -21,6 +21,9 @@ class AttendancePunch extends BaseEntity {
 	@Column(precision = 10, scale = 7) private BigDecimal latitude;
 	@Column(precision = 10, scale = 7) private BigDecimal longitude;
 	@Column(name = "actor_user_id") private UUID actorUserId;
+	@Column(name = "device_id", length = 100) private String deviceId;
+	@Column(name = "wifi_bssid", length = 17) private String wifiBssid;
+	@Column(name = "kiosk_id") private UUID kioskId;
 	protected AttendancePunch() {}
 	AttendancePunch(UUID tenantId, UUID employeeId, UUID workSiteId, String source, String direction,
 			String externalEventId, Instant occurredAt, BigDecimal latitude, BigDecimal longitude, UUID actorUserId) {
@@ -28,6 +31,12 @@ class AttendancePunch extends BaseEntity {
 		this.source = source; this.direction = direction; this.externalEventId = externalEventId;
 		this.occurredAt = occurredAt; this.latitude = latitude; this.longitude = longitude;
 		this.actorUserId = actorUserId;
+	}
+	AttendancePunch(UUID tenantId, UUID employeeId, UUID workSiteId, String source, String direction,
+			String externalEventId, Instant occurredAt, BigDecimal latitude, BigDecimal longitude, UUID actorUserId,
+			String deviceId, String wifiBssid, UUID kioskId) {
+		this(tenantId, employeeId, workSiteId, source, direction, externalEventId, occurredAt, latitude, longitude, actorUserId);
+		this.deviceId = deviceId; this.wifiBssid = wifiBssid; this.kioskId = kioskId;
 	}
 	public UUID getTenantId() { return tenantId; }
 	public UUID getEmployeeId() { return employeeId; }
@@ -39,4 +48,7 @@ class AttendancePunch extends BaseEntity {
 	public BigDecimal getLatitude() { return latitude; }
 	public BigDecimal getLongitude() { return longitude; }
 	public UUID getActorUserId() { return actorUserId; }
+	public String getDeviceId() { return deviceId; }
+	public String getWifiBssid() { return wifiBssid; }
+	public UUID getKioskId() { return kioskId; }
 }

@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendanceIngest;
 import vn.crewlink.attendance.AttendancePunchAccepted;
 import vn.crewlink.attendance.AttendancePermissions;
+import vn.crewlink.attendance.PunchDeviceObserved;
 import vn.crewlink.audit.AuditActions;
 import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
@@ -50,7 +51,7 @@ class PunchService implements AttendanceIngest {
 			throw new AccessDeniedException("Nhân viên thuộc tenant khác");
 		Instant now = Instant.now();
 		return mapper.toView(save(new ExternalPunch(tenantId, employeeId, request.workSiteId(), "GPS",
-				request.direction(), request.eventId(), now, request.latitude(), request.longitude()), access.userId()));
+				request.direction(), request.eventId(), now, request.latitude(), request.longitude(), request.deviceId(), null, null), access.userId()));
 	}
 	/**
 	 * Chấm công trên web, tự chấm hoặc chấm hộ: không kiểm tra khoảng cách tới công trình, thời điểm lấy từ server,
@@ -73,15 +74,15 @@ class PunchService implements AttendanceIngest {
 			if (workSiteId == null) throw new BusinessConflictException("Nhân viên chưa được điều động tới công trình nào");
 		}
 		return mapper.toView(save(new ExternalPunch(tenantId, employeeId, workSiteId, "WEB", request.direction(),
-				request.eventId(), now, null, null), access.userId()));
+				request.eventId(), now, null, null, request.deviceId(), null, null), access.userId()));
 	}
 	/** Tự chấm bằng kênh đã được chứng thực bằng chứng vị trí (WIFI/QR): nhân viên từ JWT, thời điểm lấy từ server. */
 	@Transactional
-	PunchView selfService(UUID tenantId, String source, UUID workSiteId, String eventId, String direction) {
+	PunchView selfService(UUID tenantId, String source, UUID workSiteId, String eventId, String direction, String deviceId, String wifiBssid, UUID kioskId) {
 		UUID employeeId = access.employeeId(AttendancePermissions.ATTENDANCE_PUNCH);
 		if (!employees.summary(employeeId).tenantId().equals(tenantId))
 			throw new AccessDeniedException("Nhân viên thuộc tenant khác");
-		return mapper.toView(save(new ExternalPunch(tenantId, employeeId, workSiteId, source, direction, eventId, Instant.now(), null, null), access.userId()));
+		return mapper.toView(save(new ExternalPunch(tenantId, employeeId, workSiteId, source, direction, eventId, Instant.now(), null, null, deviceId, wifiBssid, kioskId), access.userId()));
 	}
 	@Override
 	@Transactional
@@ -96,6 +97,8 @@ class PunchService implements AttendanceIngest {
 				|| input.occurredAt() == null || input.source() == null || input.direction() == null
 				|| !Set.of("GPS", "FACE", "WIFI", "QR", "DEVICE", "WEB").contains(input.source())
 				|| !Set.of("IN", "OUT").contains(input.direction())
+				|| input.deviceId() != null && !input.deviceId().matches("[A-Za-z0-9._:-]{8,100}")
+				|| input.wifiBssid() != null && !input.wifiBssid().matches("([0-9a-f]{2}:){5}[0-9a-f]{2}")
 				|| input.latitude() != null && input.latitude().abs().compareTo(BigDecimal.valueOf(90)) > 0
 				|| input.longitude() != null && input.longitude().abs().compareTo(BigDecimal.valueOf(180)) > 0)
 			throw new IllegalArgumentException("Sự kiện chấm công không hợp lệ");
@@ -130,10 +133,13 @@ class PunchService implements AttendanceIngest {
 		}
 		AttendancePunch saved = punches.save(new AttendancePunch(input.tenantId(), input.employeeId(), input.workSiteId(),
 				input.source(), input.direction(), input.externalEventId(), input.occurredAt(),
-				input.latitude(), input.longitude(), actor));
+				input.latitude(), input.longitude(), actor, input.deviceId(), input.wifiBssid(), input.kioskId()));
 		audit.record(input.tenantId(), AuditEntityTypes.ATTENDANCE_PUNCH, saved.getId(), AuditActions.CREATED,
 				Set.of("employeeId", "workSiteId", "source", "direction", "occurredAt"));
 		events.publishEvent(new AttendancePunchAccepted(input.tenantId(), saved.getId(), input.employeeId(), input.occurredAt()));
+		// Chỉ công bố khi có thiết bị; đồ thị chống chấm hộ không cần log không định danh được.
+		if (input.deviceId() != null) events.publishEvent(new PunchDeviceObserved(input.tenantId(), saved.getId(), input.employeeId(),
+				input.deviceId(), input.source(), input.wifiBssid(), input.kioskId(), input.occurredAt()));
 		return saved;
 	}
 	private AttendancePunch matchingExisting(AttendancePunch old, ExternalPunch input) {

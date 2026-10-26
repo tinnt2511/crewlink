@@ -33,7 +33,7 @@ class GraphConstraints implements ApplicationRunner {
 			"MATCH (e:Employee)-[:ASSIGNED_TO]->(o:OrgUnit) WHERE e.tenantId IS NULL AND o.tenantId IS NOT NULL SET e.tenantId = o.tenantId",
 			"MATCH (o:OrgUnit)-[:PARENT_OF]-(p:OrgUnit) WHERE o.tenantId IS NULL AND p.tenantId IS NOT NULL SET o.tenantId = p.tenantId",
 			"MATCH (e:Employee)-[:WORKS_AT]->(w:WorkSite) WHERE e.tenantId IS NULL AND w.tenantId IS NOT NULL SET e.tenantId = w.tenantId");
-	static final List<String> LABELS = List.of("Employee", "OrgUnit", "WorkSite", "Skill", "Line", "ShiftSlot", "PayComponent", "FormulaVersion", "LeavePeriod", "Variable", "Policy", "Position", "Company", "PayrollRun", "PayslipLine", "TimesheetSnapshot", "DailyAttendance", "PunchLog", "Request", "Roster", "Adjustment", "Group", "Event");
+	static final List<String> LABELS = List.of("Employee", "OrgUnit", "WorkSite", "Skill", "Line", "ShiftSlot", "PayComponent", "FormulaVersion", "LeavePeriod", "Variable", "Policy", "Position", "Company", "PayrollRun", "PayslipLine", "TimesheetSnapshot", "DailyAttendance", "PunchLog", "Request", "Roster", "Adjustment", "Group", "Event", "Device", "WifiBSSID", "Kiosk");
 	static final List<String> STATEMENTS;
 	static {
 		var statements = new java.util.ArrayList<String>();
@@ -47,6 +47,7 @@ class GraphConstraints implements ApplicationRunner {
 		statements.add("CREATE INDEX employee_tenant IF NOT EXISTS FOR (n:Employee) ON (n.tenantId)");
 		statements.add("CREATE INDEX payslip_line_component_version IF NOT EXISTS FOR (n:PayslipLine) ON (n.tenantId, n.componentCode, n.formulaVersion)");
 		statements.add("CREATE INDEX daily_attendance_employee_date IF NOT EXISTS FOR (n:DailyAttendance) ON (n.tenantId, n.employeeId, n.workDate)");
+		statements.add("CREATE INDEX punched_ts IF NOT EXISTS FOR ()-[r:PUNCHED]-() ON (r.ts)");
 		statements.add("CREATE INDEX pay_component_tenant_code IF NOT EXISTS FOR (n:PayComponent) ON (n.tenantId, n.code)");
 		statements.add("CREATE INDEX shift_slot_tenant_date IF NOT EXISTS FOR (n:ShiftSlot) ON (n.tenantId, n.date)");
 		STATEMENTS = List.copyOf(statements);

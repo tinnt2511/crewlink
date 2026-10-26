@@ -13,5 +13,8 @@ public final class PlatformPermissions {
 	/** Xem nhật ký truy vết request API. */
 	public static final String API_TRACE_READ = "API_TRACE_READ";
 
+	/** Xem danh mục job định kỳ, lịch chạy và lịch sử chạy. */
+	public static final String JOB_READ = "JOB_READ";
+
 	private PlatformPermissions() {}
 }

@@ -229,6 +229,17 @@ hoàn tất. Test `GraphSyncIntegrationTest` bắn 50 event và khẳng định 
 - Neo4j lỗi: gợi ý nhóm chỉ còn `POPULAR`, gợi ý sự kiện chỉ xếp theo giờ, người cùng tham dự rỗng (có log cảnh báo), không trả 503 vì đây là tiện ích phụ.
 - Test: `SocialGraphIntegrationTest` (projector, nhóm riêng tư không bị gợi ý, bù POPULAR, xếp sự kiện theo người quen, người cùng tham dự, huỷ sự kiện, đối soát sửa lệch).
 
+### 2i. Phát hiện chấm hộ / dùng chung thiết bị (issue #55)
+
+- **Mô hình:** `(:Employee)-[:PUNCHED {punchId, ts, method}]->(:Device)`, `(:Device)-[:SEEN_ON {punchId, ts}]->(:WifiBSSID)`, `(:Employee)-[:PUNCHED_AT {punchId, ts}]->(:Kiosk)`; `ts` là epoch millis. Dẫn xuất: `(:Employee)-[:CO_PUNCH {count, firstTs, lastTs}]->(:Employee)` (hai người chấm cùng thiết bị cách nhau < 60 giây), **dựng lại trọn bộ** mỗi lần phân tích nên không lệch số đếm.
+- **Đồng bộ:** `FraudProjector` nghe `attendance.PunchDeviceObserved` → `FraudGraphWriter.record` (MERGE theo `punchId`, idempotent). Chỉ log có `deviceId` mới vào đồ thị.
+- **Job** `FraudDetectionService.nightly` 03:00 (`crewlink.graph.fraud.cron`), tuần tự từng công ty, cửa sổ `crewlink.graph.fraud.window-days` (7), ngưỡng cặp `crewlink.graph.fraud.min-pair-count` (3), giữ cạnh `crewlink.graph.fraud.retention-days` (35, ít nhất bằng cửa sổ). Ba tín hiệu → nghi vấn Postgres qua `attendance.FraudSuspectSink`: `SHARED_DEVICE` (thiết bị > 1 nhân viên; điểm = số người × số lần chấm), `CO_PUNCH_PAIR` (≥ ngưỡng lần; điểm = 2 × số lần), `CO_PUNCH_CLUSTER` (thành phần liên thông ≥ 3 người của đồ thị cặp đạt ngưỡng; điểm = kích thước cụm × tổng tần suất). Mỗi nghi vấn có `evidence`: thiết bị, `tsA/tsB`, độ lệch giây, số lần (tối đa 5 mẫu/cặp).
+- **Thuật toán:** `FraudAnalyzer` (thuần, có `FraudAnalyzerTest`) làm gom cặp + Weakly Connected Components bằng union-find trong ứng dụng. **Chưa dùng GDS/Louvain** vì image `neo4j:5-community` không có GDS; cụm liên thông đã đủ để giao HR, Louvain chỉ cần khi muốn tách cụm lớn thành nhóm con.
+- **Endpoint:** `POST /api/graph/tenants/{t}/fraud/detect` (`GRAPH_FRAUD_DETECT`, ADMIN/HR, COMPANY) chạy tay, trả `{sharedDevices, pairs, clusters, coPunchEdges, newSuspects}`. Kết quả xem ở `/api/attendance/tenants/{t}/fraud-suspects`.
+- **Index/constraint:** `Device`, `WifiBSSID`, `Kiosk` có unique `(tenantId, id)`; index quan hệ `PUNCHED(ts)`.
+- **Test:** `FraudAnalyzerTest` (không cần Docker) và `FraudGraphIntegrationTest` (10 cặp chấm hộ + 1 cụm 3 người + nhân viên bình thường cài sẵn, yêu cầu bắt ≥ 9/10 cặp; quyền 401/403/400/404/409).
+- **Chưa kiểm chứng:** mốc "≤ 5 phút cho 5.000 NV × 30 ngày" chưa đo (cần dữ liệu lớn trên Neo4j thật). Truy vấn cặp là O(k²) theo số lần chấm trên mỗi thiết bị trong cửa sổ, có cắt theo `ts`/index; nếu một thiết bị có hàng nghìn lần chấm cần chia cửa sổ.
+
 ### 3. Cơ Chế Idempotent & Sequence Guard (Bảo Đảm Thứ Tự):
 Mỗi câu lệnh Cypher `MERGE` đều sử dụng guard `at`:
 ```cypher

@@ -23,6 +23,7 @@ public final class AuditEntityTypes {
 	public static final String ATTENDANCE_KIOSK = "ATTENDANCE_KIOSK";
 	public static final String ATTENDANCE_REVIEW = "ATTENDANCE_REVIEW";
 	public static final String ATTENDANCE_SITE_WIFI = "ATTENDANCE_SITE_WIFI";
+	public static final String ATTENDANCE_FRAUD_SUSPECT = "ATTENDANCE_FRAUD_SUSPECT";
 	public static final String PAYROLL_COMPONENT = "PAYROLL_COMPONENT";
 	public static final String PAYROLL_RUN = "PAYROLL_RUN";
 	public static final String ZK_DEVICE = "ZK_DEVICE";
