@@ -56,15 +56,17 @@ class ContentQueries {
 
 	record BlogFilter(UUID categoryId, String tagSlug, String query, UUID before) {}
 
-	/** Blog đã xuất bản, mới xuất bản trước. */
-	List<UUID> publishedBlogs(UUID tenantId, ContentAccess.Viewer viewer, BlogFilter filter, int limit) {
-		var params = new MapSqlParameterSource().addValue("tenantId", tenantId).addValue("me", viewer.userId()).addValue("limit", limit);
+	/**
+	 * Blog đã xuất bản, mới xuất bản trước. Thành viên công ty thấy mọi bài (COMPANY và PUBLIC); {@code publicOnly}
+	 * cho trang công khai của người ngoài.
+	 */
+	List<UUID> publishedBlogs(UUID tenantId, BlogFilter filter, boolean publicOnly, int limit) {
+		var params = new MapSqlParameterSource().addValue("tenantId", tenantId).addValue("limit", limit);
 		StringBuilder sql = new StringBuilder("""
 				SELECT b.id FROM blogs b
 				WHERE b.tenant_id = :tenantId AND b.deleted_at IS NULL AND b.status = 'PUBLISHED'
 				""");
-		sql.append("  AND (b.author_user_id = :me OR b.visibility = 'COMPANY' OR (b.visibility = 'GROUP' AND ")
-				.append(groupClause("b", viewer, params)).append("))\n");
+		if (publicOnly) sql.append("  AND b.visibility = 'PUBLIC'\n");
 		if (filter.categoryId() != null) {
 			sql.append("  AND b.category_id = :categoryId\n");
 			params.addValue("categoryId", filter.categoryId());

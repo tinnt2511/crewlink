@@ -77,7 +77,7 @@ class BlogService {
 					.orElseThrow(() -> new IllegalArgumentException("Tham số before không hợp lệ"));
 		}
 		var filter = new ContentQueries.BlogFilter(categoryId, TagService.filterSlug(tag), ContentSupport.trimToNull(query), beforeId);
-		List<UUID> ids = queries.publishedBlogs(tenantId, viewer, filter, size + 1);
+		List<UUID> ids = queries.publishedBlogs(tenantId, filter, false, size + 1);
 		boolean hasMore = ids.size() > size;
 		List<Blog> page = load(hasMore ? ids.subList(0, size) : ids);
 		return new BlogPage(summaries(viewer.userId(), page), hasMore ? page.get(page.size() - 1).getId() : null);
@@ -129,11 +129,48 @@ class BlogService {
 		return openForReading(viewer, requireReadable(viewer, blog));
 	}
 
+	/**
+	 * Trang blog công khai cho người ngoài: không cần đăng nhập, chỉ bài PUBLIC đã xuất bản. Cursor phải là bài
+	 * công khai để không dò được bài nội bộ qua tham số before.
+	 */
+	@Transactional(readOnly = true)
+	BlogPage publicList(UUID tenantId, UUID beforeId, Integer limit, UUID categoryId, String tag, String query) {
+		int size = ContentSupport.pageSize(limit, MAX_PAGE_SIZE);
+		if (beforeId != null) {
+			blogs.findById(beforeId).filter(b -> b.getTenantId().equals(tenantId) && b.getPublishedAt() != null
+					&& b.getVisibility() == BlogVisibility.PUBLIC)
+					.orElseThrow(() -> new IllegalArgumentException("Tham số before không hợp lệ"));
+		}
+		var filter = new ContentQueries.BlogFilter(categoryId, TagService.filterSlug(tag), ContentSupport.trimToNull(query), beforeId);
+		List<UUID> ids = queries.publishedBlogs(tenantId, filter, true, size + 1);
+		boolean hasMore = ids.size() > size;
+		List<Blog> page = load(hasMore ? ids.subList(0, size) : ids);
+		return new BlogPage(summaries(null, page), hasMore ? page.get(page.size() - 1).getId() : null);
+	}
+
+	@Transactional
+	BlogView publicGet(UUID tenantId, UUID blogId) {
+		return openPublicly(requireBlog(tenantId, blogId));
+	}
+
+	@Transactional
+	BlogView publicGetBySlug(UUID tenantId, String slug) {
+		return openPublicly(blogs.findByTenantIdAndSlugAndDeletedAtIsNull(tenantId, slug)
+				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy blog")));
+	}
+
+	/** Storage tự kiểm lại qua {@link BlogFilePolicy} nên link chỉ ký được cho ảnh của bài công khai. */
+	@Transactional(readOnly = true)
+	FileLink publicMediaLink(UUID tenantId, UUID blogId, UUID mediaId) {
+		requirePublic(requireBlog(tenantId, blogId));
+		return signedLink(blogId, mediaId);
+	}
+
 	@Transactional
 	BlogView create(UUID tenantId, BlogRequest request) {
 		var viewer = access.viewer(PostPermissions.BLOG_CREATE, PostPermissions.BLOG_MANAGE, tenantId);
 		Blog blog = new Blog(tenantId, viewer.userId(), uniqueSlug(tenantId, request.title(), null));
-		apply(tenantId, blog, request, viewer, Set.of());
+		apply(tenantId, blog, request, Set.of());
 		blogs.saveAndFlush(blog);
 		syncTags(blog.getId(), tags.resolve(tenantId, request.tags()));
 		audit.record(tenantId, AuditEntityTypes.BLOG, blog.getId(), AuditActions.CREATED, Set.of("title", "body", "visibility"));
@@ -160,7 +197,7 @@ class BlogService {
 			default -> { }
 		}
 		boolean titleChanged = !request.title().strip().equals(blog.getTitle());
-		apply(tenantId, blog, request, viewer, mediaIds(blog.getId()));
+		apply(tenantId, blog, request, mediaIds(blog.getId()));
 		if (titleChanged && blog.getPublishedAt() == null) blog.reslug(uniqueSlug(tenantId, blog.getTitle(), blog));
 		syncTags(blog.getId(), tags.resolve(tenantId, request.tags()));
 		if (blog.getStatus() == BlogStatus.PUBLISHED) snapshot(blog, viewer.userId());
@@ -291,6 +328,10 @@ class BlogService {
 	FileLink mediaLink(UUID tenantId, UUID blogId, UUID mediaId) {
 		var viewer = access.viewer(PostPermissions.BLOG_READ, PostPermissions.BLOG_MANAGE, tenantId);
 		requireReadable(viewer, requireBlog(tenantId, blogId));
+		return signedLink(blogId, mediaId);
+	}
+
+	private FileLink signedLink(UUID blogId, UUID mediaId) {
 		BlogMedia item = media.findByIdAndBlogId(mediaId, blogId).orElseThrow(() -> new NoSuchElementException("Không tìm thấy ảnh trong blog"));
 		// Tính hạn trước khi ký để hạn báo cho client không muộn hơn hạn thật của chữ ký.
 		Instant expiresAt = Instant.now().plus(FILE_LINK_TTL);
@@ -348,10 +389,22 @@ class BlogService {
 		return view(viewer.userId(), blog, canSeeHistory(blog, viewer.userId()));
 	}
 
+	/** Người ngoài không có danh tính nên mọi lượt mở đều tính; không trả lần duyệt cuối vì đó là thông tin nội bộ. */
+	private BlogView openPublicly(Blog blog) {
+		requirePublic(blog);
+		if (blog.getStatus() == BlogStatus.PUBLISHED) blogs.addView(blog.getId());
+		return view(null, blog, false);
+	}
+
+	/** Bài nội bộ trả 404 như không tồn tại, để người ngoài không biết công ty có bài đó. */
+	private static Blog requirePublic(Blog blog) {
+		if (!blog.isPubliclyReadable()) throw new NoSuchElementException("Không tìm thấy blog");
+		return blog;
+	}
+
 	/** Validate và ghi nội dung; ảnh nhúng/ảnh bìa phải là ảnh đã tải lên chính blog này. */
-	private void apply(UUID tenantId, Blog blog, BlogRequest request, ContentAccess.Viewer viewer, Set<UUID> ownMedia) {
-		Visibility visibility = request.visibility() == null ? Visibility.COMPANY : request.visibility();
-		access.validateTarget(tenantId, visibility, request.groupId(), viewer);
+	private void apply(UUID tenantId, Blog blog, BlogRequest request, Set<UUID> ownMedia) {
+		BlogVisibility visibility = request.visibility() == null ? BlogVisibility.COMPANY : request.visibility();
 		if (request.categoryId() != null && !Objects.equals(request.categoryId(), blog.getCategoryId())) {
 			BlogCategory category = categories.findByIdAndTenantId(request.categoryId(), tenantId)
 					.orElseThrow(() -> new IllegalArgumentException("Chuyên mục không thuộc công ty"));
@@ -364,7 +417,7 @@ class BlogService {
 		if (request.coverMediaId() != null && !ownMedia.contains(request.coverMediaId()))
 			throw new IllegalArgumentException("Ảnh bìa phải là ảnh đã tải lên blog này");
 		blog.edit(request.title().strip(), ContentSupport.trimToNull(request.summary()), bodyJson, rendered.html(),
-				rendered.readingTimeMin(), request.categoryId(), request.coverMediaId(), visibility, request.groupId());
+				rendered.readingTimeMin(), request.categoryId(), request.coverMediaId(), visibility);
 	}
 
 	/** Slug sinh từ tiêu đề, trùng thì thêm hậu tố số (-2, -3...); bài giữ nguyên slug nếu vẫn khớp gốc mới. */

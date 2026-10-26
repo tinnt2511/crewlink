@@ -11,7 +11,7 @@ import tools.jackson.databind.JsonNode;
 /** {@code body} là tài liệu ProseMirror/TipTap ({@code type = doc}); server tự sinh HTML, không nhận HTML từ client. */
 record BlogRequest(@NotBlank @Size(max = Blog.MAX_TITLE_LENGTH) String title,
 		@Size(max = Blog.MAX_SUMMARY_LENGTH) String summary, @NotNull JsonNode body, UUID categoryId, UUID coverMediaId,
-		Visibility visibility, UUID groupId,
+		BlogVisibility visibility,
 		@Size(max = TagService.MAX_PER_ITEM) List<@NotBlank @Size(max = Tag.MAX_NAME_LENGTH) String> tags) {}
 
 record ApproveRequest(@Size(max = BlogReview.MAX_COMMENT_LENGTH) String comment) {}
@@ -30,7 +30,7 @@ record RevisionView(UUID id, int versionNo, String title, String summary, JsonNo
 
 /** Dòng danh sách: không kèm nội dung để trang danh sách nhẹ. */
 record BlogSummaryView(UUID id, UUID tenantId, AuthorView author, String title, String slug, String summary,
-		UUID coverMediaId, CategoryView category, List<TagView> tags, Visibility visibility, UUID groupId, BlogStatus status,
+		UUID coverMediaId, CategoryView category, List<TagView> tags, BlogVisibility visibility, BlogStatus status,
 		int readingTimeMin, long viewCount, long commentCount, ReactionSummary reactions, Instant submittedAt,
 		Instant publishedAt, Instant createdAt) {}
 
@@ -40,7 +40,7 @@ record BlogSummaryView(UUID id, UUID tenantId, AuthorView author, String title, 
  */
 record BlogView(UUID id, UUID tenantId, AuthorView author, String title, String slug, String summary, JsonNode body,
 		String bodyHtml, UUID coverMediaId, List<BlogMediaView> media, CategoryView category, List<TagView> tags,
-		Visibility visibility, UUID groupId, BlogStatus status, int readingTimeMin, long viewCount, long commentCount,
+		BlogVisibility visibility, BlogStatus status, int readingTimeMin, long viewCount, long commentCount,
 		ReactionSummary reactions, ReviewView lastReview, Instant submittedAt, Instant publishedAt, Instant archivedAt,
 		Instant createdAt, Instant updatedAt) {}
 

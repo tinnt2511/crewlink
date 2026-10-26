@@ -27,6 +27,8 @@ public class SecurityConfig {
 			"/iclock/**",
 			// Màn hình kiosk QR tự xác thực bằng X-Kiosk-Key (chỉ lưu bản băm).
 			"/api/kiosk/**",
+			// Blog PUBLIC cho người ngoài đọc; BlogService chỉ trả bài PUBLIC đã xuất bản, còn lại 404.
+			"/api/public/blogs/**",
 			// Handshake WebSocket của chat: trình duyệt không gắn được header Authorization khi mở
 			// WebSocket, nên JWT được kiểm tra ở khung STOMP CONNECT (ChatStompAuthInterceptor).
 			"/ws", "/ws/**",

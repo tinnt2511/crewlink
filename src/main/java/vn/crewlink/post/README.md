@@ -3,7 +3,7 @@
 Module sở hữu nội dung do nhân viên tạo, theo tài liệu *Thiết kế chi tiết Module Posts & Blogs (ADR-001 → ADR-010, ERD)*:
 
 - **Posts**: bài ngắn trên bảng tin, văn bản thuần kèm mention, ảnh/tệp, tag; đăng ngay không duyệt; moderator ẩn, gỡ, ghim.
-- **Blogs**: bài dài rich-text (JSON ProseMirror/TipTap), tiêu đề, slug, tóm tắt, ảnh bìa, chuyên mục, tag; có quy trình duyệt trước khi xuất bản, lưu revision và lịch sử duyệt.
+- **Blogs**: bài dài rich-text (JSON ProseMirror/TipTap), tiêu đề, slug, tóm tắt, ảnh bìa, chuyên mục, tag; có quy trình duyệt trước khi xuất bản, lưu revision và lịch sử duyệt. Hai phạm vi: `COMPANY` (nội bộ) và `PUBLIC` (người ngoài đọc không cần đăng nhập).
 - **Dùng chung**: tag, bình luận một cấp và cảm xúc (LIKE/LOVE/HAHA/WOW/SAD/ANGRY) theo tham chiếu đa hình `(target_type, target_id)`.
 
 PostgreSQL là nguồn sự thật; module không có read model đồ thị và chưa phát domain event (xem "Ghi chú so với ADR").
@@ -23,6 +23,7 @@ Phụ thuộc (`package-info.java`): `platform`, `iam` (`DataScopeService`, `Use
 | ADR-009 mã `post.update.own`… | `POST_UPDATE_OWN`… (UPPER_SNAKE theo repo); ".any" không có mã riêng mà đi qua `POST_MODERATE`/`BLOG_MANAGE`; thêm `CONTENT_INTERACT` cho bình luận/cảm xúc | ADR để phần bình luận/cảm xúc cho module khác nên không có mã quyền tương ứng |
 | ERD bảng nối PK ghép | Bảng nối vẫn có `id` UUIDv7 (`BaseEntity`) + `UNIQUE` cặp khoá | Quy ước repo: mọi entity extend `BaseEntity` |
 | — (bổ sung) | `tenant_id` trên mọi bảng gốc; tag/chuyên mục/slug riêng từng công ty | Hệ thống nhiều công ty |
+| ADR-002 visibility `COMPANY`/`GROUP`/`PRIVATE` cho cả post và blog | Blog chỉ còn `COMPANY`/`PUBLIC` (`BlogVisibility`, V66 bỏ cột `blogs.group_id`); post giữ nguyên | Yêu cầu nghiệp vụ: blog là kênh truyền thông của công ty — hoặc nội bộ, hoặc công khai ra ngoài |
 | — (bổ sung) | Blog: rút bài khỏi hàng chờ (`withdraw`), người duyệt không tự duyệt bài mình, sửa bài đã xuất bản cần `BLOG_PUBLISH` | Tránh duyệt một bản khác bản đã đọc; tránh tự duyệt; giữ kiểm duyệt cho bài đang hiển thị |
 | Giả định #5 (chưa có hẹn giờ/bookmark) | Chưa làm | Đúng phạm vi tài liệu |
 
@@ -33,8 +34,9 @@ Phụ thuộc (`package-info.java`): `platform`, `iam` (`DataScopeService`, `Use
 ### Thành viên và phạm vi hiển thị
 
 - **Thành viên công ty**: có permission tương ứng và hoặc có phạm vi `COMPANY` trên tenant (scope null = mọi tenant), hoặc là nhân viên của tenant. Người ngoài công ty nhận `403`; nội dung của công ty khác truy cập qua tenant của mình nhận `404`.
-- **Visibility** (`COMPANY` mặc định, `GROUP`, `PRIVATE`): `GROUP` bắt buộc `groupId` là đơn vị của công ty, loại khác không được kèm `groupId` (CHECK ở DB). Người đăng bài `GROUP` phải thuộc đơn vị đó (hoặc là người kiểm duyệt).
+- **Visibility của post** (`COMPANY` mặc định, `GROUP`, `PRIVATE`): `GROUP` bắt buộc `groupId` là đơn vị của công ty, loại khác không được kèm `groupId` (CHECK ở DB). Người đăng bài `GROUP` phải thuộc đơn vị đó (hoặc là người kiểm duyệt).
 - **Ai thấy gì**: tác giả và người kiểm duyệt (`POST_MODERATE` cho post, `BLOG_MANAGE` cho blog, phạm vi `COMPANY`) thấy mọi bài khi mở trực tiếp; người khác thấy `COMPANY`, `GROUP` của đơn vị mình/đơn vị cha. Không được xem thì `404` (không lộ sự tồn tại). Bảng tin không trộn bài `PRIVATE` của người khác kể cả với người kiểm duyệt; bài `GROUP` hiện trên bảng tin của người kiểm duyệt.
+- **Visibility của blog** (`COMPANY` mặc định, `PUBLIC`; gửi `GROUP`/`PRIVATE` → `400`): bài đã xuất bản/lưu trữ thì mọi thành viên công ty đều thấy cả hai loại. `PUBLIC` thêm người ngoài đọc qua `/api/public/blogs/...` không cần JWT — chỉ bài `PUBLISHED` (danh sách) hoặc `PUBLISHED`/`ARCHIVED` (mở bằng id/slug); bài `COMPANY`, bản nháp, chờ duyệt → `404` như không tồn tại. Đổi visibility là sửa bài (bài đã xuất bản cần `BLOG_PUBLISH`); chuyển `PUBLIC → COMPANY` thì người ngoài mất quyền đọc ngay.
 
 ### Posts
 
@@ -61,11 +63,11 @@ DRAFT/REJECTED/PENDING_REVIEW ──publish (BLOG_PUBLISH, bài của mình)─�
 - `publish` (`BLOG_PUBLISH`): bỏ qua duyệt, chỉ cho bài của chính mình. `published_at` giữ lần xuất bản đầu.
 - `archive`: tác giả hoặc `BLOG_MANAGE`, chỉ từ `PUBLISHED`. Bài lưu trữ rời danh sách nhưng vẫn mở được, không nhận tương tác mới.
 - `delete`: tác giả (`BLOG_DELETE_OWN`) hoặc `BLOG_MANAGE`, xoá mềm.
-- Ai đọc được: bài `PUBLISHED`/`ARCHIVED` theo visibility; `DRAFT`/`REJECTED` chỉ tác giả và `BLOG_MANAGE`; `PENDING_REVIEW` thêm người có `BLOG_REVIEW`. Lịch sử revision/review chỉ tác giả, người duyệt, người quản lý.
+- Ai đọc được: bài `PUBLISHED`/`ARCHIVED` mọi thành viên công ty (thêm người ngoài nếu `PUBLIC`); `DRAFT`/`REJECTED` chỉ tác giả và `BLOG_MANAGE`; `PENDING_REVIEW` thêm người có `BLOG_REVIEW`. Lịch sử revision/review chỉ tác giả, người duyệt, người quản lý.
 - **Slug** (ADR-010): sinh từ tiêu đề (bỏ dấu, `đ → d`), trùng thì thêm `-2`, `-3`…, duy nhất trong công ty (kể cả bài đã xoá). Chỉ đổi theo tiêu đề khi bài **chưa từng xuất bản** để link đã chia sẻ không chết.
 - **Nội dung** (ADR-003): `body` là JSON `{"type":"doc", ...}` ≤ 512 KB, sâu ≤ 32 cấp. Node hỗ trợ: `paragraph`, `heading` (level 1–6), `blockquote`, `bulletList`, `orderedList` (`start`), `listItem`, `codeBlock` (`language` a-z0-9+#-), `hardBreak`, `horizontalRule`, `image` (`mediaId`, `alt`), `text`. Mark: `bold`, `italic`, `underline`, `strike`, `code`, `link` (chỉ `http`/`https`/`mailto`, thêm `rel="noopener noreferrer nofollow" target="_blank"`). `readingTimeMin` = ⌈số từ / 200⌉, tối thiểu 1.
-- **Ảnh blog**: chỉ ảnh, ≤ 10 MB, tối đa 30/blog, `owner_module = 'BLOG'`. `coverMediaId` và mọi `image.mediaId` phải là ảnh đã tải lên chính blog đó (`400`). Tải ảnh trước rồi cập nhật nội dung.
-- **Lượt xem**: tăng nguyên tử khi người khác tác giả mở bài `PUBLISHED`; số trả về là trước lượt xem đó.
+- **Ảnh blog**: chỉ ảnh, ≤ 10 MB, tối đa 30/blog, `owner_module = 'BLOG'`. `BlogFilePolicy` cho ký signed URL không cần đăng nhập khi blog đọc công khai được; ảnh vẫn lưu `PRIVATE_SIGNED`. `coverMediaId` và mọi `image.mediaId` phải là ảnh đã tải lên chính blog đó (`400`). Tải ảnh trước rồi cập nhật nội dung.
+- **Lượt xem**: tăng nguyên tử khi người khác tác giả mở bài `PUBLISHED` (người đọc công khai không có danh tính nên mọi lượt mở đều tính); số trả về là trước lượt xem đó.
 - **Chuyên mục** (`BLOG_MANAGE`): tên duy nhất theo slug trong công ty (`409`); tắt (`active = false`) thay vì xoá — blog cũ giữ chuyên mục, blog mới không chọn được (`400`).
 
 ### Bình luận & cảm xúc (dùng chung post/blog)
@@ -109,7 +111,7 @@ DRAFT/REJECTED/PENDING_REVIEW ──publish (BLOG_PUBLISH, bài của mình)─�
 
 ## Database
 
-Migration `V65__create_post_schema.sql` (tất cả entity extend `BaseEntity`, id UUIDv7):
+Migration `V65__create_post_schema.sql` (tất cả entity extend `BaseEntity`, id UUIDv7) và `V66__blog_visibility_company_public.sql` (blog bỏ `group_id`, visibility chỉ `COMPANY`/`PUBLIC`, bài `GROUP`/`PRIVATE` cũ chuyển về `COMPANY` — không bao giờ tự thành `PUBLIC`; thêm index `ix_blogs_public`):
 
 | Bảng | Nội dung chính | Ràng buộc / index |
 | :--- | :--- | :--- |
@@ -119,7 +121,7 @@ Migration `V65__create_post_schema.sql` (tất cả entity extend `BaseEntity`, 
 | `tags` | `tenant_id`, `name`, `slug` | `UNIQUE (tenant_id, slug)` |
 | `post_tags` / `blog_tags` | `post_id`/`blog_id`, `tag_id` | `UNIQUE` cặp, index theo `tag_id` |
 | `blog_categories` | `tenant_id`, `name`, `slug`, `sort_order`, `active` | `UNIQUE (tenant_id, slug)` |
-| `blogs` | `tenant_id`, `author_user_id`, `group_id`, `category_id`, `title`, `slug`, `summary`, `body_json` (jsonb), `body_html`, `cover_media_id` → `blog_media`, `visibility`, `status`, `reading_time_min`, `view_count`, `comment_count`, `reaction_count`, `submitted_at`, `published_at`, `archived_at`, `deleted_at/by` | `UNIQUE (tenant_id, slug)`; `status = 'PUBLISHED' ⇒ published_at IS NOT NULL`; `ARCHIVED ⇔ archived_at`; CHECK group như posts. Index `(tenant_id, published_at DESC, id DESC)`, `(category_id, published_at DESC)`, tác giả, hàng chờ `(tenant_id, submitted_at)`, GIN full-text `to_tsvector('simple', title \|\| ' ' \|\| coalesce(summary, ''))` |
+| `blogs` | `tenant_id`, `author_user_id`, `category_id`, `title`, `slug`, `summary`, `body_json` (jsonb), `body_html`, `cover_media_id` → `blog_media`, `visibility`, `status`, `reading_time_min`, `view_count`, `comment_count`, `reaction_count`, `submitted_at`, `published_at`, `archived_at`, `deleted_at/by` | `UNIQUE (tenant_id, slug)`; `status = 'PUBLISHED' ⇒ published_at IS NOT NULL`; `ARCHIVED ⇔ archived_at`; `visibility IN ('COMPANY', 'PUBLIC')`. Index `(tenant_id, published_at DESC, id DESC)` (thêm bản lọc `visibility = 'PUBLIC'` cho trang công khai), `(category_id, published_at DESC)`, tác giả, hàng chờ `(tenant_id, submitted_at)`, GIN full-text `to_tsvector('simple', title \|\| ' ' \|\| coalesce(summary, ''))` |
 | `blog_media` | `blog_id`, `file_id` → `stored_files`, `file_name`, `content_type`, `size_bytes` | `UNIQUE (blog_id, file_id)` |
 | `blog_revisions` | `blog_id`, `version_no`, `title`, `summary`, `body_json`, `created_by` | `UNIQUE (blog_id, version_no)`; bất biến |
 | `blog_reviews` | `blog_id`, `revision_id`, `reviewer_id`, `decision` (`APPROVED`/`REJECTED`), `comment` | từ chối phải có `comment` |
@@ -130,7 +132,7 @@ Phân trang (ADR-008) luôn theo cursor cặp `(thời điểm, id)` để khôn
 
 ## REST API
 
-Mọi endpoint cần JWT; `@PreAuthorize` kiểm permission, còn quyền theo dữ liệu (thành viên công ty, visibility, tác giả, người kiểm duyệt) kiểm trong service qua `ContentAccess`.
+Mọi endpoint cần JWT trừ blog công khai (`/api/public/blogs/**`, khai báo trong `PUBLIC_PATHS` của `SecurityConfig`); `@PreAuthorize` kiểm permission, còn quyền theo dữ liệu (thành viên công ty, visibility, tác giả, người kiểm duyệt) kiểm trong service qua `ContentAccess`.
 
 ### Posts — base `/api/posts/tenants/{tenantId}`
 
@@ -166,7 +168,7 @@ Mọi endpoint cần JWT; `@PreAuthorize` kiểm permission, còn quyền theo d
 | GET | `/blogs/review-queue` | `BLOG_REVIEW` | `after`, `limit` (1..100) → `ReviewQueuePage {items, nextAfter}`, gửi trước lên trước |
 | GET | `/blogs/{blogId}` | `BLOG_READ` | → `BlogView` (tăng lượt xem) |
 | GET | `/blogs/by-slug/{slug}` | `BLOG_READ` | → `BlogView` |
-| POST | `/blogs` | `BLOG_CREATE` | `BlogRequest {title, summary?, body, categoryId?, coverMediaId?, visibility?, groupId?, tags?}` → `201 BlogView` (`DRAFT`) |
+| POST | `/blogs` | `BLOG_CREATE` | `BlogRequest {title, summary?, body, categoryId?, coverMediaId?, visibility? (COMPANY \| PUBLIC), tags?}` → `201 BlogView` (`DRAFT`) |
 | PUT | `/blogs/{blogId}` | `BLOG_UPDATE_OWN` (tác giả) | `BlogRequest` → `BlogView` |
 | DELETE | `/blogs/{blogId}` | `BLOG_DELETE_OWN` (tác giả) / `BLOG_MANAGE` | → `204` |
 | POST | `/blogs/{blogId}/submit` · `/withdraw` | `BLOG_UPDATE_OWN` (tác giả) | → `BlogView` |
@@ -183,11 +185,21 @@ Mọi endpoint cần JWT; `@PreAuthorize` kiểm permission, còn quyền theo d
 | POST | `/categories` | `BLOG_MANAGE` | `CategoryRequest {name, sortOrder?, active?}` → `201 CategoryView` |
 | PUT | `/categories/{categoryId}` | `BLOG_MANAGE` | `CategoryRequest` → `CategoryView` |
 
+### Blog công khai — base `/api/public/blogs/tenants/{tenantId}` (không cần JWT, `PublicBlogController`)
+
+| Method | Path | Quyền | Body / tham số → kết quả |
+| :--- | :--- | :--- | :--- |
+| GET | `/blogs` | — | như `/blogs` nội bộ nhưng chỉ bài `PUBLIC` đã xuất bản; `before` phải là bài công khai (`400` nếu không, để không dò được bài nội bộ) → `BlogPage` |
+| GET | `/blogs/{blogId}` · `/blogs/by-slug/{slug}` | — | → `BlogView` (`lastReview = null`, `reactions.myReaction = null`, tăng lượt xem); không công khai → `404` |
+| GET | `/blogs/{blogId}/media/{mediaId}/url` | — | → `FileLink` signed URL 10 phút |
+
+Chỉ có thao tác đọc: bình luận/cảm xúc vẫn qua API nội bộ và cần đăng nhập.
+
 ### DTO chính
 
 - `PostView {id, tenantId, author {id, fullName, avatarUrl}, content, visibility, groupId, status, tags [TagView], mentions [AuthorView], media [PostMediaView], commentCount, reactions ReactionSummary, pinned, pinnedAt, edited, editedAt, hiddenReason, createdAt}`. `author` cố ý không có phone/email.
 - `PostMediaView {id, kind, fileName, contentType, sizeBytes, sortOrder}` — không có `fileId`.
-- `BlogSummaryView {id, tenantId, author, title, slug, summary, coverMediaId, category, tags, visibility, groupId, status, readingTimeMin, viewCount, commentCount, reactions, submittedAt, publishedAt, createdAt}`.
+- `BlogSummaryView {id, tenantId, author, title, slug, summary, coverMediaId, category, tags, visibility (COMPANY | PUBLIC), status, readingTimeMin, viewCount, commentCount, reactions, submittedAt, publishedAt, createdAt}`.
 - `BlogView` = các trường trên + `body` (JSON gốc), `bodyHtml`, `media [BlogMediaView]`, `lastReview` (chỉ tác giả/người duyệt/quản lý), `archivedAt`, `updatedAt`.
 - `ReactionSummary {total, byType {LIKE: n, ...}, myReaction}`; `CommentView {id, targetType, targetId, author, content, editedAt, createdAt}`.
 
@@ -197,7 +209,7 @@ Lỗi trả `ProblemDetail`: `400` input sai (nội dung rỗng/quá dài, visib
 
 - `ContentTextRulesTest` (unit, không cần Docker): slug tiếng Việt, mention, renderer (escape, danh sách trắng, link không an toàn, lồng quá sâu, thời gian đọc).
 - `PostIntegrationTest` (Testcontainers, JWT thật, seed bằng `JdbcTemplate` qua `ContentTestSupport`): đăng bài kèm tag/mention, sửa chỉ tác giả, cảm xúc idempotent và đổi loại, counter trong DB, bình luận phân trang/sửa/xoá, lọc theo tag/tác giả, gợi ý tag; phân trang `before`, tách công ty, ghim/giới hạn ghim, ẩn/bỏ ẩn kèm lý do, gỡ bài, audit; visibility GROUP theo cây đơn vị và PRIVATE; tệp `PRIVATE_SIGNED`, signed URL, giới hạn 10 tệp; `400`/`401`/`403`/`404`.
-- `BlogIntegrationTest`: nháp → gửi duyệt → từ chối (lý do) → sửa về nháp + đổi slug → gửi lại → duyệt đúng revision → đọc, lượt xem, tìm full-text/chuyên mục/tag, lịch sử, bình luận/cảm xúc, lưu trữ, audit; tự xuất bản, sửa bài đã xuất bản giữ slug, không tự duyệt, rút lại, quản lý gỡ bình luận/xoá bài, chuyên mục; HTML escape và từ chối node/link lạ, ảnh phải thuộc blog, signed URL sau khi xuất bản; `400`/`401`/`403`/`404`/`409`.
+- `BlogIntegrationTest`: nháp → gửi duyệt → từ chối (lý do) → sửa về nháp + đổi slug → gửi lại → duyệt đúng revision → đọc, lượt xem, tìm full-text/chuyên mục/tag, lịch sử, bình luận/cảm xúc, lưu trữ, audit; tự xuất bản, sửa bài đã xuất bản giữ slug, không tự duyệt, rút lại, quản lý gỡ bình luận/xoá bài, chuyên mục; HTML escape và từ chối node/link lạ, ảnh phải thuộc blog, signed URL sau khi xuất bản; blog `COMPANY` vs `PUBLIC` (thành viên thấy cả hai, người ngoài không token chỉ đọc bài `PUBLIC` đã xuất bản, bài nội bộ/nháp → `404`, cursor nội bộ → `400`, ảnh bài công khai ký link không cần đăng nhập, chuyển về `COMPANY` thì mất quyền đọc công khai); `GROUP`/`PRIVATE` cho blog → `400`; `400`/`401`/`403`/`404`/`409`.
 
 ```bash
 ./mvnw test -Dtest='PostIntegrationTest,BlogIntegrationTest,ContentTextRulesTest'   # riêng module

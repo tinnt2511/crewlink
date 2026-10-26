@@ -24,7 +24,10 @@ class ReactionStats {
 					.put((ReactionType) row[1], ((Number) row[2]).longValue());
 		}
 		Map<UUID, ReactionType> mine = new HashMap<>();
-		for (ContentReaction reaction : reactions.mine(type, me, ids)) mine.put(reaction.getTargetId(), reaction.getReactionType());
+		// Người đọc công khai không đăng nhập (me null) thì không có cảm xúc của mình.
+		if (me != null) {
+			for (ContentReaction reaction : reactions.mine(type, me, ids)) mine.put(reaction.getTargetId(), reaction.getReactionType());
+		}
 		totals.forEach((id, total) -> result.put(id, new ReactionSummary(total,
 				byType.getOrDefault(id, Map.of()), mine.get(id))));
 		return result;
