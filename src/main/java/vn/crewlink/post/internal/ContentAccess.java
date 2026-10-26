@@ -124,12 +124,12 @@ class ContentAccess {
 
 	/**
 	 * Bản nháp/bị từ chối chỉ tác giả và người quản lý blog thấy; bài chờ duyệt thêm người duyệt; bài đã xuất bản/lưu
-	 * trữ theo visibility.
+	 * trữ thì mọi thành viên công ty đều thấy — cả COMPANY lẫn PUBLIC, vì PUBLIC chỉ mở rộng thêm cho người ngoài.
 	 */
 	boolean canRead(Viewer viewer, Blog blog) {
 		if (blog.isAuthor(viewer.userId()) || viewer.moderator()) return true;
 		return switch (blog.getStatus()) {
-			case PUBLISHED, ARCHIVED -> viewer.canSee(blog.getVisibility(), blog.getGroupId(), blog.getAuthorUserId());
+			case PUBLISHED, ARCHIVED -> true;
 			case PENDING_REVIEW -> hasCompanyGrant(PostPermissions.BLOG_REVIEW, blog.getTenantId());
 			default -> false;
 		};

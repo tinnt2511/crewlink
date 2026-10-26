@@ -1,6 +1,7 @@
 package vn.crewlink.post;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.http.HttpMethod.DELETE;
 import static org.springframework.http.HttpMethod.GET;
 import static org.springframework.http.HttpMethod.POST;
@@ -230,6 +231,74 @@ class BlogIntegrationTest extends ContentTestSupport {
 	}
 
 	@Test
+	@SuppressWarnings("unchecked")
+	void companyBlogsStayInsideWhilePublicBlogsAreReadableWithoutLogin() {
+		// Bài nội bộ (mặc định COMPANY) đi qua duyệt; bài PUBLIC có ảnh bìa, tác giả tự xuất bản.
+		UUID internal = createBlog(anToken, "Lịch họp nội bộ");
+		send(POST, anToken, base() + "/blogs/" + internal + "/submit", null);
+		send(POST, hrToken, base() + "/blogs/" + internal + "/approve", null);
+		var request = blog("Tuyển dụng kỹ sư", null, List.of("Tuyển dụng"));
+		request.put("visibility", "PUBLIC");
+		var created = send(POST, hrToken, base() + "/blogs", request);
+		assertThat(created.getBody()).containsEntry("visibility", "PUBLIC").doesNotContainKey("groupId");
+		UUID open = UUID.fromString((String) created.getBody().get("id"));
+		UUID cover = UUID.fromString((String) upload(hrToken, base() + "/blogs/" + open + "/media", "bia.png", PNG).getBody().get("id"));
+		request.put("coverMediaId", cover.toString());
+		assertThat(send(PUT, hrToken, base() + "/blogs/" + open, request).getStatusCode()).isEqualTo(HttpStatus.OK);
+		send(POST, hrToken, base() + "/blogs/" + open + "/publish", null);
+		assertThat(jdbc.queryForObject("SELECT visibility FROM blogs WHERE id = ?", String.class, open)).isEqualTo("PUBLIC");
+
+		// Bản nháp PUBLIC chưa xuất bản thì người ngoài vẫn không thấy.
+		var draftRequest = blog("Nháp công khai", null, List.of());
+		draftRequest.put("visibility", "PUBLIC");
+		UUID publicDraft = UUID.fromString((String) send(POST, anToken, base() + "/blogs", draftRequest).getBody().get("id"));
+
+		// Thành viên công ty thấy cả hai loại.
+		assertThat((List<Map<String, Object>>) send(GET, binhToken, base() + "/blogs", null).getBody().get("items"))
+				.extracting(b -> b.get("id"), b -> b.get("visibility"))
+				.containsExactly(tuple(open.toString(), "PUBLIC"),
+						tuple(internal.toString(), "COMPANY"));
+		assertThat(send(GET, binhToken, base() + "/blogs/" + internal, null).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+		// Người ngoài, không token: chỉ bài PUBLIC đã xuất bản; bài nội bộ/bản nháp → 404 như không tồn tại.
+		var page = rest.getForEntity(publicBase() + "/blogs", Map.class);
+		assertThat(page.getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat((List<Map<String, Object>>) page.getBody().get("items")).extracting(b -> b.get("id")).containsExactly(open.toString());
+		assertThat((List<?>) rest.getForEntity(publicBase() + "/blogs?tag=tuyen-dung", Map.class).getBody().get("items")).hasSize(1);
+		var read = rest.getForEntity(publicBase() + "/blogs/" + open, Map.class);
+		assertThat(read.getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(read.getBody()).containsEntry("title", "Tuyển dụng kỹ sư").containsEntry("lastReview", null);
+		assertThat((Map<String, Object>) read.getBody().get("reactions")).containsEntry("myReaction", null);
+		assertThat(rest.getForEntity(publicBase() + "/blogs/by-slug/tuyen-dung-ky-su", Map.class).getBody()).containsEntry("id", open.toString());
+		assertThat(jdbc.queryForObject("SELECT view_count FROM blogs WHERE id = ?", Integer.class, open)).isEqualTo(2);
+		for (UUID hidden : List.of(internal, publicDraft, UUID.randomUUID())) {
+			assertThat(rest.getForEntity(publicBase() + "/blogs/" + hidden, Map.class).getStatusCode()).as("%s", hidden).isEqualTo(HttpStatus.NOT_FOUND);
+		}
+		assertThat(rest.getForEntity(publicBase() + "/blogs/by-slug/lich-hop-noi-bo", Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+		// Cursor là bài nội bộ → 400, không dò được bài nội bộ qua before; công ty khác không thấy bài công ty này.
+		assertThat(rest.getForEntity(publicBase() + "/blogs?before=" + internal, Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+		assertThat((List<?>) rest.getForEntity("/api/public/blogs/tenants/" + otherTenant + "/blogs", Map.class).getBody().get("items")).isEmpty();
+
+		// Ảnh của bài công khai ký link được không cần đăng nhập và tải đúng nội dung.
+		var link = rest.getForEntity(publicBase() + "/blogs/" + open + "/media/" + cover + "/url", Map.class);
+		assertThat(link.getStatusCode()).as("%s", link.getBody()).isEqualTo(HttpStatus.OK);
+		URI signed = URI.create((String) link.getBody().get("url"));
+		assertThat(rest.getForEntity(signed.getRawPath() + "?" + signed.getRawQuery(), byte[].class).getBody()).isEqualTo(PNG);
+		assertThat(rest.getForEntity(publicBase() + "/blogs/" + internal + "/media/" + cover + "/url", Map.class).getStatusCode())
+				.isEqualTo(HttpStatus.NOT_FOUND);
+
+		// Tương tác vẫn cần đăng nhập: endpoint ghi chỉ có ở API nội bộ.
+		assertThat(rest.postForEntity(base() + "/blogs/" + open + "/comments", Map.of("content", "Hay"), Map.class).getStatusCode())
+				.isEqualTo(HttpStatus.UNAUTHORIZED);
+
+		// Chuyển về COMPANY thì người ngoài mất quyền đọc ngay.
+		request.put("visibility", "COMPANY");
+		assertThat(send(PUT, hrToken, base() + "/blogs/" + open, request).getBody()).containsEntry("visibility", "COMPANY");
+		assertThat(rest.getForEntity(publicBase() + "/blogs/" + open, Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+		assertThat((List<?>) rest.getForEntity(publicBase() + "/blogs", Map.class).getBody().get("items")).isEmpty();
+	}
+
+	@Test
 	void rejectsMissingTokenBadInputForeignCompanyAndMissingPermission() {
 		UUID id = createBlog(anToken, "Bài gốc");
 		// 401
@@ -242,6 +311,12 @@ class BlogIntegrationTest extends ContentTestSupport {
 		assertThat(send(POST, anToken, base() + "/blogs", blog("x", UUID.randomUUID(), List.of())).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 		assertThat(send(GET, anToken, base() + "/blogs?before=" + UUID.randomUUID(), null).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 		assertThat(send(GET, anToken, base() + "/blogs/mine?status=UNKNOWN", null).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+		// Blog chỉ còn COMPANY/PUBLIC; GROUP/PRIVATE chỉ dành cho post.
+		for (String visibility : List.of("GROUP", "PRIVATE")) {
+			var request = blog("x", null, List.of());
+			request.put("visibility", visibility);
+			assertThat(send(POST, anToken, base() + "/blogs", request).getStatusCode()).as(visibility).isEqualTo(HttpStatus.BAD_REQUEST);
+		}
 		// 403: thiếu permission, người công ty khác, người không phải tác giả.
 		assertThat(send(GET, noPermissionToken, base() + "/blogs", null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
 		assertThat(send(GET, outsiderToken, base() + "/blogs", null).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
@@ -265,7 +340,7 @@ class BlogIntegrationTest extends ContentTestSupport {
 		return UUID.fromString((String) response.getBody().get("id"));
 	}
 
-	private static Map<String, Object> blog(String title, UUID category, List<String> tags) {
+	private static HashMap<String, Object> blog(String title, UUID category, List<String> tags) {
 		Map<String, Object> body = doc(
 				Map.of("type", "heading", "attrs", Map.of("level", 2), "content", List.of(text("Giới thiệu"))),
 				Map.of("type", "paragraph", "content", List.of(text("Xin chào "),
@@ -293,5 +368,9 @@ class BlogIntegrationTest extends ContentTestSupport {
 
 	private String base() {
 		return "/api/blogs/tenants/" + tenant;
+	}
+
+	private String publicBase() {
+		return "/api/public/blogs/tenants/" + tenant;
 	}
 }

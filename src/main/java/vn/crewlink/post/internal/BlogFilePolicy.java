@@ -31,6 +31,8 @@ class BlogFilePolicy implements RecordFilePolicy {
 
 	@Override
 	public boolean canRead(UUID tenantId, UUID blogId) {
+		// Ảnh của bài công khai ai cũng ký link được, kể cả người không đăng nhập.
+		if (blogs.findByIdAndTenantIdAndDeletedAtIsNull(blogId, tenantId).filter(Blog::isPubliclyReadable).isPresent()) return true;
 		ContentAccess.Viewer viewer;
 		try {
 			viewer = access.viewer(PostPermissions.BLOG_READ, PostPermissions.BLOG_MANAGE, tenantId);

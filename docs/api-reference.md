@@ -359,8 +359,9 @@ Chi tiết payload ở [Chat README](../src/main/java/vn/crewlink/chat/README.md
 ## Posts & Blogs nội bộ
 
 Chỉ thành viên công ty (phạm vi `COMPANY` trên tenant hoặc nhân viên của tenant) dùng được; người ngoài công ty
-nhận `403`. Nội dung có `visibility` `COMPANY` / `GROUP` (đơn vị tổ chức, gồm cả đơn vị con) / `PRIVATE`; không được
-xem thì `404`. Bình luận và cảm xúc dùng chung cho post và blog, cần `CONTENT_INTERACT`. Chi tiết quy tắc, vòng đời
+nhận `403`. Post có `visibility` `COMPANY` / `GROUP` (đơn vị tổ chức, gồm cả đơn vị con) / `PRIVATE`; blog chỉ có
+`COMPANY` (mọi thành viên công ty) / `PUBLIC` (thêm người ngoài đọc không cần đăng nhập qua API công khai bên dưới).
+Không được xem thì `404`. Bình luận và cảm xúc dùng chung cho post và blog, cần `CONTENT_INTERACT`. Chi tiết quy tắc, vòng đời
 blog và DTO ở [Post README](../src/main/java/vn/crewlink/post/README.md).
 
 **Posts** — base path `/api/posts/tenants/{tenantId}`
@@ -393,7 +394,7 @@ blog và DTO ở [Post README](../src/main/java/vn/crewlink/post/README.md).
 | GET | `/blogs/mine` | `BLOG_CREATE` | `status?`, `before`, `limit` |
 | GET | `/blogs/review-queue` | `BLOG_REVIEW` | `after`, `limit` (1..100) |
 | GET | `/blogs/{blogId}` · `/blogs/by-slug/{slug}` | `BLOG_READ` | — |
-| POST | `/blogs` | `BLOG_CREATE` | `{title, summary?, body (JSON ProseMirror type=doc), categoryId?, coverMediaId?, visibility?, groupId?, tags?}` → `201` (`DRAFT`) |
+| POST | `/blogs` | `BLOG_CREATE` | `{title, summary?, body (JSON ProseMirror type=doc), categoryId?, coverMediaId?, visibility? (COMPANY mặc định \| PUBLIC), tags?}` → `201` (`DRAFT`) |
 | PUT | `/blogs/{blogId}` | `BLOG_UPDATE_OWN` | như trên — chỉ tác giả; bài đã xuất bản cần thêm `BLOG_PUBLISH` |
 | DELETE | `/blogs/{blogId}` | `BLOG_DELETE_OWN` / `BLOG_MANAGE` | — → `204` |
 | POST | `/blogs/{blogId}/submit` · `/withdraw` | `BLOG_UPDATE_OWN` | — |
@@ -406,6 +407,15 @@ blog và DTO ở [Post README](../src/main/java/vn/crewlink/post/README.md).
 | … | `/blogs/{blogId}/comments`, `/reactions` | như post (gỡ bình luận người khác cần `BLOG_MANAGE`) | như post |
 | GET | `/categories` | `BLOG_READ` | — |
 | POST / PUT | `/categories[/{categoryId}]` | `BLOG_MANAGE` | `{name, sortOrder?, active?}` |
+
+**Blog công khai** — base path `/api/public/blogs/tenants/{tenantId}`, **không cần JWT**, chỉ đọc bài `PUBLIC` đã
+xuất bản (bài lưu trữ vẫn mở được bằng id/slug). Bài nội bộ, bản nháp, id/slug không có → `404`.
+
+| Method | Endpoint | Permission | Body / tham số |
+|---|---|---|---|
+| GET | `/blogs` | — | `before` (phải là bài công khai, không thì `400`), `limit` (1..50), `categoryId`, `tag`, `q` → `{items, nextBefore}` |
+| GET | `/blogs/{blogId}` · `/blogs/by-slug/{slug}` | — | → `BlogView` (`lastReview` luôn `null`, tăng lượt xem) |
+| GET | `/blogs/{blogId}/media/{mediaId}/url` | — | → `{url, expiresAt, ...}` signed URL 10 phút |
 
 ## Roster và đổi ca vòng
 Chi tiết DTO và quy tắc ở [Roster](../src/main/java/vn/crewlink/roster/README.md) và

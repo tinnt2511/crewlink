@@ -22,7 +22,6 @@ class Blog extends BaseEntity {
 	static final int MAX_SLUG_LENGTH = 300;
 	@Column(nullable = false, updatable = false) private UUID tenantId;
 	@Column(nullable = false, updatable = false) private UUID authorUserId;
-	private UUID groupId;
 	private UUID categoryId;
 	@Column(nullable = false) private String title;
 	@Column(nullable = false) private String slug;
@@ -32,7 +31,7 @@ class Blog extends BaseEntity {
 	@Column(nullable = false, columnDefinition = "jsonb") private String bodyJson;
 	@Column(nullable = false, columnDefinition = "text") private String bodyHtml;
 	private UUID coverMediaId;
-	@Enumerated(EnumType.STRING) @Column(nullable = false) private Visibility visibility;
+	@Enumerated(EnumType.STRING) @Column(nullable = false) private BlogVisibility visibility;
 	@Enumerated(EnumType.STRING) @Column(nullable = false) private BlogStatus status;
 	@Column(nullable = false) private short readingTimeMin;
 	/** Counter phi chuẩn hoá chỉ tăng/giảm bằng UPDATE nguyên tử, entity không bao giờ ghi đè. */
@@ -49,10 +48,10 @@ class Blog extends BaseEntity {
 		this.tenantId = tenantId; this.authorUserId = authorUserId; this.slug = slug; this.status = BlogStatus.DRAFT;
 	}
 	void edit(String title, String summary, String bodyJson, String bodyHtml, short readingTimeMin, UUID categoryId,
-			UUID coverMediaId, Visibility visibility, UUID groupId) {
+			UUID coverMediaId, BlogVisibility visibility) {
 		this.title = title; this.summary = summary; this.bodyJson = bodyJson; this.bodyHtml = bodyHtml;
 		this.readingTimeMin = readingTimeMin; this.categoryId = categoryId; this.coverMediaId = coverMediaId;
-		this.visibility = visibility; this.groupId = groupId;
+		this.visibility = visibility;
 		// Sửa bài bị từ chối là bắt đầu một vòng duyệt mới từ bản nháp.
 		if (status == BlogStatus.REJECTED) status = BlogStatus.DRAFT;
 	}
@@ -69,9 +68,12 @@ class Blog extends BaseEntity {
 	void archive(Instant now) { status = BlogStatus.ARCHIVED; archivedAt = now; }
 	void delete(UUID by, Instant now) { deletedAt = now; deletedBy = by; }
 	boolean isAuthor(UUID userId) { return authorUserId.equals(userId); }
+	/** Người ngoài chỉ đọc bài PUBLIC đã ra mắt; bài lưu trữ vẫn mở được để link đã chia sẻ không chết. */
+	boolean isPubliclyReadable() {
+		return visibility == BlogVisibility.PUBLIC && (status == BlogStatus.PUBLISHED || status == BlogStatus.ARCHIVED);
+	}
 	public UUID getTenantId() { return tenantId; }
 	public UUID getAuthorUserId() { return authorUserId; }
-	public UUID getGroupId() { return groupId; }
 	public UUID getCategoryId() { return categoryId; }
 	public String getTitle() { return title; }
 	public String getSlug() { return slug; }
@@ -79,7 +81,7 @@ class Blog extends BaseEntity {
 	public String getBodyJson() { return bodyJson; }
 	public String getBodyHtml() { return bodyHtml; }
 	public UUID getCoverMediaId() { return coverMediaId; }
-	public Visibility getVisibility() { return visibility; }
+	public BlogVisibility getVisibility() { return visibility; }
 	public BlogStatus getStatus() { return status; }
 	public short getReadingTimeMin() { return readingTimeMin; }
 	public int getViewCount() { return viewCount; }
