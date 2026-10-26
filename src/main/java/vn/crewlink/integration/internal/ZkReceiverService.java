@@ -108,7 +108,7 @@ class ZkReceiverService {
 			String direction = direction(device, event, employeeId);
 			UUID punch = attendance.ingest(new AttendanceIngest.ExternalPunch(device.getTenantId(), employeeId, device.getWorkSiteId(), "DEVICE",
 					direction, "zk-" + device.getSerialNumber() + "-" + event.getPin() + "-" + event.getOccurredAt().getEpochSecond(),
-					event.getOccurredAt(), null, null));
+					event.getOccurredAt(), null, null, null, null, device.getId()));
 			event.outcome("ACCEPTED", employeeId, punch, direction);
 		} catch (RuntimeException ex) {
 			event.outcome("REJECTED", employeeId, null, ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage());

@@ -125,12 +125,13 @@ class GraphReconciliationService {
 	private final UserDirectory users;
 	private final LineageProjector lineage;
 	private final SocialReconciler social;
+	private final FraudReconciler fraud;
 	GraphReconciliationService(RosterQuery roster, OrganizationQuery organization, EmployeeQuery employees, RosterProjector projector, Neo4jReader neo4j,
 			Driver driver, ScopeCache scopeCache, PolicyQuery policyQuery, PayrollGraphSnapshot payroll, DelegationQuery delegations, LeaveQuery leave,
-			UserDirectory users, LineageProjector lineage, SocialReconciler social) {
+			UserDirectory users, LineageProjector lineage, SocialReconciler social, FraudReconciler fraud) {
 		this.roster = roster; this.organization = organization; this.employees = employees; this.projector = projector; this.neo4j = neo4j;
 		this.driver = driver; this.scopeCache = scopeCache; this.policyQuery = policyQuery; this.payroll = payroll; this.delegations = delegations;
-		this.leave = leave; this.users = users; this.lineage = lineage; this.social = social;
+		this.leave = leave; this.users = users; this.lineage = lineage; this.social = social; this.fraud = fraud;
 	}
 
 	/** Mỗi đêm đối soát tuần tự từng công ty; lỗi của một công ty được ghi nhận và không chặn các công ty còn lại. */
@@ -238,6 +239,7 @@ class GraphReconciliationService {
 		for (UUID run : runsToRebuild) lineage.rebuildRun(tenantId, run);
 		scopeCache.invalidate(tenantId); // cây/điều động có thể đã được sửa
 		drift += social.reconcile(tenantId); // nhóm (MEMBER_OF) và sự kiện (ATTENDS, HOSTS)
+		drift += fraud.reconcile(tenantId); // thiết bị/kiosk đã chấm (PUNCHED, PUNCHED_AT)
 		return new ReconcileReport(tenantId, drift, pgNodes.size(), pgEdges.size(), neoNodes.size(), neoEdges.size(),
 				keys(NODE_KEYS, params).size(), keys(EDGE_KEYS, params).size(), runsToRebuild.size(), List.of());
 	}

@@ -19,6 +19,7 @@ public class GraphPermissions implements PermissionPatch {
 	public static final String GRAPH_SCOPE_QUERY = "GRAPH_SCOPE_QUERY";
 	public static final String GRAPH_SCOPE_SELF = "GRAPH_SCOPE_SELF";
 	public static final String GRAPH_FRAUD_DETECT = "GRAPH_FRAUD_DETECT";
+	public static final String GRAPH_DEVICE_QUERY = "GRAPH_DEVICE_QUERY";
 	@Override public String module() { return "graph"; }
 	@Override public List<PermissionDefinition> permissions() {
 		return List.of(
@@ -31,6 +32,7 @@ public class GraphPermissions implements PermissionPatch {
 				new PermissionDefinition(GRAPH_SCOPE_QUERY, "Xem phạm vi dữ liệu theo cây tổ chức của một quản lý bất kỳ", Set.of(Roles.ADMIN, Roles.HR)),
 				new PermissionDefinition(GRAPH_SCOPE_SELF, "Xem phạm vi dữ liệu theo cây tổ chức của chính mình", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER, Roles.EMPLOYEE)),
 				new PermissionDefinition(GRAPH_FRAUD_DETECT, "Chạy phân tích đồ thị phát hiện chấm hộ/dùng chung thiết bị ngoài lịch đêm", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(GRAPH_DEVICE_QUERY, "Tra thiết bị chấm công được dùng bởi nhiều nhân viên trong một ngày", Set.of(Roles.ADMIN, Roles.HR)),
 				new PermissionDefinition(GRAPH_RECONCILE, "Chạy đối soát PostgreSQL ↔ Neo4j", Set.of(Roles.ADMIN)));
 	}
 }

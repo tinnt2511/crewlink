@@ -54,13 +54,14 @@ class FraudDetectionService {
 	private final FraudSuspectSink sink;
 	private final OrganizationQuery organization;
 	private final DataScopeService scopes;
-	private final int windowDays, minPairCount, retentionDays;
+	private final int windowDays, minPairCount, retentionDays, aggregateRetentionDays;
 
 	FraudDetectionService(Neo4jReader neo4j, FraudGraphWriter writer, FraudSuspectSink sink, OrganizationQuery organization, DataScopeService scopes,
 			@Value("${crewlink.graph.fraud.window-days:7}") int windowDays, @Value("${crewlink.graph.fraud.min-pair-count:3}") int minPairCount,
-			@Value("${crewlink.graph.fraud.retention-days:35}") int retentionDays) {
+			@Value("${crewlink.graph.fraud.retention-days:35}") int retentionDays,
+			@Value("${crewlink.graph.fraud.aggregate-retention-days:400}") int aggregateRetentionDays) {
 		this.neo4j = neo4j; this.writer = writer; this.sink = sink; this.organization = organization; this.scopes = scopes;
-		this.windowDays = windowDays; this.minPairCount = minPairCount; this.retentionDays = Math.max(retentionDays, windowDays);
+		this.windowDays = windowDays; this.minPairCount = minPairCount; this.retentionDays = Math.max(retentionDays, windowDays); this.aggregateRetentionDays = Math.max(aggregateRetentionDays, this.retentionDays);
 	}
 
 	/** Mỗi đêm quét tuần tự từng công ty; lỗi của một công ty không chặn công ty khác, Neo4j sập thì dừng cả đêm. */
@@ -104,7 +105,8 @@ class FraudDetectionService {
 
 		// Đồ thị dẫn xuất và dọn dữ liệu cũ chạy trước khi ghi Postgres: lỗi Neo4j thì chưa đổi gì bên Postgres.
 		writer.replaceCoPunch(tenantId, pairs);
-		writer.prune(tenantId, now.minus(Duration.ofDays(retentionDays)).toEpochMilli());
+		writer.prune(tenantId, now.minus(Duration.ofDays(retentionDays)).toEpochMilli(),
+				now.minus(Duration.ofDays(aggregateRetentionDays)).atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate().toString());
 		int created = sink.record(tenantId, suspects, now);
 		return new Report(shared.size(), suspectPairs.size(), clusters.size(), pairs.size(), created);
 	}
