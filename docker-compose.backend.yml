@@ -18,9 +18,13 @@ services:
       SERVICE_FQDN_NEO4J_7687: ""
       NEO4J_server_memory_heap_initial__size: 512m
       NEO4J_server_memory_heap_max__size: 1g
-    expose:
-      - "7474"
-      - "7687"
+    ports:
+      - target: 7474
+        published: 7474
+        host_ip: 127.0.0.1
+      - target: 7687
+        published: 7687
+        host_ip: 127.0.0.1
     volumes:
       - neo4j-data:/data
     healthcheck:
