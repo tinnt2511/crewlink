@@ -184,6 +184,20 @@ class BlogIntegrationTest extends ContentTestSupport {
 		assertThat(send(POST, anToken, base() + "/blogs", blog("Bài mới", events, List.of())).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 		assertThat((List<Map<String, Object>>) rest.exchange(base() + "/categories", GET, auth(anToken, null), List.class).getBody())
 				.extracting(c -> c.get("name")).containsExactly("Sự kiện");
+
+		// Lọc q không dấu, khớp chuỗi con, giữ thứ tự sortOrder; q rỗng/không có chữ số thì trả cả danh sách.
+		send(POST, adminToken, base() + "/categories", Map.of("name", "Đào tạo", "sortOrder", 1));
+		send(POST, adminToken, base() + "/categories", Map.of("name", "Kiến thức nội bộ", "sortOrder", 3));
+		Map<String, List<String>> cases = new java.util.LinkedHashMap<>();
+		cases.put("kiện", List.of("Sự kiện", "Kiến thức nội bộ"));
+		cases.put("KIEN", List.of("Sự kiện", "Kiến thức nội bộ"));
+		cases.put("dao tao", List.of("Đào tạo"));
+		cases.put("noi", List.of("Kiến thức nội bộ"));
+		cases.put("lương", List.of());
+		cases.put(" ", List.of("Đào tạo", "Sự kiện", "Kiến thức nội bộ"));
+		cases.put("%", List.of("Đào tạo", "Sự kiện", "Kiến thức nội bộ"));
+		cases.forEach((q, expected) -> assertThat((List<Map<String, Object>>) rest.exchange(base() + "/categories?q={q}", GET,
+				auth(anToken, null), List.class, q).getBody()).as("q=%s", q).extracting(c -> c.get("name")).containsExactlyElementsOf(expected));
 	}
 
 	@Test

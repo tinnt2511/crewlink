@@ -339,10 +339,17 @@ class BlogService {
 		return new FileLink(url, expiresAt, item.getFileName(), item.getContentType(), item.getSizeBytes());
 	}
 
+	/**
+	 * {@code q} so khớp không dấu bằng cách chuẩn hoá về slug rồi tìm chuỗi con trong slug của chuyên mục ("kiện" và
+	 * "kien" đều khớp "Sự kiện"). Lọc trong bộ nhớ vì mỗi công ty chỉ có vài chục chuyên mục và vẫn phải giữ thứ tự
+	 * sortOrder; q rỗng hoặc không có chữ/số thì trả cả danh sách.
+	 */
 	@Transactional(readOnly = true)
-	List<CategoryView> categories(UUID tenantId) {
+	List<CategoryView> categories(UUID tenantId, String query) {
 		access.member(PostPermissions.BLOG_READ, tenantId);
-		return categories.findByTenantIdOrderBySortOrderAscNameAsc(tenantId).stream().map(mapper::toView).toList();
+		String needle = query == null ? "" : Slugs.of(query, BlogCategory.MAX_NAME_LENGTH + 20);
+		return categories.findByTenantIdOrderBySortOrderAscNameAsc(tenantId).stream()
+				.filter(category -> needle.isEmpty() || category.getSlug().contains(needle)).map(mapper::toView).toList();
 	}
 
 	@Transactional

@@ -184,7 +184,9 @@ class BlogController {
 
 	@GetMapping("/categories")
 	@PreAuthorize("hasAuthority('" + BLOG_READ + "')")
-	List<CategoryView> categories(@PathVariable UUID tenantId) { return service.categories(tenantId); }
+	List<CategoryView> categories(@PathVariable UUID tenantId, @RequestParam(required = false) String q) {
+		return service.categories(tenantId, q);
+	}
 
 	@PostMapping("/categories")
 	@ResponseStatus(HttpStatus.CREATED)
