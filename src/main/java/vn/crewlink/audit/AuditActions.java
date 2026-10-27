@@ -26,6 +26,15 @@ public final class AuditActions {
 	public static final String VOIDED = "VOIDED";
 	public static final String CANCELED = "CANCELED";
 	public static final String DOWNLOADED = "DOWNLOADED";
+	public static final String PINNED = "PINNED";
+	public static final String UNPINNED = "UNPINNED";
+	public static final String HIDDEN = "HIDDEN";
+	public static final String UNHIDDEN = "UNHIDDEN";
+	public static final String WITHDRAWN = "WITHDRAWN";
+	public static final String APPROVED = "APPROVED";
+	public static final String REJECTED = "REJECTED";
+	public static final String PUBLISHED = "PUBLISHED";
+	public static final String ARCHIVED = "ARCHIVED";
 
 	private AuditActions() {
 	}
