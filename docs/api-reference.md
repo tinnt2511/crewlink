@@ -405,7 +405,7 @@ blog và DTO ở [Post README](../src/main/java/vn/crewlink/post/README.md).
 | POST | `/blogs/{blogId}/media` | `BLOG_UPDATE_OWN` | multipart `file` (ảnh ≤ 10 MB, ≤ 30 ảnh/blog) → `201` |
 | GET | `/blogs/{blogId}/media/{mediaId}/url` | `BLOG_READ` | — |
 | … | `/blogs/{blogId}/comments`, `/reactions` | như post (gỡ bình luận người khác cần `BLOG_MANAGE`) | như post |
-| GET | `/categories` | `BLOG_READ` | — |
+| GET | `/categories` | `BLOG_READ` | `q?` (không dấu, khớp chuỗi con trong tên; rỗng → cả danh sách) |
 | POST / PUT | `/categories[/{categoryId}]` | `BLOG_MANAGE` | `{name, sortOrder?, active?}` |
 
 **Blog công khai** — base path `/api/public/blogs/tenants/{tenantId}`, **không cần JWT**, chỉ đọc bài `PUBLIC` đã

@@ -68,7 +68,7 @@ DRAFT/REJECTED/PENDING_REVIEW ──publish (BLOG_PUBLISH, bài của mình)─�
 - **Nội dung** (ADR-003): `body` là JSON `{"type":"doc", ...}` ≤ 512 KB, sâu ≤ 32 cấp. Node hỗ trợ: `paragraph`, `heading` (level 1–6), `blockquote`, `bulletList`, `orderedList` (`start`), `listItem`, `codeBlock` (`language` a-z0-9+#-), `hardBreak`, `horizontalRule`, `image` (`mediaId`, `alt`), `text`. Mark: `bold`, `italic`, `underline`, `strike`, `code`, `link` (chỉ `http`/`https`/`mailto`, thêm `rel="noopener noreferrer nofollow" target="_blank"`). `readingTimeMin` = ⌈số từ / 200⌉, tối thiểu 1.
 - **Ảnh blog**: chỉ ảnh, ≤ 10 MB, tối đa 30/blog, `owner_module = 'BLOG'`. `BlogFilePolicy` cho ký signed URL không cần đăng nhập khi blog đọc công khai được; ảnh vẫn lưu `PRIVATE_SIGNED`. `coverMediaId` và mọi `image.mediaId` phải là ảnh đã tải lên chính blog đó (`400`). Tải ảnh trước rồi cập nhật nội dung.
 - **Lượt xem**: tăng nguyên tử khi người khác tác giả mở bài `PUBLISHED` (người đọc công khai không có danh tính nên mọi lượt mở đều tính); số trả về là trước lượt xem đó.
-- **Chuyên mục** (`BLOG_MANAGE`): tên duy nhất theo slug trong công ty (`409`); tắt (`active = false`) thay vì xoá — blog cũ giữ chuyên mục, blog mới không chọn được (`400`).
+- **Chuyên mục** (`BLOG_MANAGE`): tìm theo `q` so khớp không dấu trên slug của tên (lọc trong bộ nhớ, mỗi công ty chỉ vài chục chuyên mục); tên duy nhất theo slug trong công ty (`409`); tắt (`active = false`) thay vì xoá — blog cũ giữ chuyên mục, blog mới không chọn được (`400`).
 
 ### Bình luận & cảm xúc (dùng chung post/blog)
 
@@ -181,7 +181,7 @@ Mọi endpoint cần JWT trừ blog công khai (`/api/public/blogs/**`, khai bá
 | GET | `/blogs/{blogId}/media/{mediaId}/url` | `BLOG_READ` | → `FileLink` |
 | GET/POST/PUT/DELETE | `/blogs/{blogId}/comments[/{commentId}]` | như post, gỡ của người khác cần `BLOG_MANAGE` | như post |
 | GET/PUT/DELETE | `/blogs/{blogId}/reactions` | như post | như post |
-| GET | `/categories` | `BLOG_READ` | → `CategoryView[]` (gồm cả chuyên mục đã tắt) |
+| GET | `/categories` | `BLOG_READ` | `q?` (không dấu, khớp chuỗi con trong tên: "kien"/"kiện" khớp "Sự kiện"; rỗng hoặc không có chữ/số → cả danh sách) → `CategoryView[]` theo `sortOrder` rồi tên (gồm cả chuyên mục đã tắt) |
 | POST | `/categories` | `BLOG_MANAGE` | `CategoryRequest {name, sortOrder?, active?}` → `201 CategoryView` |
 | PUT | `/categories/{categoryId}` | `BLOG_MANAGE` | `CategoryRequest` → `CategoryView` |
 
@@ -209,7 +209,7 @@ Lỗi trả `ProblemDetail`: `400` input sai (nội dung rỗng/quá dài, visib
 
 - `ContentTextRulesTest` (unit, không cần Docker): slug tiếng Việt, mention, renderer (escape, danh sách trắng, link không an toàn, lồng quá sâu, thời gian đọc).
 - `PostIntegrationTest` (Testcontainers, JWT thật, seed bằng `JdbcTemplate` qua `ContentTestSupport`): đăng bài kèm tag/mention, sửa chỉ tác giả, cảm xúc idempotent và đổi loại, counter trong DB, bình luận phân trang/sửa/xoá, lọc theo tag/tác giả, gợi ý tag; phân trang `before`, tách công ty, ghim/giới hạn ghim, ẩn/bỏ ẩn kèm lý do, gỡ bài, audit; visibility GROUP theo cây đơn vị và PRIVATE; tệp `PRIVATE_SIGNED`, signed URL, giới hạn 10 tệp; `400`/`401`/`403`/`404`.
-- `BlogIntegrationTest`: nháp → gửi duyệt → từ chối (lý do) → sửa về nháp + đổi slug → gửi lại → duyệt đúng revision → đọc, lượt xem, tìm full-text/chuyên mục/tag, lịch sử, bình luận/cảm xúc, lưu trữ, audit; tự xuất bản, sửa bài đã xuất bản giữ slug, không tự duyệt, rút lại, quản lý gỡ bình luận/xoá bài, chuyên mục; HTML escape và từ chối node/link lạ, ảnh phải thuộc blog, signed URL sau khi xuất bản; blog `COMPANY` vs `PUBLIC` (thành viên thấy cả hai, người ngoài không token chỉ đọc bài `PUBLIC` đã xuất bản, bài nội bộ/nháp → `404`, cursor nội bộ → `400`, ảnh bài công khai ký link không cần đăng nhập, chuyển về `COMPANY` thì mất quyền đọc công khai); `GROUP`/`PRIVATE` cho blog → `400`; `400`/`401`/`403`/`404`/`409`.
+- `BlogIntegrationTest`: nháp → gửi duyệt → từ chối (lý do) → sửa về nháp + đổi slug → gửi lại → duyệt đúng revision → đọc, lượt xem, tìm full-text/chuyên mục/tag, lịch sử, bình luận/cảm xúc, lưu trữ, audit; tự xuất bản, sửa bài đã xuất bản giữ slug, không tự duyệt, rút lại, quản lý gỡ bình luận/xoá bài, chuyên mục (kể cả lọc `q` không dấu); HTML escape và từ chối node/link lạ, ảnh phải thuộc blog, signed URL sau khi xuất bản; blog `COMPANY` vs `PUBLIC` (thành viên thấy cả hai, người ngoài không token chỉ đọc bài `PUBLIC` đã xuất bản, bài nội bộ/nháp → `404`, cursor nội bộ → `400`, ảnh bài công khai ký link không cần đăng nhập, chuyển về `COMPANY` thì mất quyền đọc công khai); `GROUP`/`PRIVATE` cho blog → `400`; `400`/`401`/`403`/`404`/`409`.
 
 ```bash
 ./mvnw test -Dtest='PostIntegrationTest,BlogIntegrationTest,ContentTextRulesTest'   # riêng module
