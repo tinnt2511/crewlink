@@ -1,4 +1,4 @@
--- Migration: V65__create_post_schema.sql
+-- Migration: V78__create_post_schema.sql
 -- Module: post
 -- Posts (bài ngắn trên bảng tin) và Blogs (bài dài có duyệt) là hai aggregate riêng (ADR-001), dùng chung tag,
 -- bình luận và cảm xúc. "Group" trong ADR-002 ánh xạ vào đơn vị tổ chức (org_units) vì hệ thống chưa có module Groups.

@@ -1,4 +1,4 @@
--- Migration: V66__blog_visibility_company_public.sql
+-- Migration: V79__blog_visibility_company_public.sql
 -- Module: post
 -- Blog chỉ còn hai phạm vi: COMPANY (mọi thành viên công ty) và PUBLIC (người ngoài đọc không cần đăng nhập).
 -- GROUP/PRIVATE của blog bị bỏ nên group_id không còn ý nghĩa. Post giữ nguyên COMPANY/GROUP/PRIVATE.

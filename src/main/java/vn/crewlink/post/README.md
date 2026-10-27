@@ -23,7 +23,7 @@ Phụ thuộc (`package-info.java`): `platform`, `iam` (`DataScopeService`, `Use
 | ADR-009 mã `post.update.own`… | `POST_UPDATE_OWN`… (UPPER_SNAKE theo repo); ".any" không có mã riêng mà đi qua `POST_MODERATE`/`BLOG_MANAGE`; thêm `CONTENT_INTERACT` cho bình luận/cảm xúc | ADR để phần bình luận/cảm xúc cho module khác nên không có mã quyền tương ứng |
 | ERD bảng nối PK ghép | Bảng nối vẫn có `id` UUIDv7 (`BaseEntity`) + `UNIQUE` cặp khoá | Quy ước repo: mọi entity extend `BaseEntity` |
 | — (bổ sung) | `tenant_id` trên mọi bảng gốc; tag/chuyên mục/slug riêng từng công ty | Hệ thống nhiều công ty |
-| ADR-002 visibility `COMPANY`/`GROUP`/`PRIVATE` cho cả post và blog | Blog chỉ còn `COMPANY`/`PUBLIC` (`BlogVisibility`, V66 bỏ cột `blogs.group_id`); post giữ nguyên | Yêu cầu nghiệp vụ: blog là kênh truyền thông của công ty — hoặc nội bộ, hoặc công khai ra ngoài |
+| ADR-002 visibility `COMPANY`/`GROUP`/`PRIVATE` cho cả post và blog | Blog chỉ còn `COMPANY`/`PUBLIC` (`BlogVisibility`, V79 bỏ cột `blogs.group_id`); post giữ nguyên | Yêu cầu nghiệp vụ: blog là kênh truyền thông của công ty — hoặc nội bộ, hoặc công khai ra ngoài |
 | — (bổ sung) | Blog: rút bài khỏi hàng chờ (`withdraw`), người duyệt không tự duyệt bài mình, sửa bài đã xuất bản cần `BLOG_PUBLISH` | Tránh duyệt một bản khác bản đã đọc; tránh tự duyệt; giữ kiểm duyệt cho bài đang hiển thị |
 | Giả định #5 (chưa có hẹn giờ/bookmark) | Chưa làm | Đúng phạm vi tài liệu |
 
@@ -111,7 +111,7 @@ DRAFT/REJECTED/PENDING_REVIEW ──publish (BLOG_PUBLISH, bài của mình)─�
 
 ## Database
 
-Migration `V65__create_post_schema.sql` (tất cả entity extend `BaseEntity`, id UUIDv7) và `V66__blog_visibility_company_public.sql` (blog bỏ `group_id`, visibility chỉ `COMPANY`/`PUBLIC`, bài `GROUP`/`PRIVATE` cũ chuyển về `COMPANY` — không bao giờ tự thành `PUBLIC`; thêm index `ix_blogs_public`):
+Migration `V78__create_post_schema.sql` (tất cả entity extend `BaseEntity`, id UUIDv7) và `V79__blog_visibility_company_public.sql` (blog bỏ `group_id`, visibility chỉ `COMPANY`/`PUBLIC`, bài `GROUP`/`PRIVATE` cũ chuyển về `COMPANY` — không bao giờ tự thành `PUBLIC`; thêm index `ix_blogs_public`):
 
 | Bảng | Nội dung chính | Ràng buộc / index |
 | :--- | :--- | :--- |
@@ -216,4 +216,4 @@ Lỗi trả `ProblemDetail`: `400` input sai (nội dung rỗng/quá dài, visib
 ./mvnw clean verify                                                               # toàn bộ, gồm ModularityTests
 ```
 
-Môi trường dev đã chạy bản V65 cũ của nhánh `feat/post` (chưa từng merge/commit) cần reset DB local hoặc `flyway repair` vì V65 được viết lại.
+Hai migration của module được đánh số `V78`/`V79` (trước là `V65`/`V66`, đổi số khi merge `main` vì `main` đã dùng V65–V77). DB local đã chạy bản V65/V66 cũ của nhánh `feat/post` cần reset (`crew reset`) — Flyway sẽ báo checksum/version lạ nếu giữ DB cũ.
