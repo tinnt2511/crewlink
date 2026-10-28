@@ -55,19 +55,21 @@ class DailyAttendanceService {
 	private final AuditTrail audit;
 	private final ApplicationEventPublisher events;
 	private final AttendanceProvenance provenance;
+	private final AttendanceMonthGuard guard;
 	DailyAttendanceService(DailyAttendanceRepository daily, ShiftScheduleRepository schedules, ShiftPatternRepository patterns,
 			AttendancePunchRepository punches, AttendanceExplanationRepository explanations,
 			AttendanceMonthClosureRepository closures, LeaveQuery leave, HolidayQuery holidays, EmployeeQuery employees,
 			SettingService settings, AttendanceAccess access, AuditTrail audit, ApplicationEventPublisher events,
-			AttendanceProvenance provenance) {
+			AttendanceProvenance provenance, AttendanceMonthGuard guard) {
 		this.daily = daily; this.schedules = schedules; this.patterns = patterns; this.punches = punches;
 		this.explanations = explanations; this.closures = closures; this.leave = leave; this.holidays = holidays;
 		this.employees = employees; this.settings = settings; this.access = access; this.audit = audit; this.events = events;
-		this.provenance = provenance;
+		this.provenance = provenance; this.guard = guard;
 	}
 
 	@Transactional
 	RecalculateResult recalculate(UUID tenantId, UUID employeeId, LocalDate from, LocalDate to, boolean force) {
+		guard.lockRecalculation(tenantId);
 		ZoneId zone = zone(tenantId);
 		LocalDate today = LocalDate.now(zone);
 		LocalDate end = to.isAfter(today) ? today : to;
@@ -116,6 +118,9 @@ class DailyAttendanceService {
 			subjects.addAll(shiftByDay.keySet()); subjects.addAll(punchesByEmployee.keySet());
 			leaves.forEach(l -> subjects.add(l.employeeId())); existingRows.forEach(d -> subjects.add(d.getEmployeeId()));
 		}
+		// Ngày trước khi nhân viên vào làm không tính công ngày: lịch/ca xếp trước ngày vào làm sẽ không sinh "vắng không phép".
+		Map<UUID, LocalDate> hiredAt = new HashMap<>();
+		for (EmployeeQuery.Summary e : employees.summaries(subjects)) if (e.hiredAt() != null) hiredAt.put(e.id(), e.hiredAt());
 		Instant now = Instant.now();
 		int days = 0, skipped = 0;
 		List<DailyAttendance> toSave = new ArrayList<>(), toDelete = new ArrayList<>();
@@ -125,6 +130,12 @@ class DailyAttendanceService {
 			List<AttendancePunch> own = punchesByEmployee.getOrDefault(subject, List.of());
 			for (LocalDate date = from; !date.isAfter(end); date = date.plusDays(1)) {
 				if (closed.contains(YearMonth.from(date))) { skipped++; continue; }
+				LocalDate hired = hiredAt.get(subject);
+				if (hired != null && date.isBefore(hired)) {
+					DailyAttendance preHire = existing.get(subject + "|" + date);
+					if (preHire != null) toDelete.add(preHire);
+					continue;
+				}
 				UUID shiftId = byDay.get(date);
 				DailyCalculator.Shift shift = shiftId == null ? null : shifts.get(shiftId);
 				Instant[] window = DailyCalculator.window(date, zone, shift, shifts.get(byDay.get(date.minusDays(1))), shifts.get(byDay.get(date.plusDays(1))));

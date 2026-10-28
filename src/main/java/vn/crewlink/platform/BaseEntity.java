@@ -10,6 +10,7 @@ import org.hibernate.annotations.UuidGenerator;
 import jakarta.persistence.Column;
 import jakarta.persistence.Id;
 import jakarta.persistence.MappedSuperclass;
+import jakarta.persistence.PrePersist;
 
 /**
  * Common identity and audit timestamp columns for aggregate roots.
@@ -30,6 +31,14 @@ public abstract class BaseEntity {
 	@UpdateTimestamp
 	@Column(nullable = false)
 	private Instant updatedAt;
+
+	/** Gán dấu thời gian ngay khi persist (không đợi flush) để phản hồi tạo mới có sẵn createdAt/updatedAt. */
+	@PrePersist
+	void initTimestamps() {
+		Instant now = Instant.now();
+		if (createdAt == null) createdAt = now;
+		if (updatedAt == null) updatedAt = now;
+	}
 
 	public UUID getId() {
 		return id;

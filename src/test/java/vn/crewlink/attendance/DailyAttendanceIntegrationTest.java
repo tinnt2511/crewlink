@@ -126,6 +126,17 @@ class DailyAttendanceIntegrationTest extends AbstractIntegrationTest {
 		});
 	}
 
+	@Test void daysBeforeHireDateGetNoDailyRowOrAnomaly() {
+		LocalDate first = LocalDate.now(ZONE).minusDays(5), hire = LocalDate.now(ZONE).minusDays(3);
+		jdbc.update("UPDATE employees SET hired_at = ? WHERE id = ?", hire, employee);
+		schedule(first, hire);
+		recalc(first, hire);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM attendance_daily WHERE employee_id = ? AND work_date < ?",
+				Integer.class, employee, hire)).isZero();
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM attendance_daily WHERE employee_id = ? AND work_date = ?",
+				Integer.class, employee, hire)).isEqualTo(1);
+	}
+
 	@Test void approvedLeaveAndExplanationResolveDaysAndForbiddenInputsAreRejected() {
 		LocalDate leaveDay = LocalDate.now(ZONE).minusDays(4), forgotDay = LocalDate.now(ZONE).minusDays(3);
 		schedule(leaveDay, forgotDay);

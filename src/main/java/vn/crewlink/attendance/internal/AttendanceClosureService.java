@@ -19,6 +19,7 @@ import vn.crewlink.attendance.AttendancePermissions;
 import vn.crewlink.audit.AuditActions;
 import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
+import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.organization.OrganizationSettings;
 import vn.crewlink.platform.BusinessConflictException;
 import vn.crewlink.platform.SettingService;
@@ -36,14 +37,16 @@ class AttendanceClosureService {
 	private final AuditTrail audit;
 	private final DailyAttendanceService daily;
 	private final TimesheetReviewService reviewService;
+	private final EmployeeQuery employees;
 	AttendanceClosureService(AttendanceMonthClosureRepository closures, AttendanceMonthLineRepository lines,
 			AttendancePunchRepository punches, AttendanceExplanationRepository explanations,
 			AttendanceMapper mapper, AttendanceAccess access, AttendanceMonthGuard guard,
-			SettingService settings, AuditTrail audit, DailyAttendanceService daily, TimesheetReviewService reviewService) {
+			SettingService settings, AuditTrail audit, DailyAttendanceService daily, TimesheetReviewService reviewService,
+			EmployeeQuery employees) {
 		this.closures = closures; this.lines = lines; this.punches = punches;
 		this.explanations = explanations; this.mapper = mapper; this.access = access;
 		this.guard = guard; this.settings = settings; this.audit = audit;
-		this.daily = daily; this.reviewService = reviewService;
+		this.daily = daily; this.reviewService = reviewService; this.employees = employees;
 	}
 	@Transactional
 	MonthClosureView close(UUID tenantId, CloseMonthRequest request) {
@@ -81,29 +84,35 @@ class AttendanceClosureService {
 			List<AttendancePunch> stream = byEmployee.getOrDefault(employeeId, List.of()).stream()
 					.sorted(Comparator.comparing(AttendancePunch::getOccurredAt)).toList();
 			AttendancePunch open = null;
+			Instant lastOut = null;
+			LocalDate lastInDay = null;
 			int minutes = 0;
 			Set<LocalDate> days = new HashSet<>();
 			for (AttendancePunch punch : stream) {
 				LocalDate day = punch.getOccurredAt().atZone(zone).toLocalDate();
 				if (punch.getDirection().equals("IN")) {
-					if (open != null && isInMonth(open.getOccurredAt(), month, zone)
-							&& !excused.getOrDefault(employeeId, Set.of()).contains(open.getOccurredAt().atZone(zone).toLocalDate()))
-						throw new BusinessConflictException("Thiếu giờ ra cho nhân viên " + employeeId);
-					open = punch;
+					// Lượt Vào trùng: giữ lượt đầu tiên, khớp cách DailyCalculator lấy Vào đầu / Ra cuối.
+					if (open == null) open = punch;
 				} else if (open == null) {
-					if (month.equals(YearMonth.from(day)) && !excused.getOrDefault(employeeId, Set.of()).contains(day))
-						throw new BusinessConflictException("Thiếu giờ vào cho nhân viên " + employeeId);
+					if (lastOut != null && day.equals(lastInDay) && punch.getOccurredAt().isAfter(lastOut)) {
+						// Lượt Ra trùng: lấy lượt Ra cuối cùng, cộng thêm phần kéo dài.
+						long extra = Duration.between(lastOut, punch.getOccurredAt()).toMinutes();
+						if (month.equals(YearMonth.from(day))) minutes += (int) extra;
+						lastOut = punch.getOccurredAt();
+					} else if (month.equals(YearMonth.from(day)) && !excused.getOrDefault(employeeId, Set.of()).contains(day))
+						throw missing("Thiếu giờ vào", employeeId, day);
 				} else {
 					long span = Duration.between(open.getOccurredAt(), punch.getOccurredAt()).toMinutes();
 					if (span < 0 || span > 24 * 60) throw new BusinessConflictException("Cặp chấm công quá 24 giờ");
 					LocalDate inDay = open.getOccurredAt().atZone(zone).toLocalDate();
 					if (month.equals(YearMonth.from(inDay))) { minutes += (int) span; days.add(inDay); }
+					lastOut = punch.getOccurredAt(); lastInDay = inDay;
 					open = null;
 				}
 			}
 			if (open != null && isInMonth(open.getOccurredAt(), month, zone)
 					&& !excused.getOrDefault(employeeId, Set.of()).contains(open.getOccurredAt().atZone(zone).toLocalDate()))
-				throw new BusinessConflictException("Thiếu giờ ra cho nhân viên " + employeeId);
+				throw missing("Thiếu giờ ra", employeeId, open.getOccurredAt().atZone(zone).toLocalDate());
 			AttendanceMonthLine line = new AttendanceMonthLine(closure.getId(), employeeId, minutes, days.size(),
 					excused.getOrDefault(employeeId, Set.of()).size());
 			DailyAttendanceService.Totals t = totals.get(employeeId);
@@ -114,6 +123,11 @@ class AttendanceClosureService {
 				Set.of("year", "month", "closedBy", "punchCount"));
 		return mapper.toView(closure);
 	}
+	private BusinessConflictException missing(String what, UUID employeeId, LocalDate day) {
+		EmployeeQuery.Summary e = employees.summary(employeeId);
+		return new BusinessConflictException(what + ": " + e.code() + " · " + e.fullName() + " ngày " + day.format(DATE));
+	}
+	private static final java.time.format.DateTimeFormatter DATE = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
 	private boolean isInMonth(Instant instant, YearMonth month, ZoneId zone) {
 		return YearMonth.from(instant.atZone(zone)).equals(month);
 	}

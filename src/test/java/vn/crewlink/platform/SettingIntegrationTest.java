@@ -98,6 +98,18 @@ class SettingIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void rejectsNegativeOrNonNumericValuesForNumericSettings() {
+		for (Object bad : new Object[] {-5, "abc"}) {
+			ResponseEntity<Map> response = rest.exchange("/api/settings/tenant", HttpMethod.PUT,
+					authorized(Map.of("tenantId", tenantId.toString(), "key", EmployeeSettings.ATTENDANCE_DEFAULT_RADIUS_M.code(), "value", bad)),
+					Map.class);
+			assertThat(response.getStatusCode()).as("%s", bad).isEqualTo(HttpStatus.BAD_REQUEST);
+		}
+		assertThat(settingService.get(tenantId, userId, EmployeeSettings.ATTENDANCE_DEFAULT_RADIUS_M))
+				.isEqualTo(EmployeeSettings.ATTENDANCE_DEFAULT_RADIUS_M.defaultValue());
+	}
+
+	@Test
 	void testUserPreferencesRestApi() {
 		// 1. Lấy danh sách preferences mặc định của user
 		ResponseEntity<List> getResp = rest.exchange(

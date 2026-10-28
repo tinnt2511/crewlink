@@ -92,7 +92,7 @@ public class DefaultSettingService implements SettingService {
 	@Override
 	@Transactional
 	public <T> void setTenantSetting(UUID tenantId, SettingKey<T> key, T value) {
-		String strValue = String.valueOf(value);
+		String strValue = String.valueOf(key.coerce(value));
 		TenantSetting setting = tenantSettingRepository.findByTenantIdAndSettingKey(tenantId, key.code())
 				.orElseGet(() -> new TenantSetting(tenantId, key.code(), strValue, key.settingType()));
 
@@ -106,7 +106,7 @@ public class DefaultSettingService implements SettingService {
 	@Override
 	@Transactional
 	public <T> void setUserSetting(UUID userId, SettingKey<T> key, T value) {
-		String strValue = String.valueOf(value);
+		String strValue = String.valueOf(key.coerce(value));
 		UserSetting setting = userSettingRepository.findByUserIdAndSettingKey(userId, key.code())
 				.orElseGet(() -> new UserSetting(userId, key.code(), strValue, key.settingType()));
 

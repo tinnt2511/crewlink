@@ -41,6 +41,16 @@ class AttendanceController {
 	ShiftView addShift(@PathVariable UUID tenantId, @Valid @RequestBody ShiftRequest request) {
 		return shifts.addShift(tenantId, request);
 	}
+	@org.springframework.web.bind.annotation.PutMapping("/shifts/{id}")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_CONFIGURE + "')")
+	ShiftView updateShift(@PathVariable UUID tenantId, @PathVariable UUID id, @Valid @RequestBody ShiftRequest request) {
+		return shifts.updateShift(tenantId, id, request);
+	}
+	@org.springframework.web.bind.annotation.PutMapping("/shifts/{id}/active")
+	@PreAuthorize("hasAuthority('" + ATTENDANCE_CONFIGURE + "')")
+	ShiftView setShiftActive(@PathVariable UUID tenantId, @PathVariable UUID id, @Valid @RequestBody ShiftActiveRequest request) {
+		return shifts.setActive(tenantId, id, request.active());
+	}
 	@GetMapping("/shifts")
 	@PreAuthorize("hasAuthority('" + ATTENDANCE_READ + "')")
 	List<ShiftView> shifts(@PathVariable UUID tenantId) { return shifts.shifts(tenantId); }

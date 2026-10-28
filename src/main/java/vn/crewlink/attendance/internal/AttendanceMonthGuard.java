@@ -15,4 +15,9 @@ class AttendanceMonthGuard {
 				^ ((long) date.getYear() << 16) ^ date.getMonthValue();
 		jdbc.query("SELECT pg_advisory_xact_lock(?)", rs -> null, key);
 	}
+	/** Serialize các lần tính lại công ngày trong cùng tenant (listener chấm công chạy song song gây trùng khóa dòng công ngày). */
+	void lockRecalculation(UUID tenantId) {
+		long key = (tenantId.getMostSignificantBits() ^ tenantId.getLeastSignificantBits()) * 31 + 0x52454341L;
+		jdbc.query("SELECT pg_advisory_xact_lock(?)", rs -> null, key);
+	}
 }

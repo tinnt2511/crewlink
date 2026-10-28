@@ -45,6 +45,29 @@ class ShiftService {
 				Set.of("code", "name", "mode", "shiftStart", "shiftEnd", "breakMinutes", "toleranceMinutes"));
 		return mapper.toView(saved);
 	}
+	@Transactional
+	ShiftView updateShift(UUID tenantId, UUID id, ShiftRequest request) {
+		access.requireCompany(AttendancePermissions.ATTENDANCE_CONFIGURE, tenantId);
+		ShiftPattern shift = patterns.findByIdAndTenantId(id, tenantId)
+				.orElseThrow(() -> new java.util.NoSuchElementException("Không tìm thấy mẫu ca"));
+		if (!shift.getCode().equals(request.code()) || !shift.getMode().equals(request.mode()))
+			throw new IllegalArgumentException("Không được đổi mã hoặc loại của mẫu ca");
+		shift.update(request.name(), request.shiftStart(), request.shiftEnd(),
+				request.breakMinutes() == null ? 0 : request.breakMinutes(),
+				request.toleranceMinutes() == null ? 0 : request.toleranceMinutes());
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_SHIFT, id, AuditActions.UPDATED,
+				Set.of("name", "shiftStart", "shiftEnd", "breakMinutes", "toleranceMinutes"));
+		return mapper.toView(shift);
+	}
+	@Transactional
+	ShiftView setActive(UUID tenantId, UUID id, boolean active) {
+		access.requireCompany(AttendancePermissions.ATTENDANCE_CONFIGURE, tenantId);
+		ShiftPattern shift = patterns.findByIdAndTenantId(id, tenantId)
+				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy mẫu ca"));
+		shift.setActive(active);
+		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_SHIFT, id, AuditActions.UPDATED, Set.of("active"));
+		return mapper.toView(shift);
+	}
 	@Transactional(readOnly = true)
 	List<ShiftView> shifts(UUID tenantId) {
 		access.requireCompany(AttendancePermissions.ATTENDANCE_READ, tenantId);
@@ -59,6 +82,8 @@ class ShiftService {
 			throw new AccessDeniedException("Nhân viên thuộc tenant khác");
 		List<ShiftPattern> cycle = request.shiftPatternIds().stream().map(id -> patterns.findByIdAndTenantId(id, tenantId)
 				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy ca: " + id))).toList();
+		if (cycle.stream().anyMatch(shift -> !shift.isActive()))
+			throw new BusinessConflictException("Mẫu ca đã ngừng dùng, không xếp lịch mới được");
 		if (cycle.size() == 1 && !cycle.getFirst().getMode().equals("FIXED")
 				|| cycle.size() > 1 && cycle.stream().anyMatch(shift -> !shift.getMode().equals("ROTATING")))
 			throw new IllegalArgumentException("Ca cố định cần một mẫu FIXED; ca xoay cần các mẫu ROTATING");

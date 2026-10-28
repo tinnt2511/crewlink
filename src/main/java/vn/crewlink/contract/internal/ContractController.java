@@ -52,6 +52,11 @@ class ContractController {
 			@Valid @RequestBody SignerRequest request) {
 		return service.requestSignature(tenantId, id, request.signerUserId());
 	}
+	@PostMapping("/documents/{id}/manual-signature")
+	@PreAuthorize("hasAuthority('" + CONTRACT_WRITE + "')")
+	ContractView activateManually(@PathVariable UUID tenantId, @PathVariable UUID id) {
+		return service.activateManually(tenantId, id);
+	}
 	@GetMapping("/documents")
 	@PreAuthorize("hasAuthority('" + CONTRACT_READ + "')")
 	List<ContractView> byEmployee(@PathVariable UUID tenantId, @RequestParam UUID employeeId) {

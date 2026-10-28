@@ -6,7 +6,9 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import vn.crewlink.organization.TenantCreated;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -15,11 +17,14 @@ class TenantService {
 	private final DataScopeService scopes;
 	private final TenantRepository tenantRepository;
 	private final TenantMapper mapper;
+	private final ApplicationEventPublisher events;
 
-	TenantService(TenantRepository tenantRepository, TenantMapper mapper, DataScopeService scopes) {
+	TenantService(TenantRepository tenantRepository, TenantMapper mapper, DataScopeService scopes,
+			ApplicationEventPublisher events) {
 		this.tenantRepository = tenantRepository;
 		this.mapper = mapper;
 		this.scopes = scopes;
+		this.events = events;
 	}
 
 	@Transactional
@@ -30,6 +35,7 @@ class TenantService {
 		}
 		Tenant saved = tenantRepository.save(new Tenant(request.code(), request.name()));
 		saved.legalDetails(request.taxCode(), request.address(), request.legalRepresentative());
+		events.publishEvent(new TenantCreated(saved.getId()));
 		return mapper.toResponse(saved);
 	}
 

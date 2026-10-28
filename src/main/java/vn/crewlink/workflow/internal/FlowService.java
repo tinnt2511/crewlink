@@ -17,8 +17,10 @@ class FlowService {
 	private final StepRepository steps;
 	private final WorkflowMapper mapper;
 	private final WorkflowAccess access;
-	FlowService(FlowRepository flows, StepRepository steps, WorkflowMapper mapper, WorkflowAccess access) {
-		this.flows = flows; this.steps = steps; this.mapper = mapper; this.access = access;
+	private final FlowRetargetService retarget;
+	FlowService(FlowRepository flows, StepRepository steps, WorkflowMapper mapper, WorkflowAccess access,
+			FlowRetargetService retarget) {
+		this.flows = flows; this.steps = steps; this.mapper = mapper; this.access = access; this.retarget = retarget;
 	}
 	@Transactional
 	FlowResponse create(UUID tenantId, FlowRequest request) {
@@ -70,6 +72,8 @@ class FlowService {
 			flows.saveAndFlush(previous);
 		});
 		flow.activate(request.effectiveFrom());
+		flows.flush();
+		retarget.retargetPending();
 		return response(flow);
 	}
 	@Transactional(readOnly = true)

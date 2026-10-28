@@ -26,6 +26,7 @@ class SalaryRecord extends BaseEntity {
 		this.allowance = allowance; this.currency = currency; this.effectiveFrom = effectiveFrom; this.reason = reason;
 	}
 	void closeAt(LocalDate date) { effectiveTo = date; }
+	void reopen() { effectiveTo = null; }
 	UUID getTenantId() { return tenantId; }
 	UUID getEmployeeId() { return employeeId; }
 	BigDecimal getBaseSalary() { return baseSalary; }

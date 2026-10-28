@@ -185,6 +185,28 @@ class WorkflowIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void rejectsSubmissionWhenRequesterIsTheFixedApprover() {
+		activate(flow(List.of(requester)), LocalDate.now());
+		var response = rest.postForEntity(requests(), auth(requesterToken,
+				Map.of("documentType", "LEAVE_REQUEST", "documentId", UUID.randomUUID())), Map.class);
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_requests WHERE tenant_id = ?", Integer.class, tenantId)).isZero();
+	}
+
+	@Test
+	void movesPendingRequestsToTheNewFlowVersionOnActivation() {
+		String oldFlow = flow(List.of(first)); activate(oldFlow, LocalDate.now());
+		jdbc.update("UPDATE approval_flows SET effective_from = ? WHERE id = ?", LocalDate.now().minusDays(1), UUID.fromString(oldFlow));
+		String requestId = submit();
+		String newFlow = flow(List.of(second)); activate(newFlow, LocalDate.now());
+		assertThat(jdbc.queryForObject("SELECT flow_id FROM approval_requests WHERE id = ?", UUID.class, UUID.fromString(requestId)))
+				.isEqualTo(UUID.fromString(newFlow));
+		assertThat(rest.postForEntity(requests() + "/" + requestId + "/decisions",
+				auth(firstToken, Map.of("decision", "APPROVED")), Map.class).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+		assertThat(decide(requestId, secondToken, "APPROVED", "OK")).containsEntry("status", "APPROVED");
+	}
+
+	@Test
 	void rejectsInvalidFlowsAndUnauthorizedOrDuplicateRequests() {
 		assertThat(rest.getForEntity(flows(), Map.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 		assertThat(rest.postForEntity(flows(), auth(requesterToken,

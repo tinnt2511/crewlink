@@ -8,7 +8,7 @@ import jakarta.validation.constraints.NotNull;
 
 record CreateOrgUnitRequest(
 		@NotNull UUID tenantId,
-		@NotBlank String code,
+		@NotBlank @jakarta.validation.constraints.Size(max = 50, message = "Mã đơn vị tối đa 50 ký tự") String code,
 		@NotBlank String name,
 		UUID parentId,
 		UUID headEmployeeId,

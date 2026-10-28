@@ -27,6 +27,14 @@ public class EmployeeQuery {
 				(rs, n) -> new Summary(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
 						rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6)), tenantId);
 	}
+	/** Nhân viên có mặt trong kỳ [from, to]: vào làm trước hoặc trong kỳ và chưa nghỉ việc trước đầu kỳ. */
+	public java.util.List<Summary> employedBetween(UUID tenantId, LocalDate from, LocalDate to) {
+		return jdbc.query("SELECT id, tenant_id, code, full_name, hired_at, status FROM employees WHERE tenant_id = ? "
+				+ "AND (hired_at IS NULL OR hired_at <= ?) AND ((status = 'ACTIVE' AND (terminated_at IS NULL OR terminated_at >= ?)) "
+				+ "OR (terminated_at IS NOT NULL AND terminated_at >= ?))",
+				(rs, n) -> new Summary(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+						rs.getString(4), rs.getObject(5, LocalDate.class), rs.getString(6)), tenantId, to, from, from);
+	}
 	public java.util.Optional<Summary> findByCode(UUID tenantId, String code) {
 		return jdbc.query("SELECT id, tenant_id, code, full_name, hired_at, status FROM employees WHERE tenant_id = ? AND code = ?",
 				(rs, n) -> new Summary(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),

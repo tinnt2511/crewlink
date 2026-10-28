@@ -11,12 +11,16 @@ import org.springframework.stereotype.Component;
 class ApprovalEscalationJob {
 	private static final Logger log = LoggerFactory.getLogger(ApprovalEscalationJob.class);
 	private final ApprovalEscalationService service;
-	ApprovalEscalationJob(ApprovalEscalationService service) { this.service = service; }
+	private final FlowRetargetService retarget;
+	ApprovalEscalationJob(ApprovalEscalationService service, FlowRetargetService retarget) {
+		this.service = service; this.retarget = retarget;
+	}
 
 	@Scheduled(fixedDelayString = "${crewlink.workflow.escalation-delay-ms:300000}",
 			initialDelayString = "${crewlink.workflow.escalation-initial-delay-ms:60000}")
 	void run() {
 		try {
+			retarget.retargetPending();
 			int escalated = service.escalateOverdue(Instant.now());
 			if (escalated > 0) log.info("Đã leo thang {} đơn duyệt quá hạn", escalated);
 		}

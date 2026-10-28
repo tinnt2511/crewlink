@@ -183,7 +183,7 @@ class OrgTreeHistoryIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	private UUID policy(String type, String name, String targetType, UUID target) {
-		var created = rest.postForEntity("/api/policy/tenants/" + tenant + "/policies", auth(Map.of("type", type, "name", name, "value", Map.of("n", name))), Map.class);
+		var created = rest.postForEntity("/api/policy/tenants/" + tenant + "/policies", auth(Map.of("type", type, "name", name, "value", Map.of(vn.crewlink.policy.PolicyTypes.VALUE_KEYS.get(type).iterator().next(), 1))), Map.class);
 		assertThat(created.getStatusCode()).as("%s", created.getBody()).isEqualTo(HttpStatus.CREATED);
 		UUID id = UUID.fromString((String) created.getBody().get("id"));
 		var assigned = rest.postForEntity("/api/policy/tenants/" + tenant + "/policies/" + id + "/assignments", auth(Map.of("targetType", targetType, "targetId", target, "effectiveFrom", START.toString())), Map.class);

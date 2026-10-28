@@ -18,6 +18,7 @@ import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.organization.OrganizationQuery;
 import vn.crewlink.policy.PolicyChanged;
 import vn.crewlink.policy.PolicyPermissions;
+import vn.crewlink.policy.PolicyTypes;
 import vn.crewlink.policy.PolicyTargetTypes;
 import vn.crewlink.platform.BusinessConflictException;
 
@@ -37,9 +38,23 @@ class PolicyService {
 		this.organization = organization; this.audit = audit; this.events = events;
 	}
 
+	/** Chặn khóa lạ (gõ sai tên như weekdayRate) và giá trị không phải số không âm, vì engine lương sẽ bỏ qua khóa sai một cách im lặng. */
+	private static void validateValue(String type, Map<String, Object> value) {
+		if (value == null) return;
+		Set<String> allowed = PolicyTypes.VALUE_KEYS.getOrDefault(type, Set.of());
+		for (Map.Entry<String, Object> entry : value.entrySet()) {
+			if (!allowed.contains(entry.getKey()))
+				throw new IllegalArgumentException("Khóa \"" + entry.getKey() + "\" không hợp lệ cho chính sách " + type
+						+ "; khóa hợp lệ: " + String.join(", ", new java.util.TreeSet<>(allowed)));
+			if (!(entry.getValue() instanceof Number number) || number.doubleValue() < 0)
+				throw new IllegalArgumentException("Giá trị của \"" + entry.getKey() + "\" phải là số không âm");
+		}
+	}
+
 	@Transactional
 	PolicyView create(UUID tenantId, PolicyRequest request) {
 		access.requireCompany(PolicyPermissions.POLICY_CONFIGURE, tenantId);
+		validateValue(request.type(), request.value());
 		Policy saved = policies.saveAndFlush(new Policy(tenantId, request.type(), request.name(), request.value() == null ? Map.of() : request.value()));
 		audit.record(tenantId, AuditEntityTypes.POLICY, saved.getId(), AuditActions.CREATED, Set.of("type", "name", "value"));
 		publish(saved);

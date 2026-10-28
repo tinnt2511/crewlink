@@ -86,9 +86,12 @@ public class OrganizationQuery {
 				+ "AND (effective_to IS NULL OR effective_to > ?)", (rs, n) -> rs.getObject(1, UUID.class), orgUnitId, date, date)
 				.stream().filter(java.util.Objects::nonNull).findFirst();
 	}
+	/** Tên đơn vị tại ngày; không có phiên bản hiệu lực đúng ngày đó (đơn vị mới lập sau kỳ, hoặc đã đóng) thì lấy phiên bản gần nhất để không hiện mã. */
 	public String unitNameAt(UUID orgUnitId, LocalDate date) {
-		return jdbc.query("SELECT name FROM org_unit_versions WHERE org_unit_id = ? AND effective_from <= ? "
-				+ "AND (effective_to IS NULL OR effective_to > ?)", (rs, n) -> rs.getString(1), orgUnitId, date, date)
+		return jdbc.query("SELECT name FROM org_unit_versions WHERE org_unit_id = ? "
+				+ "ORDER BY (effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)) DESC, "
+				+ "(effective_from <= ?) DESC, abs(effective_from - ?) LIMIT 1",
+				(rs, n) -> rs.getString(1), orgUnitId, date, date, date, date)
 				.stream().findFirst().orElse(null);
 	}
 	public String workSiteName(UUID id) {

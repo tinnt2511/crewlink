@@ -16,7 +16,7 @@ public record CreateEmployeeRequest(
 		@NotBlank String code,
 		@NotBlank String fullName,
 		@PastOrPresent LocalDate birthDate,
-		String phone,
+		@jakarta.validation.constraints.Pattern(regexp = "(\\+84|0)[0-9]{9,10}", message = "Số điện thoại không hợp lệ") String phone,
 		@Email String email,
 		String avatarUrl,
 		@Size(max = 500) String address,

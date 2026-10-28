@@ -50,19 +50,31 @@ class ApprovalService implements ApprovalGateway {
 	@Override
 	@Transactional
 	public UUID submit(UUID tenantId, String documentType, UUID documentId) {
-		return submitRequest(tenantId, documentType, documentId).id();
+		return submitRequest(tenantId, documentType, documentId, null).id();
+	}
+
+	@Override
+	@Transactional
+	public UUID submitFor(UUID tenantId, String documentType, UUID documentId, UUID subjectEmployeeId) {
+		return submitRequest(tenantId, documentType, documentId, subjectEmployeeId).id();
 	}
 
 	@Transactional
-	ApprovalRequestResponse submitRequest(UUID tenantId, String documentType, UUID documentId) {
+	ApprovalRequestResponse submitRequest(UUID tenantId, String documentType, UUID documentId, UUID subjectEmployeeId) {
 		access.requireActorInTenant(WorkflowPermissions.WORKFLOW_SUBMIT, tenantId);
 		if (documentType == null || !documentType.matches("[A-Z0-9_]{2,80}") || documentId == null)
 			throw new IllegalArgumentException("Loại tài liệu hoặc ID không hợp lệ");
 		ApprovalFlow flow = flows.effective(tenantId, documentType, LocalDate.now())
 				.orElseThrow(() -> new BusinessConflictException("Chưa có luồng duyệt hiệu lực cho loại tài liệu"));
 		UUID requester = access.userId();
+		// Người nộp không tự duyệt được đơn của mình: nếu là người duyệt của một cấp cố định thì đơn sẽ kẹt PENDING vĩnh viễn.
+		UUID subjectUser = subjectEmployeeId == null ? null : orgTree.userOfEmployee(subjectEmployeeId);
+		if (flow.usesFixedSteps() && steps.findByFlowIdOrderByStepOrder(flow.getId()).stream()
+				.anyMatch(step -> requester.equals(step.getApproverUserId()) || step.getApproverUserId().equals(subjectUser)))
+			throw new BusinessConflictException("Bạn là người duyệt của luồng này nên không tự nộp đơn được; "
+					+ "hãy thêm người duyệt khác vào luồng hoặc nhờ người có quyền tạo đơn thay");
 		List<OrgTreeApprovers.Level> levels = null;
-		if (flow.isOrgTree()) levels = resolveOrgTree(flow, tenantId, requester);
+		if (flow.isOrgTree()) levels = resolveOrgTree(flow, tenantId, requester, subjectEmployeeId);
 		String source = !flow.isOrgTree() ? "FIXED" : levels != null ? "ORG_TREE" : "FIXED_FALLBACK";
 		ApprovalRequest saved = requests.save(new ApprovalRequest(tenantId, flow.getId(),
 				documentType, documentId, requester, source));
@@ -85,10 +97,10 @@ class ApprovalService implements ApprovalGateway {
 	 * Chốt người duyệt từng cấp theo cây tổ chức. Trả null khi phải quay về luồng cấu hình cứng (graph lỗi hoặc không xác định
 	 * được người duyệt, và luồng cho phép FALLBACK); ngược lại ném lỗi để từ chối nộp đơn.
 	 */
-	private List<OrgTreeApprovers.Level> resolveOrgTree(ApprovalFlow flow, UUID tenantId, UUID requester) {
+	private List<OrgTreeApprovers.Level> resolveOrgTree(ApprovalFlow flow, UUID tenantId, UUID requester, UUID subjectEmployeeId) {
 		boolean fallback = "FALLBACK".equals(flow.getOnGraphFailure());
 		try {
-			List<OrgTreeApprovers.Level> levels = orgTree.resolve(tenantId, requester, LocalDate.now(), flow.getOrgLevels());
+			List<OrgTreeApprovers.Level> levels = orgTree.resolve(tenantId, requester, subjectEmployeeId, LocalDate.now(), flow.getOrgLevels());
 			if (!levels.isEmpty()) return levels;
 			if (!fallback) throw new BusinessConflictException("Không xác định được người duyệt theo cây tổ chức cho người nộp đơn");
 			log.info("Không xác định được người duyệt theo cây tổ chức, dùng luồng cấu hình cứng (tenant {}, người nộp {})", tenantId, requester);

@@ -92,7 +92,7 @@ class PayrollRunService {
 		for (AttendanceMonthQuery.Line line : attendance.lines(tenantId, year, month)) attendanceByEmployee.put(line.employeeId(), line);
 		Map<UUID, SalaryRecordView> salaryByEmployee = new HashMap<>();
 		for (SalaryRecordView s : salaries.effectiveAt(tenantId, periodEnd)) salaryByEmployee.put(s.employeeId(), s);
-		List<EmployeeQuery.Summary> active = employees.activeSummaries(tenantId).stream()
+		List<EmployeeQuery.Summary> active = employees.employedBetween(tenantId, YearMonth.of(year, month).atDay(1), periodEnd).stream()
 				.sorted(Comparator.comparing(EmployeeQuery.Summary::code)).toList();
 		LegalRates rates = new LegalRates(legal.at(tenantId, periodEnd));
 		Map<UUID, BigDecimal> previousNet = previousNet(tenantId, year, month);
@@ -166,7 +166,8 @@ class PayrollRunService {
 						public BigDecimal progressiveTax(BigDecimal taxable) { taxUsed[0] = true; return rates.progressiveTax(taxable); }
 					};
 					BigDecimal value;
-					try { value = step.formula().evaluate(context).setScale(2, RoundingMode.HALF_UP); }
+					try { // Làm tròn đến đồng ở từng thành phần: VND không có phần thập phân và các thành phần sau dùng đúng số đã làm tròn.
+					value = step.formula().evaluate(context).setScale(0, RoundingMode.HALF_UP); }
 					catch (ArithmeticException | Formula.FormulaException ex) {
 						throw new Formula.FormulaException(step.component().getCode() + ": " + ex.getMessage());
 					}
@@ -389,8 +390,9 @@ class PayrollRunService {
 		for (EmployeeQuery.Summary s : employees.summaries(slips.stream().map(Payslip::getEmployeeId).toList())) names.put(s.id(), s);
 		return slips.stream().map(p -> {
 			EmployeeQuery.Summary e = names.get(p.getEmployeeId());
-			boolean flagged = p.getVariancePercent() != null
-					&& p.getVariancePercent().abs().compareTo(run.getVarianceThreshold()) > 0;
+			// Thực lĩnh âm luôn gắn cờ, kể cả khi không có kỳ trước để so sánh.
+			boolean flagged = p.getNet().signum() < 0 || (p.getVariancePercent() != null
+					&& p.getVariancePercent().abs().compareTo(run.getVarianceThreshold()) > 0);
 			return new PayslipRow(p.getEmployeeId(), e == null ? null : e.code(), e == null ? null : e.fullName(),
 					p.getStatus(), p.getErrorMessage(), p.getNote(), p.getGross(), p.getDeductions(), p.getNet(),
 					p.getPreviousNet(), p.getVariancePercent(), flagged);

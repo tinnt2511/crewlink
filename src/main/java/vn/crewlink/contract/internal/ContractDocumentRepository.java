@@ -11,4 +11,6 @@ interface ContractDocumentRepository extends JpaRepository<ContractDocument, UUI
 	List<ContractDocument> findByTenantIdAndEmployeeIdOrderByCreatedAtDesc(UUID tenantId, UUID employeeId);
 	List<ContractDocument> findByTenantIdAndStatusAndEffectiveToBetween(UUID tenantId, String status,
 			LocalDate from, LocalDate to);
+	List<ContractDocument> findByTenantIdAndStatusInAndEffectiveToBetween(UUID tenantId, java.util.Collection<String> statuses,
+			LocalDate from, LocalDate to);
 }

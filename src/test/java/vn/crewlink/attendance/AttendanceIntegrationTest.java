@@ -142,6 +142,23 @@ class AttendanceIntegrationTest extends AbstractIntegrationTest {
 		assertThat(rest.postForEntity(base() + "/month-closures", auth(Map.of("year", month.getYear(),
 				"month", month.getMonthValue())), Map.class).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
 	}
+	@Test void closesMonthWithDuplicatePunchesUsingFirstInLastOut() {
+		YearMonth month = YearMonth.now().minusMonths(1);
+		ZoneId zone = ZoneId.of("Asia/Ho_Chi_Minh");
+		LocalDate day = month.atDay(15);
+		for (var entry : List.of(Map.entry("IN", LocalTime.of(8, 0)), Map.entry("IN", LocalTime.of(8, 5)),
+				Map.entry("OUT", LocalTime.of(17, 0)), Map.entry("OUT", LocalTime.of(17, 10))))
+			jdbc.update("INSERT INTO attendance_punches (id, tenant_id, employee_id, work_site_id, source, direction, "
+					+ "external_event_id, occurred_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'DEVICE', ?, ?, ?, now(), now())",
+					UUID.randomUUID(), tenant, employee, site, entry.getKey(), UUID.randomUUID().toString(),
+					java.sql.Timestamp.from(day.atTime(entry.getValue()).atZone(zone).toInstant()));
+		var closed = rest.postForEntity(base() + "/month-closures", auth(Map.of("year", month.getYear(),
+				"month", month.getMonthValue())), Map.class);
+		assertThat(closed.getStatusCode()).as("%s", closed.getBody()).isEqualTo(HttpStatus.CREATED);
+		var lines = rest.exchange(base() + "/month-closures/" + month.getYear() + "/" + month.getMonthValue() + "/lines",
+				HttpMethod.GET, auth(null), List.class);
+		assertThat((Map<String, Object>) lines.getBody().getFirst()).containsEntry("workedMinutes", 550).containsEntry("daysPresent", 1);
+	}
 	@Test void explanationUsesWorkflowAndProjectsApprovalResult() {
 		UUID approver = UUID.randomUUID(); String approverToken = login(approver, null);
 		String flowBase = "/api/workflow/tenants/" + tenant;
@@ -165,5 +182,59 @@ class AttendanceIntegrationTest extends AbstractIntegrationTest {
 			assertThat(jdbc.queryForObject(
 					"SELECT count(*) FROM notification_history WHERE recipient_user_id = ? AND template_code = ?",
 					Integer.class, user, "EXPLANATION_DECISION")).isEqualTo(1));
+	}
+	@Test void explanationOnBehalfNeedsPermissionAndStoresTargetEmployee() {
+		UUID approver = UUID.randomUUID(); login(approver, null);
+		String flowBase = "/api/workflow/tenants/" + tenant;
+		var flow = rest.postForEntity(flowBase + "/flows", auth(Map.of("documentType", "ATTENDANCE_EXPLANATION",
+				"approverUserIds", List.of(approver))), Map.class);
+		assertThat(rest.exchange(flowBase + "/flows/" + flow.getBody().get("id") + "/activate", HttpMethod.PUT,
+				auth(Map.of("effectiveFrom", LocalDate.now().toString())), Map.class).getStatusCode()).isEqualTo(HttpStatus.OK);
+		UUID other = UUID.randomUUID();
+		jdbc.update("INSERT INTO employees (id, tenant_id, code, full_name, hired_at, status) VALUES (?, ?, 'E2', 'Trần B', ?, 'ACTIVE')",
+				other, tenant, LocalDate.of(2024, 1, 1));
+		jdbc.update("INSERT INTO permissions (id, code, name, module_name) VALUES (?, 'ATTENDANCE_EXPLAIN_ON_BEHALF', 'ATTENDANCE_EXPLAIN_ON_BEHALF', 'attendance') ON CONFLICT (code) DO NOTHING",
+				UUID.randomUUID());
+		UUID permission = jdbc.queryForObject("SELECT id FROM permissions WHERE code = 'ATTENDANCE_EXPLAIN_ON_BEHALF'", UUID.class);
+		jdbc.update("DELETE FROM role_permissions WHERE role_id = ? AND permission_id = ?", HR, permission);
+		Map<String, Object> body = Map.of("workDate", LocalDate.now().minusDays(1).toString(), "reason", "Quên chấm", "employeeId", other.toString());
+		assertThat(rest.postForEntity(base() + "/explanations", auth(body), Map.class).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+		jdbc.update("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?) ON CONFLICT DO NOTHING", HR, permission);
+		try {
+			var created = rest.postForEntity(base() + "/explanations", auth(body), Map.class);
+			assertThat(created.getStatusCode()).as("%s", created.getBody()).isEqualTo(HttpStatus.CREATED);
+			assertThat(created.getBody()).containsEntry("employeeId", other.toString());
+		}
+		finally {
+			jdbc.update("DELETE FROM role_permissions WHERE role_id = ? AND permission_id = ?", HR, permission);
+		}
+	}
+	@Test void updatesShiftTimesButNotCodeOrMode() {
+		Map<String, Object> body = new java.util.HashMap<>(Map.of("code", "HC", "name", "Hành chính", "mode", "FIXED",
+				"shiftStart", "08:00:00", "shiftEnd", "05:00:00"));
+		var created = rest.postForEntity(base() + "/shifts", auth(body), Map.class);
+		assertThat(created.getStatusCode()).as("%s", created.getBody()).isEqualTo(HttpStatus.CREATED);
+		String id = (String) created.getBody().get("id");
+		body.put("shiftEnd", "17:00:00");
+		var updated = rest.exchange(base() + "/shifts/" + id, HttpMethod.PUT, auth(body), Map.class);
+		assertThat(updated.getStatusCode()).as("%s", updated.getBody()).isEqualTo(HttpStatus.OK);
+		assertThat(updated.getBody()).containsEntry("shiftEnd", "17:00:00");
+		body.put("code", "KHAC");
+		assertThat(rest.exchange(base() + "/shifts/" + id, HttpMethod.PUT, auth(body), Map.class).getStatusCode())
+				.isEqualTo(HttpStatus.BAD_REQUEST);
+	}
+	@Test void inactiveShiftCannotBeScheduledButCanBeReactivated() {
+		var created = rest.postForEntity(base() + "/shifts", auth(Map.of("code", "OLD", "name", "Ca cũ", "mode", "FIXED",
+				"shiftStart", "08:00:00", "shiftEnd", "17:00:00")), Map.class);
+		String id = (String) created.getBody().get("id");
+		assertThat(created.getBody()).containsEntry("active", true);
+		var off = rest.exchange(base() + "/shifts/" + id + "/active", HttpMethod.PUT, auth(Map.of("active", false)), Map.class);
+		assertThat(off.getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(off.getBody()).containsEntry("active", false);
+		LocalDate from = LocalDate.now().plusDays(1);
+		Map<String, Object> schedule = Map.of("employeeId", employee, "from", from.toString(), "to", from.toString(), "shiftPatternIds", List.of(id));
+		assertThat(rest.postForEntity(base() + "/schedules", auth(schedule), Map.class).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+		rest.exchange(base() + "/shifts/" + id + "/active", HttpMethod.PUT, auth(Map.of("active", true)), Map.class);
+		assertThat(rest.postForEntity(base() + "/schedules", auth(schedule), List.class).getStatusCode()).isEqualTo(HttpStatus.CREATED);
 	}
 }

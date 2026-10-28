@@ -113,4 +113,35 @@ class ContractIntegrationTest extends AbstractIntegrationTest {
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM contract_expiry_alerts WHERE contract_id = ?",
 				Integer.class, contractId)).isEqualTo(1);
 	}
+	@Test void draftContractGetsExpiryAlertAndCanBeActivatedManually() {
+		var template = rest.postForEntity(path() + "/templates", auth(Map.of("code", "MANUAL", "name", "Mẫu ký tay", "body", "HĐ ${employeeName}")), Map.class);
+		assertThat(template.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+		LocalDate end = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(5);
+		var document = rest.postForEntity(path() + "/documents", auth(Map.of("employeeId", employee,
+				"templateId", template.getBody().get("id"), "effectiveFrom", LocalDate.now().toString(),
+				"effectiveTo", end.toString())), Map.class);
+		assertThat(document.getStatusCode()).as("%s", document.getBody()).isEqualTo(HttpStatus.CREATED);
+		assertThat(document.getBody()).containsEntry("status", "DRAFT");
+		String id = (String) document.getBody().get("id");
+		settings.setTenantSetting(tenant, ContractSettings.EXPIRY_WARNING_DAYS, 15);
+		ReflectionTestUtils.invokeMethod(context.getBean("contractService"), "scanExpiry");
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM contract_expiry_alerts WHERE contract_id = ?",
+				Integer.class, UUID.fromString(id))).isEqualTo(1);
+		var activated = rest.postForEntity(path() + "/documents/" + id + "/manual-signature", auth(null), Map.class);
+		assertThat(activated.getStatusCode()).as("%s", activated.getBody()).isEqualTo(HttpStatus.OK);
+		assertThat(activated.getBody()).containsEntry("status", "SIGNED");
+		assertThat(rest.postForEntity(path() + "/documents/" + id + "/manual-signature", auth(null), Map.class).getStatusCode())
+				.isEqualTo(HttpStatus.CONFLICT);
+	}
+	@Test void templateWithTermComputesEndDateWhenContractOmitsIt() {
+		var template = rest.postForEntity(path() + "/templates", auth(Map.of("code", "TERM12", "name", "HĐ 12 tháng",
+				"body", "HĐ ${employeeName} đến ${effectiveTo}", "termMonths", 12)), Map.class);
+		assertThat(template.getStatusCode()).as("%s", template.getBody()).isEqualTo(HttpStatus.CREATED);
+		assertThat(template.getBody()).containsEntry("termMonths", 12);
+		LocalDate from = LocalDate.of(2026, 1, 15);
+		var document = rest.postForEntity(path() + "/documents", auth(Map.of("employeeId", employee,
+				"templateId", template.getBody().get("id"), "effectiveFrom", from.toString())), Map.class);
+		assertThat(document.getStatusCode()).as("%s", document.getBody()).isEqualTo(HttpStatus.CREATED);
+		assertThat(document.getBody()).containsEntry("effectiveTo", "2027-01-15");
+	}
 }

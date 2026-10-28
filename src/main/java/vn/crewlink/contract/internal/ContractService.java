@@ -72,7 +72,8 @@ class ContractService {
 				.map(template -> template.getVersion() + 1).orElse(1);
 		ContractTemplate saved = templates.save(new ContractTemplate(tenantId, request.code(), next,
 				request.name(), request.body()));
-		audit.record(tenantId, AuditEntityTypes.CONTRACT_TEMPLATE, saved.getId(), AuditActions.CREATED, Set.of("code", "version", "name", "body"));
+		saved.termMonths(request.termMonths());
+		audit.record(tenantId, AuditEntityTypes.CONTRACT_TEMPLATE, saved.getId(), AuditActions.CREATED, Set.of("code", "version", "name", "body", "termMonths"));
 		return mapper.toView(saved);
 	}
 	@Transactional(readOnly = true)
@@ -106,17 +107,20 @@ class ContractService {
 				throw new BusinessConflictException("Phụ lục cần hợp đồng đã ký của cùng nhân viên");
 			kind = "ADDENDUM";
 		}
+		// Mẫu có thời hạn xác định thì hợp đồng không được để không thời hạn: tự tính từ ngày hiệu lực nếu không nhập.
+		LocalDate effectiveTo = request.effectiveTo() != null ? request.effectiveTo()
+				: template.getTermMonths() == null ? null : request.effectiveFrom().plusMonths(template.getTermMonths());
 		byte[] content = renderer.render(template.getBody(), Map.of(
 				"employeeName", employee.fullName(), "employeeCode", employee.code(),
 				"tenantName", organizations.tenantName(tenantId),
 				"effectiveFrom", request.effectiveFrom().toString(),
-				"effectiveTo", request.effectiveTo() == null ? "" : request.effectiveTo().toString(),
+				"effectiveTo", effectiveTo == null ? "" : effectiveTo.toString(),
 				"today", LocalDate.now().toString()));
 		var file = storage.store(tenantId, template.getCode() + "-" + employee.code() + ".docx", DOCX_TYPE,
 				new ByteArrayInputStream(content), content.length, FileCategory.CONTRACT,
 				FileAccessType.PRIVATE_SIGNED, actorId());
 		ContractDocument saved = documents.save(new ContractDocument(tenantId, employee.id(), template.getId(),
-				request.parentContractId(), kind, request.effectiveFrom(), request.effectiveTo(), file.id()));
+				request.parentContractId(), kind, request.effectiveFrom(), effectiveTo, file.id()));
 		storage.bind(file.id(), tenantId, "CONTRACT", saved.getId());
 		audit.record(tenantId, AuditEntityTypes.CONTRACT, saved.getId(), AuditActions.CREATED,
 				Set.of("employeeId", "templateId", "kind", "effectiveFrom", "effectiveTo", "generatedFileId"));
@@ -140,6 +144,17 @@ class ContractService {
 				tenantId, signerUserId, "SIGNATURE_REQUESTED",
 				Map.of(), Map.of("path", "/contracts"), null,
 				"contract:sign-req:" + requestId, null));
+		return mapper.toView(document);
+	}
+	/** Kích hoạt hợp đồng ký tay khi tenant chưa cấu hình nhà cung cấp ký số: Nháp → Đã ký, không qua yêu cầu ký số. */
+	@Transactional
+	ContractView activateManually(UUID tenantId, UUID id) {
+		scopes.requireCompany(ContractPermissions.CONTRACT_WRITE, tenantId);
+		ContractDocument document = documents.findByIdAndTenantId(id, tenantId)
+				.orElseThrow(() -> new NoSuchElementException("Không tìm thấy hợp đồng"));
+		if (!document.getStatus().equals("DRAFT")) throw new BusinessConflictException("Hợp đồng không ở trạng thái bản nháp");
+		document.signedManually();
+		audit.record(tenantId, AuditEntityTypes.CONTRACT, id, AuditActions.SIGNED, Set.of("status", "signedFileId"));
 		return mapper.toView(document);
 	}
 	@ApplicationModuleListener
@@ -184,8 +199,8 @@ class ContractService {
 		for (UUID tenantId : jdbc.query("SELECT id FROM tenants", (rs, n) -> rs.getObject(1, UUID.class))) {
 			int days = settings.getTenantSetting(tenantId, ContractSettings.EXPIRY_WARNING_DAYS);
 			if (days < 0 || days > 3650) continue;
-			for (ContractDocument document : documents.findByTenantIdAndStatusAndEffectiveToBetween(
-					tenantId, "SIGNED", today, today.plusDays(days))) {
+			for (ContractDocument document : documents.findByTenantIdAndStatusInAndEffectiveToBetween(
+					tenantId, List.of("DRAFT", "PENDING_SIGNATURE", "SIGNED"), today, today.plusDays(days))) {
 				if (!alerts.existsByContractIdAndDueOn(document.getId(), document.getEffectiveTo()))
 					alerts.save(new ContractExpiryAlert(tenantId, document.getId(), document.getEffectiveTo()));
 			}

@@ -38,7 +38,7 @@ class ApprovalController {
 	@ResponseStatus(HttpStatus.CREATED)
 	@PreAuthorize("hasAuthority('" + WORKFLOW_SUBMIT + "')")
 	ApprovalRequestResponse submit(@PathVariable String tenantId, @Valid @RequestBody SubmitApprovalRequest request) {
-		return service.submitRequest(tenants.resolve(tenantId), request.documentType(), request.documentId());
+		return service.submitRequest(tenants.resolve(tenantId), request.documentType(), request.documentId(), null);
 	}
 	@PostMapping("/{id}/decisions")
 	@PreAuthorize("hasAuthority('" + WORKFLOW_APPROVE + "')")

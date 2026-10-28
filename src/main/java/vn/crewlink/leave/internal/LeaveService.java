@@ -52,7 +52,7 @@ class LeaveService {
 	}
 	@Transactional
 	LeaveView submit(UUID tenantId, SubmitLeaveRequest input) {
-		UUID employeeId = access.ownEmployee(LeavePermissions.LEAVE_REQUEST, tenantId);
+		UUID employeeId = access.submitter(tenantId, input.employeeId());
 		var employee = employees.summary(employeeId);
 		if (!employee.status().equals("ACTIVE") || employee.hiredAt() != null && input.startDate().isBefore(employee.hiredAt()))
 			throw new BusinessConflictException("Nhân viên không hoạt động tại ngày bắt đầu đơn");
@@ -76,7 +76,8 @@ class LeaveService {
 		}
 		LeaveRequest saved = requests.save(new LeaveRequest(tenantId, employeeId, input.kind(), input.startDate(),
 				input.endDate(), input.requestedMinutes(), input.reason()));
-		saved.submitted(approvals.submit(tenantId, "LEAVE_REQUEST", saved.getId()));
+		saved.submitted(input.employeeId() == null ? approvals.submit(tenantId, "LEAVE_REQUEST", saved.getId())
+				: approvals.submitFor(tenantId, "LEAVE_REQUEST", saved.getId(), employeeId));
 		audit.record(tenantId, AuditEntityTypes.LEAVE_REQUEST, saved.getId(), AuditActions.SUBMITTED, Set.of("kind", "startDate", "endDate", "requestedMinutes"));
 		return mapper.toView(saved);
 	}

@@ -18,6 +18,7 @@ class ShiftPattern extends BaseEntity {
 	@Column(name = "shift_end", nullable = false) private LocalTime shiftEnd;
 	@Column(name = "break_minutes", nullable = false) private int breakMinutes;
 	@Column(name = "tolerance_minutes", nullable = false) private int toleranceMinutes;
+	@Column(nullable = false) private boolean active = true;
 	protected ShiftPattern() {}
 	ShiftPattern(UUID tenantId, String code, String name, String mode, LocalTime start, LocalTime end,
 			int breakMinutes, int toleranceMinutes) {
@@ -25,6 +26,12 @@ class ShiftPattern extends BaseEntity {
 		this.shiftStart = start; this.shiftEnd = end;
 		this.breakMinutes = breakMinutes; this.toleranceMinutes = toleranceMinutes;
 	}
+	void update(String name, LocalTime start, LocalTime end, int breakMinutes, int toleranceMinutes) {
+		this.name = name; this.shiftStart = start; this.shiftEnd = end;
+		this.breakMinutes = breakMinutes; this.toleranceMinutes = toleranceMinutes;
+	}
+	void setActive(boolean active) { this.active = active; }
+	public boolean isActive() { return active; }
 	public UUID getTenantId() { return tenantId; }
 	public String getCode() { return code; }
 	public String getName() { return name; }

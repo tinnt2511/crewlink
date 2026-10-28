@@ -43,7 +43,12 @@ class ExplanationService {
 	}
 	@Transactional
 	ExplanationView submit(UUID tenantId, ExplanationRequest request) {
-		UUID employeeId = access.employeeId(AttendancePermissions.ATTENDANCE_PUNCH);
+		UUID employeeId;
+		if (request.employeeId() == null) employeeId = access.employeeId(AttendancePermissions.ATTENDANCE_PUNCH);
+		else {
+			access.requireCompany(AttendancePermissions.ATTENDANCE_EXPLAIN_ON_BEHALF, tenantId);
+			employeeId = request.employeeId();
+		}
 		if (!employees.summary(employeeId).tenantId().equals(tenantId))
 			throw new AccessDeniedException("Nhân viên thuộc tenant khác");
 		if (request.workDate().isAfter(LocalDate.now()) || request.workDate().isBefore(LocalDate.now().minusDays(60)))
@@ -53,7 +58,8 @@ class ExplanationService {
 			throw new BusinessConflictException("Tháng công đã chốt");
 		AttendanceExplanation saved = explanations.save(new AttendanceExplanation(tenantId, employeeId,
 				request.workDate(), request.reason()));
-		saved.submitted(approvals.submit(tenantId, "ATTENDANCE_EXPLANATION", saved.getId()));
+		saved.submitted(request.employeeId() == null ? approvals.submit(tenantId, "ATTENDANCE_EXPLANATION", saved.getId())
+				: approvals.submitFor(tenantId, "ATTENDANCE_EXPLANATION", saved.getId(), employeeId));
 		audit.record(tenantId, AuditEntityTypes.ATTENDANCE_EXPLANATION, saved.getId(), AuditActions.SUBMITTED,
 				Set.of("workDate", "reason", "approvalRequestId"));
 		return mapper.toView(saved);

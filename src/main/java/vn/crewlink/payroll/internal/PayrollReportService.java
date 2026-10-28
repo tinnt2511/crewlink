@@ -68,7 +68,7 @@ class PayrollReportService {
 			var a = placed.get(p.getEmployeeId());
 			BigDecimal er = employer.getOrDefault(p.getEmployeeId(), BigDecimal.ZERO);
 			String unitKey = a == null ? NONE : a.orgUnitId().toString(), siteKey = a == null || a.workSiteId() == null ? NONE : a.workSiteId().toString();
-			units.computeIfAbsent(unitKey, k -> new Acc(k, a == null ? "Chưa có điều động" : orElse(organizations.unitNameAt(a.orgUnitId(), end), k))).add(p, er);
+			units.computeIfAbsent(unitKey, k -> new Acc(k, a == null ? "Chưa có điều động" : orElse(organizations.unitNameAt(a.orgUnitId(), end), "Đơn vị không xác định"))).add(p, er);
 			sites.computeIfAbsent(siteKey, k -> new Acc(k, siteKey.equals(NONE) ? "Không gắn công trình" : orElse(organizations.workSiteName(a.workSiteId()), k))).add(p, er);
 			total.add(p, er);
 		}

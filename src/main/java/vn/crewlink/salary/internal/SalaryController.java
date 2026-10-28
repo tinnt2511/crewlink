@@ -28,7 +28,7 @@ import static vn.crewlink.salary.SalaryPermissions.SALARY_WRITE;
 class SalaryController {
 	private final SalaryService service;
 	SalaryController(SalaryService service) { this.service = service; }
-	record SalaryRequest(@NotNull @DecimalMin("0") BigDecimal baseSalary,
+	record SalaryRequest(@NotNull @DecimalMin(value = "0", inclusive = false, message = "Lương cơ bản phải lớn hơn 0") BigDecimal baseSalary,
 		@NotNull @DecimalMin("0") BigDecimal allowance, @NotBlank @Pattern(regexp = "[A-Z]{3}") String currency,
 		@NotNull LocalDate effectiveFrom, @Size(max = 500) String reason) {}
 	@GetMapping
@@ -42,5 +42,11 @@ class SalaryController {
 	SalaryRecordView add(@PathVariable UUID tenantId, @PathVariable UUID employeeId,
 			@Valid @RequestBody SalaryRequest request) {
 		return service.add(tenantId, employeeId, request);
+	}
+	@org.springframework.web.bind.annotation.DeleteMapping("/{recordId}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@PreAuthorize("hasAuthority('" + SALARY_WRITE + "')")
+	void cancel(@PathVariable UUID tenantId, @PathVariable UUID employeeId, @PathVariable UUID recordId) {
+		service.cancel(tenantId, employeeId, recordId);
 	}
 }

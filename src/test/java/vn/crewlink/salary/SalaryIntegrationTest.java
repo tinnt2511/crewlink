@@ -72,4 +72,33 @@ class SalaryIntegrationTest extends AbstractIntegrationTest {
 		assertThat(history.getBody()).hasSize(2);
 		assertThat(jdbc.queryForObject("SELECT count(*) FROM salary_records WHERE employee_id = ? AND effective_to IS NOT NULL", Integer.class, employeeId)).isEqualTo(1);
 	}
+
+	@Test
+	void rejectsSalaryBelowConfiguredMinimumWage() {
+		jdbc.update("INSERT INTO legal_parameter_versions (id, tenant_id, code, region_code, bracket_from, value, unit, effective_from, legal_reference, source_url) "
+				+ "VALUES (?, ?, 'REGIONAL_MINIMUM_WAGE', 'IV', -1, 3700000, 'VND', ?, 'Nghị định', 'https://example.com')",
+				UUID.randomUUID(), tenantId, LocalDate.now().minusYears(1));
+		String path = "/api/salary/tenants/" + tenantId + "/employees/" + employeeId + "/history";
+		Map<String, Object> low = Map.of("baseSalary", 3000000, "allowance", 0, "currency", "VND", "effectiveFrom", LocalDate.now().toString());
+		assertThat(rest.postForEntity(path, auth(low), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+		Map<String, Object> ok = Map.of("baseSalary", 3700000, "allowance", 0, "currency", "VND", "effectiveFrom", LocalDate.now().toString());
+		assertThat(rest.postForEntity(path, auth(ok), Map.class).getStatusCode()).isEqualTo(HttpStatus.CREATED);
+	}
+
+	@Test
+	void cancelsLatestRecordAndReopensThePreviousOne() {
+		String path = "/api/salary/tenants/" + tenantId + "/employees/" + employeeId + "/history";
+		var first = rest.postForEntity(path, auth(Map.of("baseSalary", 1000, "allowance", 0, "currency", "VND",
+				"effectiveFrom", LocalDate.now().minusMonths(3).toString())), Map.class);
+		var second = rest.postForEntity(path, auth(Map.of("baseSalary", 5, "allowance", 0, "currency", "VND",
+				"effectiveFrom", LocalDate.now().minusDays(1).toString())), Map.class);
+		assertThat(second.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+		// Chỉ hủy được bản mới nhất.
+		assertThat(rest.exchange(path + "/" + first.getBody().get("id"), org.springframework.http.HttpMethod.DELETE, auth(null), Void.class)
+				.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+		var cancelled = rest.exchange(path + "/" + second.getBody().get("id"), org.springframework.http.HttpMethod.DELETE, auth(null), Map.class);
+		assertThat(cancelled.getStatusCode()).as("%s", cancelled.getBody()).isEqualTo(HttpStatus.NO_CONTENT);
+		assertThat(jdbc.queryForObject("SELECT count(*) FROM salary_records WHERE employee_id = ?", Integer.class, employeeId)).isEqualTo(1);
+		assertThat(jdbc.queryForObject("SELECT effective_to FROM salary_records WHERE employee_id = ?", java.sql.Date.class, employeeId)).isNull();
+	}
 }

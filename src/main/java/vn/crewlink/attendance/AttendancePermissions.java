@@ -16,6 +16,7 @@ public class AttendancePermissions implements PermissionPatch {
 	public static final String ATTENDANCE_CONFIRM = "ATTENDANCE_CONFIRM";
 	public static final String ATTENDANCE_ADJUST = "ATTENDANCE_ADJUST";
 	public static final String ATTENDANCE_AUDIT = "ATTENDANCE_AUDIT";
+	public static final String ATTENDANCE_EXPLAIN_ON_BEHALF = "ATTENDANCE_EXPLAIN_ON_BEHALF";
 	@Override public String module() { return "attendance"; }
 	@Override public List<PermissionDefinition> permissions() {
 		return List.of(
@@ -25,6 +26,7 @@ public class AttendancePermissions implements PermissionPatch {
 				new PermissionDefinition(ATTENDANCE_CLOSE, "Chốt bảng công", Set.of(Roles.ADMIN, Roles.HR)),
 				new PermissionDefinition(ATTENDANCE_ADJUST, "Nhập, sửa và hủy log chấm công thủ công (có lý do, có audit)", Set.of(Roles.ADMIN, Roles.HR)),
 				new PermissionDefinition(ATTENDANCE_AUDIT, "Xem tín hiệu chấm công bất thường (tọa độ trùng, nhảy công trình) và xử lý nghi vấn chấm hộ", Set.of(Roles.ADMIN, Roles.HR)),
+				new PermissionDefinition(ATTENDANCE_EXPLAIN_ON_BEHALF, "Tạo giải trình chấm công thay nhân viên", Set.of(Roles.ADMIN, Roles.HR)),
 				new PermissionDefinition(ATTENDANCE_CONFIRM, "Xác nhận bảng công đơn vị (tổ trưởng/quản lý); quyền thực tế theo trưởng đơn vị", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER, Roles.EMPLOYEE)));
 	}
 }

@@ -41,5 +41,7 @@ class ContractDocument extends BaseEntity {
 	public UUID getSignedFileId() { return signedFileId; }
 	void pendingSignature(UUID requestId) { this.signatureRequestId = requestId; this.status = "PENDING_SIGNATURE"; }
 	void signed(UUID fileId) { this.signedFileId = fileId; this.status = "SIGNED"; }
+	/** Ký tay ngoài hệ thống: bản tạo ra được coi là bản ký, không qua nhà cung cấp ký số. */
+	void signedManually() { this.signedFileId = generatedFileId; this.status = "SIGNED"; }
 	void cancel() { this.status = "CANCELLED"; }
 }

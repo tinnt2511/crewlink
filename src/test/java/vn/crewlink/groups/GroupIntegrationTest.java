@@ -69,6 +69,7 @@ class GroupIntegrationTest extends AbstractIntegrationTest {
 		var created = rest.postForEntity(base(), auth(ownerToken, Map.of("name", "Phòng Kỹ thuật", "type", "DEPARTMENT",
 				"visibility", visibility)), Map.class);
 		assertThat(created.getStatusCode()).as("%s", created.getBody()).isEqualTo(HttpStatus.CREATED);
+		assertThat(created.getBody().get("createdAt")).as("createdAt phải có ngay trong phản hồi tạo mới").isNotNull();
 		return (String) created.getBody().get("id");
 	}
 

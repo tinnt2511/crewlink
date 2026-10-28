@@ -100,8 +100,8 @@ class ComponentService {
 				{ "ot_ngay_nghi", "Làm thêm ngày nghỉ tuần (200%)", "EARNING", "22", "ROUND(luong_cb / (cong_chuan * 8) * gio_ot_nghi * 2)" },
 				{ "ot_ngay_le", "Làm thêm ngày lễ (300%)", "EARNING", "23", "ROUND(luong_cb / (cong_chuan * 8) * gio_ot_le * 3)" },
 				{ "phu_cap_ca_dem", "Phụ cấp làm đêm (30%)", "EARNING", "24", "ROUND(luong_cb / (cong_chuan * 8) * gio_dem * 0.3)" },
-				{ "bhxh_nguoi_lao_dong", "BHXH/BHYT/BHTN người lao động", "DEDUCTION", "30", "ROUND(luong_cb * tl_bhxh_nv)" },
-				{ "bhxh_doanh_nghiep", "BHXH/BHYT/BHTN doanh nghiệp đóng", "INFO", "40", "ROUND(luong_cb * tl_bhxh_dn)" } };
+				{ "bhxh_nguoi_lao_dong", "BHXH/BHYT/BHTN người lao động", "DEDUCTION", "30", "IF(cong_thuc_te >= 14, ROUND(luong_cb * tl_bhxh_nv), 0)" },
+				{ "bhxh_doanh_nghiep", "BHXH/BHYT/BHTN doanh nghiệp đóng", "INFO", "40", "IF(cong_thuc_te >= 14, ROUND(luong_cb * tl_bhxh_dn), 0)" } };
 		for (String[] row : template) {
 			PayComponent component = components.save(new PayComponent(tenantId, row[0], row[1], row[2], Integer.parseInt(row[3])));
 			publish(component, versions.save(new PayComponentVersion(tenantId, component.getId(), 1, row[4], effectiveFrom, access.userId())));

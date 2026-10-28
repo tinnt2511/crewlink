@@ -14,12 +14,13 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
-record ShiftRequest(@NotBlank @Pattern(regexp = "[A-Z0-9_]{2,80}") String code,
+record ShiftRequest(@NotBlank @Pattern(regexp = "[A-Z0-9_]{2,80}", message = "Mã ca chỉ gồm chữ in hoa, số và dấu gạch dưới (vd: CA_SANG)") String code,
 		@NotBlank String name, @NotBlank @Pattern(regexp = "FIXED|ROTATING") String mode,
 		@NotNull LocalTime shiftStart, @NotNull LocalTime shiftEnd,
 		@Min(0) @Max(240) Integer breakMinutes, @Min(0) @Max(120) Integer toleranceMinutes) {}
 record ShiftView(UUID id, UUID tenantId, String code, String name, String mode,
-		LocalTime shiftStart, LocalTime shiftEnd, int breakMinutes, int toleranceMinutes) {}
+		LocalTime shiftStart, LocalTime shiftEnd, int breakMinutes, int toleranceMinutes, boolean active) {}
+record ShiftActiveRequest(@NotNull Boolean active) {}
 record ScheduleRequest(@NotNull UUID employeeId, @NotNull LocalDate from,
 		@NotNull LocalDate to, @NotEmpty @Size(max = 31) List<UUID> shiftPatternIds) {}
 record ScheduleView(UUID id, UUID tenantId, UUID employeeId, UUID workSiteId,
@@ -35,7 +36,9 @@ record WebPunchRequest(UUID employeeId, UUID workSiteId, @NotBlank @Pattern(rege
 record PunchView(UUID id, UUID tenantId, UUID employeeId, UUID workSiteId,
 		String source, String direction, String externalEventId, Instant occurredAt,
 		BigDecimal latitude, BigDecimal longitude, UUID actorUserId) {}
-record ExplanationRequest(@NotNull LocalDate workDate, @NotBlank @Size(max = 2000) String reason) {}
+record ExplanationRequest(@NotNull LocalDate workDate, @NotBlank @Size(max = 2000) String reason,
+		/** Tạo thay nhân viên này (cần ATTENDANCE_EXPLAIN_ON_BEHALF); bỏ trống thì giải trình của chính người gọi. */
+		UUID employeeId) {}
 record ExplanationView(UUID id, UUID tenantId, UUID employeeId, LocalDate workDate,
 		String reason, String status, UUID approvalRequestId) {}
 record CloseMonthRequest(@Min(2000) @Max(2100) int year, @Min(1) @Max(12) int month) {}

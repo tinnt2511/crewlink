@@ -14,10 +14,13 @@ class ContractTemplate extends BaseEntity {
 	@Column(nullable = false) private int version;
 	@Column(nullable = false) private String name;
 	@Column(nullable = false, columnDefinition = "text") private String body;
+	@Column(name = "term_months") private Integer termMonths;
 	protected ContractTemplate() {}
 	ContractTemplate(UUID tenantId, String code, int version, String name, String body) {
 		this.tenantId = tenantId; this.code = code; this.version = version; this.name = name; this.body = body;
 	}
+	void termMonths(Integer months) { this.termMonths = months; }
+	public Integer getTermMonths() { return termMonths; }
 	public UUID getTenantId() { return tenantId; }
 	public String getCode() { return code; }
 	public int getVersion() { return version; }
