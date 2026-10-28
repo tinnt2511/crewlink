@@ -1,5 +1,6 @@
 package vn.crewlink.platform.internal.jobs;
 
+import java.lang.reflect.Field;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -55,7 +56,7 @@ class JobRegistry {
 
 	private static Job describe(ScheduledTask scheduled) {
 		Task task = scheduled.getTask();
-		if (!(task.getRunnable() instanceof ScheduledMethodRunnable runnable)) return null;
+		if (!(unwrap(task.getRunnable()) instanceof ScheduledMethodRunnable runnable)) return null;
 		Class<?> type = ClassUtils.getUserClass(runnable.getTarget());
 		String method = runnable.getMethod().getName();
 		Instant next = scheduled.nextExecution();
@@ -65,5 +66,24 @@ class JobRegistry {
 			return new Job(key(type, method), type.getName(), method, kind, interval.getInterval() + " ms", interval.getInterval(), next);
 		}
 		return new Job(key(type, method), type.getName(), method, "OTHER", task.toString(), null, next);
+	}
+
+	/**
+	 * Spring 6.1+ bọc runnable của mỗi {@link Task} trong một lớp ghi nhận kết quả (không công khai), nên {@code getRunnable()}
+	 * không còn là {@link ScheduledMethodRunnable}. Gỡ từng lớp bọc qua trường {@code runnable}; test JobRegistryTest bắt được
+	 * nếu phiên bản Spring sau này đổi cấu trúc.
+	 */
+	private static Runnable unwrap(Runnable runnable) {
+		Runnable current = runnable;
+		for (int depth = 0; depth < 5 && current != null && !(current instanceof ScheduledMethodRunnable); depth++) {
+			try {
+				Field field = current.getClass().getDeclaredField("runnable");
+				field.setAccessible(true);
+				current = field.get(current) instanceof Runnable inner ? inner : null;
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				return null;
+			}
+		}
+		return current;
 	}
 }
