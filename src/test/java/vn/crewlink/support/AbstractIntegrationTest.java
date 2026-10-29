@@ -38,6 +38,8 @@ public abstract class AbstractIntegrationTest {
 
 	@DynamicPropertySource
 	static void configureDynamicProperties(DynamicPropertyRegistry registry) {
+		// application.yml không còn secret mặc định (fail-fast), test tự cấp khoá riêng.
+		registry.add("crewlink.jwt.secret", () -> "test-only-jwt-secret-0123456789abcdef0123456789abcdef");
 		registry.add("crewlink.employee.national-id-key", () -> java.util.Base64.getEncoder().encodeToString(new byte[32]));
 		registry.add("crewlink.mfa.encryption-key", () -> java.util.Base64.getEncoder().encodeToString(new byte[32]));
 		registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);

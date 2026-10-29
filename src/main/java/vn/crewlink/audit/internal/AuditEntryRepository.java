@@ -34,4 +34,13 @@ interface AuditEntryRepository extends JpaRepository<AuditEntry, UUID> {
 	Page<AuditEntry> search(@Param("tenantId") UUID tenantId, @Param("type") String type,
 			@Param("action") String action, @Param("actor") UUID actor,
 			@Param("fromTime") Instant fromTime, @Param("toTime") Instant toTime, Pageable pageable);
+
+	@Query(value = """
+			SELECT DISTINCT ON (aggregate_id) aggregate_id, count(*) OVER (PARTITION BY aggregate_id) AS change_count,
+			       occurred_at AS last_occurred_at, action AS last_action
+			FROM audit_entries
+			WHERE tenant_id = :tenantId AND aggregate_type = :type
+			ORDER BY aggregate_id, occurred_at DESC
+			""", nativeQuery = true)
+	List<Object[]> summarizeByType(@Param("tenantId") UUID tenantId, @Param("type") String type);
 }

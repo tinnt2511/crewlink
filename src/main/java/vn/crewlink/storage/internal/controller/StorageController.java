@@ -97,7 +97,7 @@ public class StorageController {
 		Resource resource = storageService.loadAsResource(fileId);
 		return ResponseEntity.ok()
 				.header(HttpHeaders.CONTENT_TYPE, metadata.contentType())
-				.header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + metadata.filename() + "\"")
+				.header(HttpHeaders.CONTENT_DISPOSITION, inline(metadata.filename()))
 				.body(resource);
 	}
 
@@ -114,7 +114,7 @@ public class StorageController {
 		Resource resource = storageService.loadThumbnailAsResource(fileId);
 		return ResponseEntity.ok()
 				.header(HttpHeaders.CONTENT_TYPE, "image/jpeg")
-				.header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"thumb_" + metadata.filename() + "\"")
+				.header(HttpHeaders.CONTENT_DISPOSITION, inline("thumb_" + metadata.filename()))
 				.body(resource);
 	}
 
@@ -133,7 +133,7 @@ public class StorageController {
 		Resource resource = storageService.loadAsResource(fileId);
 		return ResponseEntity.ok()
 				.header(HttpHeaders.CONTENT_TYPE, metadata.contentType())
-				.header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + metadata.filename() + "\"")
+				.header(HttpHeaders.CONTENT_DISPOSITION, inline(metadata.filename()))
 				.body(resource);
 	}
 
@@ -154,7 +154,7 @@ public class StorageController {
 		Resource resource = storageService.loadAsResource(fileId);
 		return ResponseEntity.ok()
 				.header(HttpHeaders.CONTENT_TYPE, metadata.contentType())
-				.header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + metadata.filename() + "\"")
+				.header(HttpHeaders.CONTENT_DISPOSITION, inline(metadata.filename()))
 				.body(resource);
 	}
 
@@ -167,6 +167,12 @@ public class StorageController {
 	) {
 		String signedUrl = storageService.generateSignedUrl(fileId, Duration.ofMinutes(ttlMinutes));
 		return Map.of("fileId", fileId, "signedUrl", signedUrl, "ttlMinutes", ttlMinutes);
+	}
+
+	/** inline + filename*=UTF-8'' để tên tiếng Việt hiển thị đúng. */
+	static String inline(String filename) {
+		return org.springframework.http.ContentDisposition.inline()
+				.filename(filename, java.nio.charset.StandardCharsets.UTF_8).build().toString();
 	}
 
 	@DeleteMapping("/{fileId}")

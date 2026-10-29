@@ -69,9 +69,9 @@ crewlink:
       # Origin được mở WebSocket /ws, phân tách bằng dấu phẩy (vd https://app.crewlink.vn).
       allowed-origins: ${CREWLINK_CHAT_WS_ALLOWED_ORIGINS:*}
   jwt:
-    # Dev-only mặc định — PHẢI override bằng JWT_SECRET ở mọi môi trường
-    # ngoài local dev. Tối thiểu 256 bit cho HMAC-SHA256.
-    secret: ${JWT_SECRET:dev-only-change-me-0123456789abcdef0123456789abcdef}
+    # Không có mặc định: thiếu JWT_SECRET thì app từ chối khởi động (xem JwtProperties).
+    # Local dev đặt trong .env (mẫu ở .env.example). Tối thiểu 256 bit cho HMAC-SHA256.
+    secret: ${JWT_SECRET}
     access-token-ttl: PT15M
     refresh-token-ttl: P30D
   neo4j:
@@ -99,11 +99,18 @@ crewlink:
       vapid-key: ${CREWLINK_FIREBASE_WEB_VAPID_KEY:}
   notification:
     retry-delay-ms: ${CREWLINK_NOTIFICATION_RETRY_DELAY_MS:5000}
-  object-storage:
-    endpoint: ${OBJECT_STORAGE_ENDPOINT:http://localhost:9000}
-    access-key: ${OBJECT_STORAGE_ACCESS_KEY:crewlink}
-    secret-key: ${OBJECT_STORAGE_SECRET_KEY:crewlink123}
-    bucket: ${OBJECT_STORAGE_BUCKET:crewlink}
+  storage:
+    # local (mặc định, dev) hoặc s3 (prod: MinIO/SeaweedFS/S3).
+    type: ${STORAGE_TYPE:local}
+    # Rỗng = URL tải trả về đường dẫn tương đối (/api/storage/files/...). Chỉ đặt khi cần URL tuyệt đối.
+    public-base-url: ${STORAGE_PUBLIC_BASE_URL:}
+    local:
+      base-path: ${STORAGE_LOCAL_PATH:./uploads}
+    s3:
+      endpoint: ${OBJECT_STORAGE_ENDPOINT:http://localhost:9000}
+      access-key: ${OBJECT_STORAGE_ACCESS_KEY:crewlink}
+      secret-key: ${OBJECT_STORAGE_SECRET_KEY:crewlink123}
+      bucket: ${OBJECT_STORAGE_BUCKET:crewlink}
   # Truy vết request API (vn.crewlink.platform.internal.trace).
   trace:
     enabled: ${CREWLINK_TRACE_ENABLED:true}

@@ -62,7 +62,7 @@ public class LocalStorageProvider implements StorageProvider {
 	public Resource read(String objectKey) {
 		Path targetPath = resolvePath(objectKey);
 		if (!Files.exists(targetPath) || !Files.isReadable(targetPath)) {
-			throw new RuntimeException("File not found or not readable: " + objectKey);
+			throw new StorageObjectNotFoundException(objectKey);
 		}
 		return new FileSystemResource(targetPath);
 	}

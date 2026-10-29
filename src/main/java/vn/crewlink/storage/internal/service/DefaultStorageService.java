@@ -62,8 +62,8 @@ public class DefaultStorageService implements StorageService {
 			ImageCompressor imageCompressor,
 			DataScopeService scopes,
 			List<RecordFilePolicy> recordPolicies,
-			@Value("${crewlink.jwt.secret:dev-only-change-me-0123456789abcdef0123456789abcdef}") String jwtSecret,
-			@Value("${crewlink.storage.local.base-url:http://localhost:8088/api/storage/files}") String baseUrl
+			@Value("${crewlink.jwt.secret}") String jwtSecret,
+			@Value("${crewlink.storage.public-base-url:}") String publicBaseUrl
 	) {
 		this.storageProvider = storageProvider;
 		this.storedFileRepository = storedFileRepository;
@@ -72,7 +72,7 @@ public class DefaultStorageService implements StorageService {
 		this.scopes = scopes;
 		this.recordPolicies = recordPolicies;
 		this.jwtSecret = jwtSecret;
-		this.baseUrl = baseUrl;
+		this.baseUrl = StorageUrls.filesBase(publicBaseUrl);
 	}
 
 	@Override
@@ -251,7 +251,7 @@ public class DefaultStorageService implements StorageService {
 		requireRead(fileId);
 		long expiresAt = Instant.now().plus(ttl).getEpochSecond();
 		String signature = calculateHmacSignature(fileId, expiresAt);
-		return String.format("%s/signed/%s?expires=%d&signature=%s", baseUrl, fileId, expiresAt, signature);
+		return StorageUrls.signed(baseUrl, fileId, expiresAt, signature);
 	}
 
 	@Override

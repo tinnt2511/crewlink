@@ -17,6 +17,7 @@ import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
 import io.minio.StatObjectArgs;
+import io.minio.errors.ErrorResponseException;
 
 /**
  * Nhà cung cấp lưu trữ tùy chọn trên S3 / MinIO / SeaweedFS S3 API (chỉ kích hoạt khi crewlink.storage.type=s3).
@@ -55,6 +56,12 @@ public class MinioS3StorageProvider implements StorageProvider {
 		}
 	}
 
+	/** Tạo bucket nếu thiếu — gọi lại mỗi lần ghi phòng khi lúc khởi động storage chưa sẵn sàng. */
+	private void ensureBucket() throws Exception {
+		if (!minioClient.bucketExists(BucketExistsArgs.builder().bucket(bucket).build()))
+			minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());
+	}
+
 	@Override
 	public String getStorageType() {
 		return "S3";
@@ -63,6 +70,7 @@ public class MinioS3StorageProvider implements StorageProvider {
 	@Override
 	public void write(String objectKey, InputStream inputStream, long sizeBytes, String contentType) {
 		try {
+			ensureBucket();
 			minioClient.putObject(
 					PutObjectArgs.builder()
 							.bucket(bucket)
@@ -89,8 +97,14 @@ public class MinioS3StorageProvider implements StorageProvider {
 			);
 			return new InputStreamResource(stream);
 		}
+		catch (ErrorResponseException e) {
+			String code = e.errorResponse() == null ? null : e.errorResponse().code();
+			if ("NoSuchKey".equals(code) || "NoSuchBucket".equals(code) || "NoSuchObject".equals(code))
+				throw new StorageObjectNotFoundException(objectKey);
+			throw new StorageUnavailableException("S3 trả lỗi khi đọc object: " + objectKey + " (" + code + ")", e);
+		}
 		catch (Exception e) {
-			throw new RuntimeException("Failed to read object from S3: " + objectKey, e);
+			throw new StorageUnavailableException("Không đọc được object từ S3: " + objectKey, e);
 		}
 	}
 

@@ -214,6 +214,18 @@ curl -i http://localhost:8088/api/employees \
 Có thể bỏ `| jq -r '.accessToken'` và xem response đăng nhập nếu muốn kiểm tra
 format DTO thực tế trước khi gọi API tiếp theo.
 
+### Cấu hình bắt buộc: `JWT_SECRET`
+
+`crewlink.jwt.secret` **không có giá trị mặc định** — thiếu `JWT_SECRET` (hoặc ngắn hơn 32 ký tự) thì
+app từ chối khởi động. Local dev dùng giá trị mẫu trong `.env.example`:
+
+```bash
+export JWT_SECRET=dev-only-change-me-0123456789abcdef0123456789abcdef
+./mvnw spring-boot:run
+```
+
+Integration test tự cấp khoá riêng qua `AbstractIntegrationTest`. Ở môi trường thật phải đặt khoá ngẫu nhiên.
+
 ### Bật log SQL bằng biến môi trường
 
 CrewLink mặc định không ghi SQL và giá trị bind ra log. Khi cần debug local,
