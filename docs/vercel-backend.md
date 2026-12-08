@@ -45,8 +45,8 @@ migration; tài khoản demo chỉ tạo trong database demo riêng.
 ## Triển khai
 
 1. Import `tinnt2511/crewlink` trong Vercel workspace cá nhân.
-2. Chọn nhánh `main`, root directory `/`, và đảm bảo Vercel nhận diện
-   `Dockerfile.vercel`.
+2. Chọn nhánh `main`, root directory `/`. `vercel.json` chọn preset
+   `container`; Vercel dùng `Dockerfile.vercel` để build ứng dụng.
 3. Khai báo các biến môi trường trên, sau đó deploy lại.
 4. Kiểm tra `GET /actuator/health` và các API cần thiết.
 
