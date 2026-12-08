@@ -202,7 +202,8 @@ kèm `candidates` (mọi lượt gán hiệu lực, cụ thể nhất trước) 
 - **Chưa làm:** `PolicyChanged` (chưa có aggregate chính sách; thuộc #57) và `PunchLogReceived` (`AttendancePunchAccepted` cố ý không mang
   thiết bị/GPS, chưa có cột thiết bị trên log chấm công; thuộc #55).
 
-### 2g. Độ trễ đồng bộ (`GET /api/graph/sync-latency?minutes=60`, `GRAPH_RECONCILE`)
+### 2g. Độ trễ đồng bộ (`GET /api/graph/sync-latency?minutes=60` hoặc `?from=YYYY-MM-DD&to=YYYY-MM-DD`, `GRAPH_RECONCILE`)
+Lọc theo ngày: `from`/`to` phải đi cùng nhau, tính cả hai đầu theo múi giờ máy chủ, tối đa 366 ngày; khi có thì bỏ qua `minutes` và kết quả trả thêm `from`/`to`.
 p50/p95/max của `completion_date − publication_date` trong outbox `event_publication` cho listener thuộc module graph, kèm số publication chưa
 hoàn tất. Test `GraphSyncIntegrationTest` bắn 50 event và khẳng định p95 ≤ 5 giây.
 

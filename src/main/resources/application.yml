@@ -131,7 +131,10 @@ logging:
   # Chèn trace ID của request (MDC "traceId") vào mọi dòng log để grep theo X-Request-Id.
   pattern:
     correlation: "[%X{traceId:-}] "
+  file:
+    name: logs/crewlink.log
   level:
+    vn.crewlink.graph.cypher: DEBUG
     org.hibernate.SQL: ${CREWLINK_SQL_LOG_LEVEL:WARN}
     org.hibernate.orm.jdbc.bind: ${CREWLINK_SQL_BIND_LOG_LEVEL:OFF}
 

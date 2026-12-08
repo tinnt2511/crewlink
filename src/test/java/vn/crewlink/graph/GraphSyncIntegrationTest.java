@@ -137,5 +137,12 @@ class GraphSyncIntegrationTest extends AbstractIntegrationTest {
 		assertThat(((Number) body.get("completed")).longValue()).isGreaterThanOrEqualTo(50);
 		assertThat(((Number) body.get("p95Seconds")).doubleValue()).as("p95 độ trễ đồng bộ (s)").isLessThanOrEqualTo(5.0);
 		assertThat(rest.exchange("/api/graph/sync-latency?minutes=0", HttpMethod.GET, auth(null), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+		String today = java.time.LocalDate.now().toString();
+		var byDate = rest.exchange("/api/graph/sync-latency?from=" + today + "&to=" + today, HttpMethod.GET, auth(null), Map.class);
+		assertThat(byDate.getStatusCode()).isEqualTo(HttpStatus.OK);
+		assertThat(byDate.getBody().get("from")).isEqualTo(today);
+		assertThat(((Number) byDate.getBody().get("completed")).longValue()).isGreaterThanOrEqualTo(50);
+		assertThat(rest.exchange("/api/graph/sync-latency?from=" + today, HttpMethod.GET, auth(null), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+		assertThat(rest.exchange("/api/graph/sync-latency?from=" + today + "&to=2000-01-01", HttpMethod.GET, auth(null), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 	}
 }

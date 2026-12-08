@@ -13,7 +13,7 @@ class Neo4jConfig {
 
 	@Bean(destroyMethod = "close")
 	Driver neo4jDriver(Neo4jProperties properties) {
-		return GraphDatabase.driver(properties.uri(),
-				AuthTokens.basic(properties.username(), properties.password()));
+		return CypherLogging.wrap(GraphDatabase.driver(properties.uri(),
+				AuthTokens.basic(properties.username(), properties.password())));
 	}
 }

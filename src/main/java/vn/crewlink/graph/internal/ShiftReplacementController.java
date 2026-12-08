@@ -55,7 +55,10 @@ class ShiftReplacementController {
 
 	@GetMapping("/sync-latency")
 	@PreAuthorize("hasAuthority('" + GRAPH_RECONCILE + "')")
-	SyncLatencyService.SyncLatency syncLatency(@RequestParam(defaultValue = "60") int minutes) { return latency.latency(minutes); }
+	SyncLatencyService.SyncLatency syncLatency(@RequestParam(defaultValue = "60") int minutes,
+			@RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
+		return from != null || to != null ? latency.latency(from, to) : latency.latency(minutes);
+	}
 
 	/** Đối soát một công ty (`tenantId`, cần quyền COMPANY của công ty đó) hoặc, khi bỏ trống, mọi công ty tuần tự. */
 	@PostMapping("/reconcile")
