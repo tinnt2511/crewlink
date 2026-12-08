@@ -1,23 +1,15 @@
 package vn.crewlink.graph;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -26,15 +18,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.transaction.support.TransactionTemplate;
-import vn.crewlink.employee.EmployeeAssignmentChanged;
-import vn.crewlink.organization.OrgUnitChanged;
 import vn.crewlink.support.AbstractIntegrationTest;
+import vn.crewlink.support.OrgFixtures;
 
 /**
  * Scope enforcement (#85): người có quyền theo phạm vi ORG_UNIT chỉ thấy nhân viên trong cây con mình quản lý
- * ở chấm công, nghỉ phép, lương; người điều chuyển tạm chỉ hiện trong đúng khoảng ngày; Neo4j lỗi thì từ chối (503).
+ * ở chấm công, nghỉ phép, lương; người điều chuyển tạm chỉ hiện trong đúng khoảng ngày.
  */
 class ManagerScopeIntegrationTest extends AbstractIntegrationTest {
 	private static final UUID HR = UUID.fromString("00000000-0000-0000-0001-000000000002");
@@ -44,17 +33,16 @@ class ManagerScopeIntegrationTest extends AbstractIntegrationTest {
 	@Autowired TestRestTemplate rest;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PasswordEncoder passwords;
-	@Autowired ApplicationEventPublisher publisher;
-	@Autowired TransactionTemplate transactions;
-	@MockitoSpyBean ScopeQuery scopeQuery;
+	private OrgFixtures org;
 	private UUID tenant, manager, inTree, outside, transferred, unitA, unitB;
 	private String managerToken, hrToken;
 	private LocalDate today, transferFrom, transferTo;
 
 	@BeforeEach void seed() {
-		tenant = UUID.randomUUID(); today = LocalDate.now();
+		tenant = UUID.randomUUID(); today = LocalDate.now(); org = new OrgFixtures(jdbc);
 		for (String code : new String[] {"ATTENDANCE_READ", "LEAVE_READ", "PAYROLL_READ", "SALARY_READ"}) {
-			jdbc.update("INSERT INTO permissions (id, code, name, module_name) VALUES (?, ?, ?, 'test') ON CONFLICT (code) DO NOTHING", UUID.randomUUID(), code, code);
+			jdbc.update("INSERT INTO permissions (id, code, name, module_name) VALUES (?, ?, ?, ?) ON CONFLICT (code) DO NOTHING", UUID.randomUUID(), code, code,
+					code.substring(0, code.indexOf('_')).toLowerCase()); // đúng module sở hữu để không làm lệch test nâng cấp quyền
 			UUID permission = jdbc.queryForObject("SELECT id FROM permissions WHERE code = ?", UUID.class, code);
 			jdbc.update("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?) ON CONFLICT DO NOTHING", HR, permission);
 			jdbc.update("INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?) ON CONFLICT DO NOTHING", EMPLOYEE, permission);
@@ -65,12 +53,7 @@ class ManagerScopeIntegrationTest extends AbstractIntegrationTest {
 		unitA = unit("A", manager); unitB = unit("B", otherHead);
 		transferFrom = today.plusDays(10); transferTo = today.plusDays(20);
 		assign(manager, unitA, PAST, null); assign(inTree, unitA, PAST, null); assign(outside, unitB, PAST, null);
-		assign(transferred, unitB, PAST, null); assign(transferred, unitA, transferFrom, transferTo);
-		await().atMost(Duration.ofSeconds(20)).untilAsserted(() ->
-				assertThat(scopeQuery.employeesManagedBy(tenant, manager, today, today)).contains(inTree));
-		await().atMost(Duration.ofSeconds(20)).untilAsserted(() ->
-				assertThat(scopeQuery.employeesManagedBy(tenant, manager, transferFrom, transferFrom)).contains(transferred));
-		Mockito.clearInvocations(scopeQuery);
+		assign(transferred, unitB, PAST, transferFrom); assign(transferred, unitA, transferFrom, transferTo); assign(transferred, unitB, transferTo, null);
 		managerToken = login(HR, manager, "ORG_UNIT", unitA);
 		hrToken = login(HR, null, "COMPANY", tenant);
 		for (UUID e : List.of(inTree, outside, transferred)) {
@@ -84,8 +67,6 @@ class ManagerScopeIntegrationTest extends AbstractIntegrationTest {
 					UUID.randomUUID(), tenant, e, PAST);
 		}
 	}
-	@AfterEach void reset() { Mockito.reset(scopeQuery); }
-
 	private String login(UUID role, UUID employee, String scopeType, UUID scopeId) {
 		UUID user = UUID.randomUUID();
 		String phone = "09" + (10000000L + Math.abs(user.getLeastSignificantBits() % 90000000L));
@@ -99,15 +80,8 @@ class ManagerScopeIntegrationTest extends AbstractIntegrationTest {
 		jdbc.update("INSERT INTO employees (id, tenant_id, code, full_name, hired_at, status) VALUES (?, ?, ?, ?, ?, 'ACTIVE')", id, tenant, code, "NV " + code, PAST);
 		return id;
 	}
-	private UUID unit(String code, UUID head) {
-		UUID id = UUID.randomUUID();
-		publish(new OrgUnitChanged(id, tenant, code, UUID.randomUUID(), null, "Đơn vị " + code, head, PAST, null, Instant.now()));
-		return id;
-	}
-	private void assign(UUID employee, UUID unit, LocalDate from, LocalDate to) {
-		publish(new EmployeeAssignmentChanged(UUID.randomUUID(), tenant, employee, unit, null, null, null, "PRIMARY", from, to, Instant.now()));
-	}
-	private void publish(Object event) { transactions.executeWithoutResult(s -> publisher.publishEvent(event)); }
+	private UUID unit(String code, UUID head) { return org.unit(tenant, code, null, head, PAST); }
+	private void assign(UUID employee, UUID unit, LocalDate from, LocalDate to) { org.assign(tenant, employee, unit, "PRIMARY", from, to); }
 	private <T> ResponseEntity<T> get(String jwt, String path, ParameterizedTypeReference<T> type) {
 		HttpHeaders h = new HttpHeaders(); if (jwt != null) h.setBearerAuth(jwt);
 		ResponseEntity<String> raw = rest.exchange(path, HttpMethod.GET, new HttpEntity<>(h), String.class);
@@ -175,13 +149,7 @@ class ManagerScopeIntegrationTest extends AbstractIntegrationTest {
 		assertThat(status(managerToken, yearly.formatted(inTree))).isEqualTo(HttpStatus.OK);
 	}
 
-	@Test void graphOutageDeniesScopedAccessWithAClearMessageButNotCompanyOrSelf() {
-		doThrow(new GraphUnavailableException("Neo4j down", new RuntimeException("x"))).when(scopeQuery).employeesManagedBy(any(), any(), any(), any());
-		var list = getMap(managerToken, attendance() + "/anomalies?from=" + today + "&to=" + today);
-		assertThat(list.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-		assertThat((String) list.getBody().get("detail")).contains("phạm vi").contains("không khả dụng");
-		assertThat(status(managerToken, attendance() + "/daily?employeeId=" + inTree + "&from=" + today + "&to=" + today)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-		// COMPANY và SELF không cần đồ thị nên vẫn dùng được; quản lý cũng vẫn xem được dữ liệu của chính mình.
+	@Test void companyAndSelfScopesDoNotNeedTheOrgTree() {
 		assertThat(status(hrToken, attendance() + "/anomalies?from=" + today + "&to=" + today)).isEqualTo(HttpStatus.OK);
 		String employeeToken = login(EMPLOYEE, inTree, "SELF", null);
 		assertThat(status(employeeToken, attendance() + "/daily?employeeId=" + inTree + "&from=" + today + "&to=" + today)).isEqualTo(HttpStatus.OK);

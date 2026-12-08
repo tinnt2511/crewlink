@@ -2,8 +2,8 @@
 
 Quản trị và kết nối nhân sự. Modular monolith trên Spring Boot, xây theo
 [HRM Core — PRD · ADR · ERD](../HRM%20Core%20—%20PRD%20·%20ADR%20·%20ERD.pdf):
-Postgres là nguồn dữ liệu gốc, Neo4j là read model đồ thị đồng bộ một chiều
-qua domain event.
+Postgres là nguồn dữ liệu gốc và là kho dữ liệu duy nhất (kể cả truy vấn
+quan hệ nhiều tầng của module `graph`, viết bằng SQL/CTE đệ quy).
 
 ## Yêu cầu môi trường
 
@@ -21,18 +21,17 @@ qua domain event.
 
 ## Chạy local
 
-1. Bật hạ tầng (Postgres, Redis, Neo4j, object storage):
+1. Bật hạ tầng (Postgres, Redis, object storage):
 
    ```bash
    docker compose up -d
-   docker compose ps   # đợi tới khi cả 4 service "healthy"
+   docker compose ps   # đợi tới khi các service "healthy"
    ```
 
    | Service | Cổng host | Ghi chú |
    |---|---|---|
    | Postgres 16 | `5442` (không phải 5432 mặc định) | tránh đụng cổng với container Postgres của project khác trên cùng máy |
    | Redis 7 | `6379` | |
-   | Neo4j 5 Community | `7474` (HTTP/Browser), `7687` (Bolt) | user `neo4j`, pass `crewlink123` |
    | SeaweedFS (S3 gateway) | `9000` | thay cho MinIO — xem [Vì sao không dùng MinIO](#vì-sao-không-dùng-minio) |
 
 2. Chạy app:
@@ -84,7 +83,7 @@ make setup      # (hoặc: ./crew setup) — Cài đặt lệnh 'crew' vào PATH
 Mọi giá trị kết nối đều override được qua biến môi trường (xem
 [application.yml](src/main/resources/application.yml)): `DB_HOST`,
 `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `REDIS_HOST`,
-`REDIS_PORT`, `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`,
+`REDIS_PORT`,
 `OBJECT_STORAGE_*`, `SERVER_PORT`.
 
 ## Chạy test
@@ -94,7 +93,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
 ./mvnw clean verify
 ```
 
-`verify` tự khởi động Postgres + Neo4j riêng qua Testcontainers cho
+`verify` tự khởi động Postgres + Redis riêng qua Testcontainers cho
 integration test (độc lập với stack `docker compose` ở trên) — cần Docker
 đang chạy. Không cần bật `docker compose up` trước khi test.
 
@@ -102,7 +101,7 @@ integration test (độc lập với stack `docker compose` ở trên) — cần
 
 ```
 crewlink/
-├── compose.yaml                  # Hạ tầng local: postgres, redis, neo4j, object storage
+├── compose.yaml                  # Hạ tầng local: postgres, redis, object storage
 ├── docker/seaweedfs-s3.json      # Identity/access key cho S3 gateway (SeaweedFS)
 ├── pom.xml
 └── src/
@@ -123,18 +122,18 @@ crewlink/
     │   │   │
     │   │   ├── employee/                  # Hồ sơ nhân sự, Vị trí & Chức danh, Quá trình công tác
     │   │   │   ├── package-info.java
-    │   │   │   ├── EmployeeAssignmentChanged.java  # Event điều động; EmployeeQuery cung cấp snapshot
+    │   │   │   ├── EmployeeQuery.java              # API đọc điều động/vị trí cho module khác
     │   │   │   └── internal/
     │   │   │       ├── profile/           #   Employee.java, EmployeeRepository.java
     │   │   │       ├── position/          #   JobLevel.java, Position.java
     │   │   │       └── assignment/        #   EmployeeAssignment* (entity/repo/service/controller/dto) —
     │   │   │                              #   effective dating, exclusion constraint, publish event
     │   │   │
-    │   │   ├── graph/                     # Read model Neo4j (đồng bộ một chiều từ Postgres)
+    │   │   ├── graph/                     # Truy vấn quan hệ trên Postgres (CTE đệ quy, chỉ đọc)
     │   │   │   ├── package-info.java
     │   │   │   └── internal/
-    │   │   │       ├── Neo4jConfig.java / Neo4jProperties.java
-    │   │   │       └── EmployeeAssignmentProjector.java  # @ApplicationModuleListener, MERGE idempotent
+    │   │   │       ├── ScopeService.java / ApproverChainService.java  # phạm vi dữ liệu, chuỗi người duyệt
+    │   │   │       └── ...                                           # gợi ý thay ca, chấm hộ, truy vết lương, công thức
     │   │   │
     │   │   ├── audit/                     # Nhật ký bất biến, chỉ ghi field names
     │   │   ├── contract/                  # Template DOCX, hợp đồng, cảnh báo hạn
@@ -171,7 +170,7 @@ crewlink/
 **Quy ước module (Spring Modulith):** mỗi package con trực tiếp của
 `vn.crewlink` là một module. Package con `internal` là chi tiết triển khai —
 module khác không được import. Mọi thứ ở package gốc của module (ví dụ
-`vn.crewlink.employee.EmployeeAssignmentChanged`) là API công khai. Ranh
+`vn.crewlink.employee.EmployeeQuery`) là API công khai. Ranh
 giới này được kiểm tra tự động bởi `ModularityTests`. Mỗi module có README riêng ở
 `src/main/java/vn/crewlink/{module}/README.md`; các module mới ở trên có API,
 schema, permission và test ghi tại đó.
@@ -197,9 +196,10 @@ cần import chúng. Type chỉ dùng nội bộ trong 1 sub-package (`AuthServi
 
 ## Quyết định kiến trúc đáng chú ý (khác biệt so với tài liệu gốc)
 
-- **Neo4j làm read model đồ thị**: không có trong PDF ERD gốc (PDF chỉ tả
-  Redis queue + outbox) — coi đây là quyết định mới hơn, đã chốt riêng cho
-  CrewLink.
+- **Không dùng cơ sở dữ liệu đồ thị**: các truy vấn quan hệ nhiều tầng (cây tổ
+  chức theo ngày, phạm vi, người duyệt, gợi ý thay ca, truy vết lương) chạy
+  trực tiếp trên Postgres bằng CTE đệ quy; trước đây dùng Neo4j làm read model
+  đồng bộ qua event, đã thay thế để bỏ độ trễ đồng bộ và một thành phần hạ tầng.
 - **Vì sao không dùng MinIO**: MinIO khóa hoàn toàn phân phối image
   Docker/binary công khai (2025+ licensing). Dùng SeaweedFS's S3 gateway
   thay thế — cùng S3 API nên `io.minio` Java client không cần đổi.
@@ -236,7 +236,7 @@ trợ SSO OIDC cấu hình theo nhà cung cấp và TOTP. Chạy `./crew upgrade
 khi cập nhật để đồng bộ các permission mới.
 
 - ✅ **Sprint 0**: scaffold, 5 module, migration effective-dating, luồng điều
-  động → event → projector Neo4j, `ModularityTests`, integration test,
+  động → event, `ModularityTests`, integration test,
   `mvn clean verify` xanh.
 - ✅ **Sprint 1**: IAM — đăng nhập số điện thoại + Argon2id, JWT access
   15 phút + refresh token xoay vòng (phát hiện tái sử dụng token đã thay
@@ -296,7 +296,7 @@ ngẫu nhiên 32 byte Base64, dùng riêng cho mã hóa dữ liệu. Xem
 phạm vi quyền, cách bảo quản khóa và ngữ nghĩa báo cáo định biên.
 
 Kiểm thử mới: `CoreIssuesIntegrationTest`, `NationalIdCipherTest`; chạy đầy đủ
-`./mvnw clean verify` để kiểm tra PostgreSQL, Neo4j và ranh giới module.
+`./mvnw clean verify` để kiểm tra PostgreSQL và ranh giới module.
 
 ### Nạp cấu hình local trước khi chạy
 
@@ -318,12 +318,9 @@ sử dụng để đọc lại CCCD cũ. Không commit `.env` hoặc khóa mã h
 Đã chạy `crew upgrade` trên DB local hiện có sau khi sao lưu, từ V9 lên V14.
 Kiểm tra qua FE proxy: công ty/đơn vị/cấp bậc/vị trí, hồ sơ và CCCD mã hóa,
 phân công, định biên, cấu hình tenant, ràng buộc xóa vị trí (409) và phân quyền ghi.
-Địa chỉ sửa từ trình duyệt đã được xác nhận trong PostgreSQL; quan hệ
-`ASSIGNED_TO` của nhân viên E2E đã xuất hiện trong Neo4j. Dữ liệu E2E được giữ
+Địa chỉ sửa từ trình duyệt đã được xác nhận trong PostgreSQL; dữ liệu
+điều động của nhân viên E2E. Dữ liệu E2E được giữ
 lại để đối chiếu, không reset DB. Backend cần nạp khóa CCCD từ `.env` khi chạy.
-
-Testcontainers dùng Neo4j heap tối đa 256 MiB, page cache 128 MiB và thời gian
-chờ khởi động 5 phút để chạy cùng các dịch vụ Docker local.
 
 Kết quả cuối: `./mvnw clean verify` qua 61 tests (0 failures/errors); FE build qua,
 lint không có lỗi (còn cảnh báo Fast Refresh). Đã xác nhận lại 401/403 đúng UTF-8

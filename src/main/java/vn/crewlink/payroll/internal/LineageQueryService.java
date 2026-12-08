@@ -48,6 +48,21 @@ class LineageQueryService implements PayrollLineageQuery {
 		return new RunLines(runId, (Integer) run[0], (Integer) run[1], (String) run[2], lines);
 	}
 
+	@Override
+	public java.util.Optional<LineRef> line(UUID tenantId, UUID lineId) {
+		return jdbc.query("""
+				SELECT l.id, p.employee_id, l.component_code, l.formula_version, r.id, r.year, r.month
+				  FROM payroll_payslip_lines l JOIN payroll_payslips p ON p.id = l.payslip_id JOIN payroll_runs r ON r.id = p.run_id
+				 WHERE l.id = ? AND r.tenant_id = ? AND r.status = 'LOCKED' AND p.status = 'OK'
+				""", (rs, n) -> new LineRef(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getInt(4),
+				rs.getObject(5, UUID.class), rs.getInt(6), rs.getInt(7)), lineId, tenantId).stream().findFirst();
+	}
+
+	@Override
+	public List<UUID> lockedRuns(UUID tenantId, int year, int month) {
+		return jdbc.queryForList("SELECT id FROM payroll_runs WHERE tenant_id = ? AND year = ? AND month = ? AND status = 'LOCKED'", UUID.class, tenantId, year, month);
+	}
+
 	private record Derive(UUID lineId, UUID employeeId, String code, Set<String> variables) {}
 
 	/**

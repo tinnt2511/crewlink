@@ -95,7 +95,7 @@ Migration `V8__create_setting_schema.sql` tạo `tenant_settings` (unique
 Cả hai có UUID id, setting_value TEXT, value_type, created_at, updated_at.
 Redis cache theo owner/key, TTL 24 giờ; lỗi Redis fallback về DB. Ghi hiện
 cập nhật cache trong transaction, chưa đồng bộ riêng sau commit. Không phát
-domain event và không có projector Neo4j.
+domain event và không có projector.
 
 Khi thêm key: test default, parse đúng kiểu, override và xuất hiện trong GET
 đúng scope; cập nhật bảng danh mục ở trên. Không đổi code của key đang sử dụng

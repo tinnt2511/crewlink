@@ -10,6 +10,5 @@ import java.util.UUID;
  * vào chúng qua event. {@code graph.internal} cài đặt bằng {@code ScopeQuery}.
  */
 public interface ManagedEmployees {
-	/** @throws ScopeUnavailableException khi không xác định được phạm vi (Neo4j lỗi) — bên gọi phải từ chối. */
 	Set<UUID> of(UUID tenantId, UUID managerEmployeeId, LocalDate from, LocalDate to);
 }

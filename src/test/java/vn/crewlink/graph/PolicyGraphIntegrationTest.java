@@ -1,10 +1,7 @@
 package vn.crewlink.graph;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -14,10 +11,8 @@ import java.util.Random;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.neo4j.driver.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -25,12 +20,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.support.TransactionTemplate;
-import vn.crewlink.policy.PolicyChanged;
 import vn.crewlink.support.AbstractIntegrationTest;
 
 /**
- * Chính sách theo cấp: Postgres (nguồn gốc, bộ phân giải tham chiếu) và Neo4j (read model) phải cho cùng kết quả. Dữ liệu tổ chức nạp thẳng
+ * Chính sách theo cấp: Endpoint của module graph phải cho cùng kết quả với bộ phân giải tham chiếu của module policy. Dữ liệu tổ chức nạp thẳng
  * vào Postgres rồi chiếu sang đồ thị bằng đối soát; chính sách đi qua REST → event → projector.
  */
 @SuppressWarnings({"unchecked", "rawtypes"})
@@ -40,9 +33,6 @@ class PolicyGraphIntegrationTest extends AbstractIntegrationTest {
 	@Autowired TestRestTemplate rest;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PasswordEncoder passwords;
-	@Autowired Driver neo4j;
-	@Autowired ApplicationEventPublisher publisher;
-	@Autowired TransactionTemplate transactions;
 	private UUID tenant, level;
 	private String token;
 	private LocalDate today;
@@ -114,27 +104,17 @@ class PolicyGraphIntegrationTest extends AbstractIntegrationTest {
 	private ResponseEntity<Map> viaGraph(UUID employee, String type, LocalDate date) {
 		return rest.exchange(graph() + "/resolve?employeeId=" + employee + "&type=" + type + "&date=" + date, HttpMethod.GET, auth(token, null), Map.class);
 	}
-	private void reconcile() {
-		assertThat(rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(token, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.OK);
-	}
 	/** Đồ thị phải trả đúng như bộ phân giải tham chiếu trên Postgres (kể cả khi không có chính sách nào: cùng 404). */
 	private void awaitSame(UUID employee, String type, LocalDate date) {
-		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
-			var expected = reference(employee, type, date);
-			var actual = viaGraph(employee, type, date);
-			assertThat(actual.getStatusCode()).isEqualTo(expected.getStatusCode());
-			if (expected.getStatusCode() == HttpStatus.OK) assertThat(actual.getBody()).isEqualTo(expected.getBody());
-		});
+		var expected = reference(employee, type, date);
+		var actual = viaGraph(employee, type, date);
+		assertThat(actual.getStatusCode()).isEqualTo(expected.getStatusCode());
+		if (expected.getStatusCode() == HttpStatus.OK) assertThat(actual.getBody()).isEqualTo(expected.getBody());
 	}
-	private long count(String cypher, Map<String, Object> params) {
-		try (var session = neo4j.session()) { return session.run(cypher, params).single().get(0).asLong(); }
-	}
-
 	@Test void mostSpecificLevelWinsAndEachLevelFallsBackToTheNextOneWithProvenance() {
 		UUID root = unit("ROOT", null), div = unit("DIV", root), team = unit("TEAM", div);
 		UUID posTeam = position(team), posDiv = position(div), posRoot = position(root);
 		UUID e1 = employee("E1", team, posTeam), e2 = employee("E2", div, posDiv), e3 = employee("E3", root, posRoot);
-		reconcile();                                                       // chiếu cây tổ chức, điều động, vị trí sang đồ thị
 		UUID pTenant = newPolicy("OVERTIME", "Công ty", Map.of("weekdayMultiplier", 1.5)), pRoot = newPolicy("OVERTIME", "Gốc", Map.of("weekdayMultiplier", 1.6)),
 				pDiv = newPolicy("OVERTIME", "Phòng", Map.of("weekdayMultiplier", 1.7)), pTeam = newPolicy("OVERTIME", "Tổ", Map.of("weekdayMultiplier", 1.8)),
 				pPos = newPolicy("OVERTIME", "Vị trí", Map.of("weekdayMultiplier", 1.9)), pEmp = newPolicy("OVERTIME", "Cá nhân", Map.of("weekdayMultiplier", 2.0));
@@ -181,7 +161,6 @@ class PolicyGraphIntegrationTest extends AbstractIntegrationTest {
 
 	@Test void futureAndExpiredAssignmentsApplyOnlyOnTheirOwnDates() {
 		UUID team = unit("TEAM", null); UUID e = employee("EF", team, position(team));
-		reconcile();
 		UUID base = newPolicy("SALARY", "Nền", Map.of("multiplier", 1)), future = newPolicy("SALARY", "Tương lai", Map.of("multiplier", 2)), expired = newPolicy("LEAVE", "Hết hạn", Map.of("annualDays", 12));
 		assertThat(assignRaw(base, "TENANT", tenant, PAST, null).getStatusCode()).isEqualTo(HttpStatus.CREATED);
 		assertThat(assignRaw(future, "EMPLOYEE", e, today.plusDays(10), null).getStatusCode()).isEqualTo(HttpStatus.CREATED);
@@ -228,7 +207,6 @@ class PolicyGraphIntegrationTest extends AbstractIntegrationTest {
 				}
 			}
 		assertThat(created).isGreaterThan(40);
-		reconcile();
 		int compared = 0, found = 0;
 		for (UUID employee : employees)
 			for (String type : types)
@@ -273,36 +251,14 @@ class PolicyGraphIntegrationTest extends AbstractIntegrationTest {
 		assertThat(rest.exchange(graph() + "/resolve?employeeId=" + outsider + "&type=SALARY", HttpMethod.GET, auth(token, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
 	}
 
-	@Test void replayingPolicyChangedKeepsTheGraphUnchangedAndDropsStaleEdges() {
-		UUID team = unit("TEAM", null); UUID e = employee("EP", team, position(team));
-		UUID policy = newPolicy("ALLOWANCE", "Phụ cấp", Map.of("amount", 500000));
-		UUID a1 = assign(policy, "EMPLOYEE", e);
-		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(count("MATCH (:Policy {tenantId: $t, id: $p})-[r:APPLIES_TO]->() RETURN count(r)", Map.of("t", tenant.toString(), "p", policy.toString()))).isEqualTo(1));
-		UUID a2 = assign(policy, "TENANT", tenant);
-		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(count("MATCH (:Policy {tenantId: $t, id: $p})-[r:APPLIES_TO]->() RETURN count(r)", Map.of("t", tenant.toString(), "p", policy.toString()))).isEqualTo(2));
-		var later = Instant.now().plusSeconds(60);
-		var event = new PolicyChanged(tenant, policy, "ALLOWANCE", "Phụ cấp", Map.of("amount", 500000), List.of(
-				new PolicyChanged.Assignment(a1, "EMPLOYEE", e, PAST, null)), later);   // chỉ còn một lượt gán: lượt TENANT phải biến mất
-		for (int i = 0; i < 2; i++) transactions.executeWithoutResult(s -> publisher.publishEvent(event));
-		long at = later.getEpochSecond() * 1_000_000_000L + later.getNano();
-		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(count("MATCH (p:Policy {tenantId: $t, id: $p}) WHERE p.at = $at RETURN count(p)", Map.of("t", tenant.toString(), "p", policy.toString(), "at", at))).isEqualTo(1));
-		assertThat(count("MATCH (:Policy {tenantId: $t, id: $p})-[r:APPLIES_TO]->() RETURN count(r)", Map.of("t", tenant.toString(), "p", policy.toString()))).isEqualTo(1);
-		assertThat(count("MATCH (:Policy {tenantId: $t, id: $p})-[r:APPLIES_TO {assignmentId: $a}]->() RETURN count(r)", Map.of("t", tenant.toString(), "p", policy.toString(), "a", a2.toString()))).isZero();
-		assertThat(count("MATCH (p:Policy {tenantId: $t, id: $p}) RETURN count(p)", Map.of("t", tenant.toString(), "p", policy.toString()))).isEqualTo(1);
-		// Sự kiện giả ở tương lai (+60 giây) cố ý lệch với Postgres; gỡ node để các test khác (đối soát) không thấy lệch tồn tại mãi vì guard `at`.
-		try (var session = neo4j.session()) { session.run("MATCH (p:Policy {tenantId: $t, id: $p}) DETACH DELETE p", Map.of("t", tenant.toString(), "p", policy.toString())).consume(); }
-	}
 	@Test void coverageCountsEmployeesCoveredByATenantWidePolicy() {
 		UUID team = unit("TEAM", null); UUID e = employee("EC", team, position(team));
 		UUID policy = newPolicy("OVERTIME", "Toàn công ty", Map.of("weekdayMultiplier", 1.5));
 		assign(policy, "TENANT", tenant);
-		reconcile();
-		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
-			var coverage = rest.exchange(graph() + "/coverage?type=OVERTIME", HttpMethod.GET, auth(token, null), Map.class);
-			assertThat(coverage.getStatusCode()).isEqualTo(HttpStatus.OK);
-			Map<String, Object> byLevel = (Map<String, Object>) coverage.getBody().get("byLevel");
-			assertThat(((Number) byLevel.get("TENANT")).intValue()).as("%s", coverage.getBody()).isGreaterThanOrEqualTo(1);
-			assertThat(((Number) coverage.getBody().get("uncovered")).intValue()).isZero();
-		});
+		var coverage = rest.exchange(graph() + "/coverage?type=OVERTIME", HttpMethod.GET, auth(token, null), Map.class);
+		assertThat(coverage.getStatusCode()).isEqualTo(HttpStatus.OK);
+		Map<String, Object> byLevel = (Map<String, Object>) coverage.getBody().get("byLevel");
+		assertThat(((Number) byLevel.get("TENANT")).intValue()).as("%s", coverage.getBody()).isGreaterThanOrEqualTo(1);
+		assertThat(((Number) coverage.getBody().get("uncovered")).intValue()).isZero();
 	}
 }

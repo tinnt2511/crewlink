@@ -11,23 +11,8 @@ Module **Employee** quản lý toàn bộ vòng đời và quá trình công tá
 ## II. Public API & Domain Events
 
 ### 1. Domain Events:
-- **`EmployeeAssignmentChanged`** (Record):
-  ```java
-  public record EmployeeAssignmentChanged(
-      UUID assignmentId,
-      UUID tenantId,
-      UUID employeeId,
-      UUID orgUnitId,
-      UUID positionId,
-      UUID workSiteId,
-      UUID managerId,
-      String assignmentType,
-      LocalDate effectiveFrom,
-      LocalDate effectiveTo,
-      Instant occurredAt
-  )
-  ```
-  *Ý nghĩa*: Được phát ra mỗi khi có sự kiện điều động, chuyển phòng ban, bổ nhiệm hoặc đổi người quản lý trực tiếp.
+Module không phát domain event điều động (trước đây có `EmployeeAssignmentChanged` để đồng bộ read model đồ thị; đã gỡ). Điều động hiệu lực đọc qua `EmployeeQuery`
+(`assignmentAt`, `assignmentsAt`, `positionAt`, ...) hoặc trực tiếp bởi truy vấn cây tổ chức của module `graph`.
 
 ---
 
@@ -76,12 +61,10 @@ Module **Employee** quản lý toàn bộ vòng đời và quá trình công tá
 
 ---
 
-## V. Tích Hợp Đồ Thị (Neo4j Integration)
+## V. Truy vấn cây tổ chức và điều động
 
-Sự kiện `EmployeeAssignmentChanged` được xử lý bởi `EmployeeAssignmentProjector` trong module `graph`:
-- `MERGE (e:Employee)-[r:ASSIGNED_TO]->(o:OrgUnit)`
-- `MERGE (e)-[r:WORKS_AT]->(w:WorkSite)`
-- `MERGE (e)-[r:REPORTS_TO]->(m:Employee)`
+Module `graph` đọc thẳng bảng `employee_assignments` (điều động hiệu lực nửa mở, `status = 'ACTIVE'`) cùng bảng tổ chức để tính phạm vi quản lý, chuỗi người duyệt và gợi ý (xem README `graph`);
+không còn event đồng bộ nào cho việc này, nên điều động có hiệu lực ngay với các truy vấn đó.
 
 ---
 
@@ -174,14 +157,14 @@ hoặc gửi notification. Các thao tác danh mục không phát event đồ th
   403 để không tiết lộ sự tồn tại hồ sơ.
 - Điều động cần EMPLOYEE_ASSIGNMENT_WRITE trên nhân viên hiện tại và nơi đến;
   đơn vị/công trình phải cùng tenant với nhân viên, vị trí phải thuộc đơn vị đến.
-  Luồng đóng/mở effective dating và EmployeeAssignmentChanged → Neo4j giữ nguyên.
+  Luồng đóng/mở effective dating giữ nguyên.
 - List/get/update/delete vị trí yêu cầu scope COMPANY hoặc ORG_UNIT phù hợp.
   Scope SELF/WORK_SITE không mở quyền quản lý toàn bộ danh mục vị trí của phòng ban.
 
 Kiểm thử: `CoreIssuesIntegrationTest`, `NationalIdCipherTest`,
 `EmployeeProfileIntegrationTest`, `EmployeeAssignmentIntegrationTest`.
 Chạy `JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home ./mvnw clean verify`
-để kiểm tra cả JWT thật, DB, domain event/Neo4j và ranh giới module.
+để kiểm tra cả JWT thật, DB, và ranh giới module.
 
 ## CO-06 — Người phụ thuộc
 
@@ -200,8 +183,8 @@ Migration `V15__create_dependents.sql` tạo `employee_dependents`, FK tới
 `employees`, hai cột ciphertext (`identity_number_enc`, `tax_code_enc`),
 `deduction_from`, `deduction_to`, `archived_at` và timestamp theo `BaseEntity`.
 `DELETE` đặt `archived_at`, giữ bản ghi trong PostgreSQL để đối soát nhưng loại
-khỏi API; không cascade sang nhân viên. Không có domain event hoặc projection
-Neo4j: dữ liệu thuế chỉ nằm ở PostgreSQL.
+khỏi API; không cascade sang nhân viên. Không có domain event:
+dữ liệu thuế chỉ nằm ở PostgreSQL.
 
 | Method | Path | Quyền | Ý nghĩa |
 |---|---|---|---|
@@ -227,8 +210,8 @@ sai trả 400.
 
 `DependentIntegrationTest` dùng JWT thật và Testcontainers để kiểm tra tạo,
 xem, sửa, hủy, mã hóa trong PostgreSQL, biên ngày, lỗi 400/401/403/404.
-Không có event mới nên không cần kiểm tra projector Neo4j cho người phụ thuộc;
-`./mvnw clean verify` vẫn chạy các test projector và `ModularityTests` của repo.
+Không có event mới;
+`./mvnw clean verify` vẫn chạy `ModularityTests` của repo.
 
 ## CO-07 — Tài khoản ngân hàng phục vụ chi lương
 
@@ -279,9 +262,8 @@ trả 400, cố hủy tài khoản chính khi còn tài khoản khác trả 409 
 
 `BankAccountIntegrationTest` dùng JWT thật, PostgreSQL Testcontainers kiểm
 tra mã hóa, số che, tài khoản chính duy nhất, đổi tài khoản chính, hủy mềm,
-quyền/scope và lỗi 400/401/403/404/409. Không có event hay projection Neo4j
-cho tài khoản ngân hàng; `./mvnw clean verify` vẫn chạy toàn bộ test
-projector và `ModularityTests` của repo.
+quyền/scope và lỗi 400/401/403/404/409. Không có event cho tài khoản ngân hàng;
+`./mvnw clean verify` vẫn chạy `ModularityTests` của repo.
 
 Cờ `primary` và thông tin tài khoản là **trạng thái hiện tại**, không phải lịch
 sử phiên bản của lựa chọn nhận lương. Bảng này không thay thế chứng từ/kết quả
@@ -323,8 +305,7 @@ Quyền READ mặc định cho ADMIN, HR, MANAGER; WRITE cho ADMIN, HR. Chạy
 quyền/ngoài scope trả 403, ID không có hoặc đã hủy trả 404, dữ liệu không hợp
 lệ trả 400. `EmergencySocialIntegrationTest` kiểm tra CRUD, duy nhất primary,
 soft archive và các lỗi qua JWT thật + PostgreSQL Testcontainers. Không phát
-domain event vì chưa có read model đồ thị cho liên hệ khẩn cấp; toàn bộ test
-projector Neo4j hiện có vẫn chạy trong `./mvnw clean verify`.
+domain event cho liên hệ khẩn cấp.
 
 ## CO-09 — Hồ sơ công khai cho Social
 

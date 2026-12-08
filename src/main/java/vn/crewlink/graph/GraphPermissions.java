@@ -10,7 +10,6 @@ import vn.crewlink.iam.Roles;
 @Component
 public class GraphPermissions implements PermissionPatch {
 	public static final String GRAPH_ROSTER_QUERY = "GRAPH_ROSTER_QUERY";
-	public static final String GRAPH_RECONCILE = "GRAPH_RECONCILE";
 	public static final String GRAPH_APPROVER_QUERY = "GRAPH_APPROVER_QUERY";
 	public static final String GRAPH_LINEAGE_QUERY = "GRAPH_LINEAGE_QUERY";
 	public static final String GRAPH_LINEAGE_SELF = "GRAPH_LINEAGE_SELF";
@@ -32,7 +31,6 @@ public class GraphPermissions implements PermissionPatch {
 				new PermissionDefinition(GRAPH_SCOPE_QUERY, "Xem phạm vi dữ liệu theo cây tổ chức của một quản lý bất kỳ", Set.of(Roles.ADMIN, Roles.HR)),
 				new PermissionDefinition(GRAPH_SCOPE_SELF, "Xem phạm vi dữ liệu theo cây tổ chức của chính mình", Set.of(Roles.ADMIN, Roles.HR, Roles.MANAGER, Roles.EMPLOYEE)),
 				new PermissionDefinition(GRAPH_FRAUD_DETECT, "Chạy phân tích đồ thị phát hiện chấm hộ/dùng chung thiết bị ngoài lịch đêm", Set.of(Roles.ADMIN, Roles.HR)),
-				new PermissionDefinition(GRAPH_DEVICE_QUERY, "Tra thiết bị chấm công được dùng bởi nhiều nhân viên trong một ngày", Set.of(Roles.ADMIN, Roles.HR)),
-				new PermissionDefinition(GRAPH_RECONCILE, "Chạy đối soát PostgreSQL ↔ Neo4j", Set.of(Roles.ADMIN)));
+				new PermissionDefinition(GRAPH_DEVICE_QUERY, "Tra thiết bị chấm công được dùng bởi nhiều nhân viên trong một ngày", Set.of(Roles.ADMIN, Roles.HR)));
 	}
 }

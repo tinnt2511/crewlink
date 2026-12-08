@@ -26,10 +26,6 @@ interface AttendancePunchRepository extends JpaRepository<AttendancePunch, UUID>
 	List<AttendancePunch> findByTenantIdAndEmployeeIdAndOccurredAtGreaterThanEqualAndOccurredAtLessThanOrderByOccurredAt(
 			@Param("tenantId") UUID tenantId, @Param("employeeId") UUID employeeId, @Param("from") Instant from, @Param("to") Instant to);
 	Optional<AttendancePunch> findByIdAndTenantId(UUID id, UUID tenantId);
-	/** Log có thiết bị hoặc kiosk, chưa bị hủy, để đối soát đồ thị chống chấm hộ. */
-	@Query("select p from AttendancePunch p where p.tenantId = :tenantId and p.occurredAt >= :since and (p.deviceId is not null or p.kioskId is not null) "
-			+ "and not exists (select 1 from PunchVoid v where v.punchId = p.id)")
-	List<AttendancePunch> findWithDeviceSince(@Param("tenantId") UUID tenantId, @Param("since") Instant since);
 	Optional<AttendancePunch> findByTenantIdAndSourceAndExternalEventId(UUID tenantId, String source, String externalEventId);
 	@Query("select p from AttendancePunch p where p.tenantId = :tenantId and p.occurredAt >= :from and p.occurredAt < :to "
 			+ "and not exists (select 1 from PunchVoid v where v.punchId = p.id) order by p.occurredAt")

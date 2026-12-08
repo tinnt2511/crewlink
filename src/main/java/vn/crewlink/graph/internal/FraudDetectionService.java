@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.neo4j.driver.Record;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,7 +16,6 @@ import org.springframework.stereotype.Service;
 import vn.crewlink.attendance.FraudSuspectSink;
 import vn.crewlink.attendance.FraudSuspectSink.Suspect;
 import vn.crewlink.graph.GraphPermissions;
-import vn.crewlink.graph.GraphUnavailableException;
 import vn.crewlink.iam.DataScopeService;
 import vn.crewlink.organization.OrganizationQuery;
 
@@ -36,45 +35,44 @@ class FraudDetectionService {
 	static final long CO_PUNCH_MILLIS = 60_000;
 
 	private static final String SHARED = """
-			MATCH (e:Employee {tenantId: $tenantId})-[p:PUNCHED]->(d:Device {tenantId: $tenantId})
-			WHERE p.ts >= $since AND p.ts <= $until
-			WITH d, collect(DISTINCT e.id) AS ids, count(p) AS punches, min(p.ts) AS firstTs, max(p.ts) AS lastTs
-			WHERE size(ids) > 1
-			RETURN d.id AS device, ids, punches, firstTs, lastTs
+			SELECT p.device_id, array_agg(DISTINCT p.employee_id::text) AS ids, count(*) AS punches,
+			       (min(EXTRACT(EPOCH FROM p.occurred_at)) * 1000)::bigint AS first_ts, (max(EXTRACT(EPOCH FROM p.occurred_at)) * 1000)::bigint AS last_ts
+			  FROM attendance_punches p
+			 WHERE p.tenant_id = :tenantId AND p.device_id IS NOT NULL AND p.occurred_at >= :since AND p.occurred_at <= :until
+			   AND NOT EXISTS (SELECT 1 FROM attendance_punch_voids v WHERE v.punch_id = p.id)
+			 GROUP BY p.device_id HAVING count(DISTINCT p.employee_id) > 1
 			""";
 	private static final String CO_PUNCHES = """
-			MATCH (a:Employee {tenantId: $tenantId})-[p1:PUNCHED]->(d:Device {tenantId: $tenantId})<-[p2:PUNCHED]-(b:Employee {tenantId: $tenantId})
-			WHERE a.id < b.id AND p1.ts >= $since AND p1.ts <= $until AND p2.ts >= $since AND p2.ts <= $until
-			AND abs(p1.ts - p2.ts) < $gap
-			RETURN a.id AS a, b.id AS b, d.id AS device, p1.ts AS tsA, p2.ts AS tsB, p1.punchId AS punchA, p2.punchId AS punchB
+			SELECT a.employee_id AS a, b.employee_id AS b, a.device_id AS device,
+			       (EXTRACT(EPOCH FROM a.occurred_at) * 1000)::bigint AS ts_a, (EXTRACT(EPOCH FROM b.occurred_at) * 1000)::bigint AS ts_b,
+			       a.id AS punch_a, b.id AS punch_b
+			  FROM attendance_punches a JOIN attendance_punches b ON b.tenant_id = a.tenant_id AND b.device_id = a.device_id AND a.employee_id < b.employee_id
+			 WHERE a.tenant_id = :tenantId AND a.device_id IS NOT NULL
+			   AND a.occurred_at >= :since AND a.occurred_at <= :until AND b.occurred_at >= :since AND b.occurred_at <= :until
+			   AND abs(EXTRACT(EPOCH FROM (a.occurred_at - b.occurred_at)) * 1000) < :gap
+			   AND NOT EXISTS (SELECT 1 FROM attendance_punch_voids v WHERE v.punch_id = a.id)
+			   AND NOT EXISTS (SELECT 1 FROM attendance_punch_voids v WHERE v.punch_id = b.id)
 			""";
 
-	private final Neo4jReader neo4j;
-	private final FraudGraphWriter writer;
+	private final JdbcClient jdbc;
 	private final FraudSuspectSink sink;
 	private final OrganizationQuery organization;
 	private final DataScopeService scopes;
-	private final int windowDays, minPairCount, retentionDays, aggregateRetentionDays;
+	private final int windowDays, minPairCount;
 
-	FraudDetectionService(Neo4jReader neo4j, FraudGraphWriter writer, FraudSuspectSink sink, OrganizationQuery organization, DataScopeService scopes,
-			@Value("${crewlink.graph.fraud.window-days:7}") int windowDays, @Value("${crewlink.graph.fraud.min-pair-count:3}") int minPairCount,
-			@Value("${crewlink.graph.fraud.retention-days:35}") int retentionDays,
-			@Value("${crewlink.graph.fraud.aggregate-retention-days:400}") int aggregateRetentionDays) {
-		this.neo4j = neo4j; this.writer = writer; this.sink = sink; this.organization = organization; this.scopes = scopes;
-		this.windowDays = windowDays; this.minPairCount = minPairCount; this.retentionDays = Math.max(retentionDays, windowDays); this.aggregateRetentionDays = Math.max(aggregateRetentionDays, this.retentionDays);
+	FraudDetectionService(JdbcClient jdbc, FraudSuspectSink sink, OrganizationQuery organization, DataScopeService scopes,
+			@Value("${crewlink.graph.fraud.window-days:7}") int windowDays, @Value("${crewlink.graph.fraud.min-pair-count:3}") int minPairCount) {
+		this.jdbc = jdbc; this.sink = sink; this.organization = organization; this.scopes = scopes;
+		this.windowDays = windowDays; this.minPairCount = minPairCount;
 	}
 
-	/** Mỗi đêm quét tuần tự từng công ty; lỗi của một công ty không chặn công ty khác, Neo4j sập thì dừng cả đêm. */
+	/** Mỗi đêm quét tuần tự từng công ty; lỗi của một công ty không chặn công ty khác. */
 	@Scheduled(cron = "${crewlink.graph.fraud.cron:0 0 3 * * *}", zone = "Asia/Ho_Chi_Minh")
 	void nightly() {
 		for (UUID tenant : organization.tenantIds()) {
 			try {
 				Report report = detect(tenant, Instant.now());
 				if (report.sharedDevices() + report.pairs() + report.clusters() > 0) log.info("Phát hiện chấm hộ công ty {}: {}", tenant, report);
-			}
-			catch (GraphUnavailableException ex) {
-				log.warn("Dừng phát hiện chấm hộ vì Neo4j không khả dụng: {}", ex.getMessage());
-				return;
 			}
 			catch (RuntimeException ex) {
 				log.error("Phát hiện chấm hộ công ty {} lỗi (bỏ qua, tiếp tục công ty khác)", tenant, ex);
@@ -90,9 +88,13 @@ class FraudDetectionService {
 
 	Report detect(UUID tenantId, Instant now) {
 		long until = now.toEpochMilli(), since = now.minus(Duration.ofDays(windowDays)).toEpochMilli();
-		Map<String, Object> params = Map.of("tenantId", tenantId.toString(), "since", since, "until", until, "gap", CO_PUNCH_MILLIS);
-		List<FraudAnalyzer.SharedDevice> shared = neo4j.read(SHARED, params).stream().map(FraudDetectionService::sharedDevice).toList();
-		List<FraudAnalyzer.CoPunch> rows = neo4j.read(CO_PUNCHES, params).stream().map(FraudDetectionService::coPunch).toList();
+		java.sql.Timestamp sinceTs = java.sql.Timestamp.from(Instant.ofEpochMilli(since)), untilTs = java.sql.Timestamp.from(now);
+		List<FraudAnalyzer.SharedDevice> shared = jdbc.sql(SHARED).param("tenantId", tenantId).param("since", sinceTs).param("until", untilTs)
+				.query((rs, i) -> new FraudAnalyzer.SharedDevice(rs.getString("device_id"), java.util.Arrays.stream((String[]) rs.getArray("ids").getArray()).sorted().toList(),
+						rs.getLong("punches"), rs.getLong("first_ts"), rs.getLong("last_ts"))).list();
+		List<FraudAnalyzer.CoPunch> rows = jdbc.sql(CO_PUNCHES).param("tenantId", tenantId).param("since", sinceTs).param("until", untilTs).param("gap", (double) CO_PUNCH_MILLIS)
+				.query((rs, i) -> new FraudAnalyzer.CoPunch(rs.getString("a"), rs.getString("b"), rs.getString("device"), rs.getLong("ts_a"), rs.getLong("ts_b"),
+						rs.getString("punch_a"), rs.getString("punch_b"))).list();
 		List<FraudAnalyzer.Pair> pairs = FraudAnalyzer.pairs(rows);
 		List<FraudAnalyzer.Pair> suspectPairs = FraudAnalyzer.suspectPairs(pairs, minPairCount);
 		List<FraudAnalyzer.Cluster> clusters = FraudAnalyzer.clusters(suspectPairs);
@@ -103,24 +105,12 @@ class FraudDetectionService {
 		for (var p : suspectPairs) suspects.add(new Suspect(FraudSuspectSink.CO_PUNCH_PAIR, "pair:" + p.a() + ":" + p.b(), uuids(List.of(p.a(), p.b())), p.risk(), from, to, pairEvidence(p)));
 		for (var c : clusters) suspects.add(new Suspect(FraudSuspectSink.CO_PUNCH_CLUSTER, "cluster:" + c.members().getFirst(), uuids(c.members()), c.risk(), from, to, clusterEvidence(c)));
 
-		// Đồ thị dẫn xuất và dọn dữ liệu cũ chạy trước khi ghi Postgres: lỗi Neo4j thì chưa đổi gì bên Postgres.
-		writer.replaceCoPunch(tenantId, pairs);
-		writer.prune(tenantId, now.minus(Duration.ofDays(retentionDays)).toEpochMilli(),
-				now.minus(Duration.ofDays(aggregateRetentionDays)).atZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toLocalDate().toString());
 		int created = sink.record(tenantId, suspects, now);
 		return new Report(shared.size(), suspectPairs.size(), clusters.size(), pairs.size(), created);
 	}
 
 	record Report(int sharedDevices, int pairs, int clusters, int coPunchEdges, int newSuspects) {}
 
-	private static FraudAnalyzer.SharedDevice sharedDevice(Record r) {
-		return new FraudAnalyzer.SharedDevice(r.get("device").asString(), r.get("ids").asList(v -> v.asString()).stream().sorted().toList(),
-				r.get("punches").asLong(), r.get("firstTs").asLong(), r.get("lastTs").asLong());
-	}
-	private static FraudAnalyzer.CoPunch coPunch(Record r) {
-		return new FraudAnalyzer.CoPunch(r.get("a").asString(), r.get("b").asString(), r.get("device").asString(), r.get("tsA").asLong(), r.get("tsB").asLong(),
-				r.get("punchA").asString(), r.get("punchB").asString());
-	}
 	private static List<UUID> uuids(List<String> ids) { return ids.stream().map(UUID::fromString).toList(); }
 
 	private static Map<String, Object> sharedEvidence(FraudAnalyzer.SharedDevice d) {

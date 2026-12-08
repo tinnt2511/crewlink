@@ -1,7 +1,6 @@
 package vn.crewlink.graph;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -12,10 +11,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.neo4j.driver.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -23,13 +20,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
-import vn.crewlink.attendance.PunchDeviceObserved;
 import vn.crewlink.support.AbstractIntegrationTest;
 
 /**
- * Phát hiện chấm hộ bằng đồ thị: event {@link PunchDeviceObserved} → Neo4j → job phân tích → nghi vấn trong Postgres.
+ * Phát hiện chấm hộ: log chấm công có thiết bị → job phân tích → nghi vấn trong Postgres.
  * Bộ dữ liệu giả lập cài sẵn 10 cặp chấm hộ, 1 cụm 3 người và nhân viên bình thường; yêu cầu nghiệm thu: bắt được ≥ 90% cặp cài sẵn.
  */
 @SuppressWarnings("unchecked")
@@ -40,9 +34,6 @@ class FraudGraphIntegrationTest extends AbstractIntegrationTest {
 	@Autowired TestRestTemplate rest;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PasswordEncoder passwords;
-	@Autowired Driver neo4j;
-	@Autowired ApplicationEventPublisher publisher;
-	@Autowired PlatformTransactionManager transactions;
 	private UUID tenant;
 	private String hrToken;
 
@@ -80,14 +71,9 @@ class FraudGraphIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	private void punch(UUID employee, String device, Instant at) {
-		new TransactionTemplate(transactions).executeWithoutResult(status -> publisher.publishEvent(
-				new PunchDeviceObserved(tenant, UUID.randomUUID(), employee, device, "GPS", null, null, at)));
-	}
-
-	private long punched() {
-		try (var session = neo4j.session()) {
-			return session.run("MATCH (:Employee {tenantId: $t})-[r:PUNCHED]->(:Device {tenantId: $t}) RETURN count(r)", Map.of("t", tenant.toString())).single().get(0).asLong();
-		}
+		UUID id = UUID.randomUUID();
+		jdbc.update("INSERT INTO attendance_punches (id, tenant_id, employee_id, source, direction, external_event_id, occurred_at, device_id, created_at, updated_at) "
+				+ "VALUES (?, ?, ?, 'DEVICE', 'IN', ?, ?, ?, now(), now())", id, tenant, employee, id.toString(), java.sql.Timestamp.from(at), device);
 	}
 
 	private List<Map<String, Object>> suspects(String query) {
@@ -105,14 +91,12 @@ class FraudGraphIntegrationTest extends AbstractIntegrationTest {
 	@Test void catchesPlantedProxyPunchPairsAndClusterWithExplanation() {
 		Instant base = Instant.now().minus(Duration.ofDays(3));
 		List<UUID[]> planted = new ArrayList<>();
-		long expected = 0;
 		for (int i = 0; i < 10; i++) {
 			UUID a = employee("A" + i), b = employee("B" + i);
 			planted.add(new UUID[] {a, b});
 			for (int day = 0; day < 3; day++) {
 				punch(a, "phone-pair-" + i, base.plus(Duration.ofDays(day)));
 				punch(b, "phone-pair-" + i, base.plus(Duration.ofDays(day)).plusSeconds(20));
-				expected += 2;
 			}
 		}
 		// Cụm 3 người: x-y và y-z chấm hộ nhau, x và z không chung máy trực tiếp.
@@ -120,15 +104,11 @@ class FraudGraphIntegrationTest extends AbstractIntegrationTest {
 		for (int day = 0; day < 3; day++) {
 			punch(x, "phone-xy", base.plus(Duration.ofDays(day)).plusSeconds(100)); punch(y, "phone-xy", base.plus(Duration.ofDays(day)).plusSeconds(110));
 			punch(y, "phone-yz", base.plus(Duration.ofDays(day)).plusSeconds(200)); punch(z, "phone-yz", base.plus(Duration.ofDays(day)).plusSeconds(215));
-			expected += 4;
 		}
 		// Nhân viên bình thường: mỗi người một máy, và một người hiếm khi chấm cùng máy đồng nghiệp (dưới ngưỡng 3 lần).
 		for (int i = 0; i < 20; i++) punch(employee("N" + i), "phone-solo-" + i, base.plus(Duration.ofHours(i)));
 		UUID lender = employee("L1"), borrower = employee("L2");
 		punch(lender, "phone-once", base.plusSeconds(500)); punch(borrower, "phone-once", base.plusSeconds(510));
-		expected += 2 + 20;
-		long total = expected;
-		await().atMost(Duration.ofSeconds(30)).until(() -> punched() == total);
 
 		Map<String, Object> report = detect();
 		assertThat(report).containsEntry("pairs", 12).containsEntry("clusters", 1);
@@ -161,7 +141,6 @@ class FraudGraphIntegrationTest extends AbstractIntegrationTest {
 		Instant base = Instant.now().minus(Duration.ofDays(1));
 		UUID a = employee("A"), b = employee("B");
 		for (int i = 0; i < 3; i++) { punch(a, "phone-ab", base.plusSeconds(i * 3600L)); punch(b, "phone-ab", base.plusSeconds(i * 3600L + 5)); }
-		await().atMost(Duration.ofSeconds(30)).until(() -> punched() == 6);
 		detect();
 		var pair = suspects("?status=OPEN").stream().filter(s -> s.get("kind").equals("CO_PUNCH_PAIR")).findFirst().orElseThrow();
 		String path = "/api/attendance/tenants/" + tenant + "/fraud-suspects/" + pair.get("id") + "/resolve";

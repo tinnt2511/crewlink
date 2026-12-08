@@ -12,4 +12,4 @@ vào log.
 
 ## Phạm vi dữ liệu (issue #85)
 
-`GET /current` lọc theo nhân viên được xem hôm nay; `GET /employees/{id}/history` chặn nhân viên ngoài phạm vi (COMPANY, SELF hoặc cây tổ chức quản lý, tính theo ngày hôm nay). Ghi lương vẫn yêu cầu COMPANY. Neo4j lỗi → 503. Xem README `iam`.
+`GET /current` lọc theo nhân viên được xem hôm nay; `GET /employees/{id}/history` chặn nhân viên ngoài phạm vi (COMPANY, SELF hoặc cây tổ chức quản lý, tính theo ngày hôm nay). Ghi lương vẫn yêu cầu COMPANY. Xem README `iam`.

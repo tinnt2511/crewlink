@@ -25,9 +25,7 @@ public class DataScopeService {
 
 	/**
 	 * Nhân viên mà người đăng nhập được thao tác với một permission trong khoảng ngày: toàn bộ (COMPANY), chính mình (SELF)
-	 * và cây tổ chức đang quản lý (grant ORG_UNIT, tính bằng đồ thị theo ngày). Chỉ hỏi đồ thị khi thật sự có grant ORG_UNIT.
-	 *
-	 * @throws ScopeUnavailableException khi cần đồ thị mà không dùng được — không cấp quyền rộng hơn
+	 * và cây tổ chức đang quản lý (grant ORG_UNIT, tính theo ngày). Chỉ truy vấn cây tổ chức khi thật sự có grant ORG_UNIT.
 	 */
 	public Visible visible(String permission, UUID tenantId, LocalDate from, LocalDate to) {
 		List<Grant> grants = grants(permission);
@@ -37,7 +35,7 @@ public class DataScopeService {
 		return new Visible(false, Set.copyOf(ids));
 	}
 
-	/** Một nhân viên: COMPANY/SELF trả lời ngay, không hỏi đồ thị (nên Neo4j lỗi không ảnh hưởng dữ liệu của chính mình). */
+	/** Một nhân viên: COMPANY/SELF trả lời ngay, không cần duyệt cây tổ chức. */
 	public boolean canAccess(String permission, UUID tenantId, UUID employeeId, LocalDate from, LocalDate to) {
 		List<Grant> grants = grants(permission);
 		if (grants.stream().anyMatch(g -> isCompany(g, tenantId)) || self(grants).contains(employeeId)) return true;

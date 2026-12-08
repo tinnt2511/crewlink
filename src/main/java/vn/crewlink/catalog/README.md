@@ -61,10 +61,10 @@ sai trả 400, mã trùng/khoảng hiệu lực chồng lấn trả 409.
 
 `CatalogIntegrationTest` dùng JWT thật, PostgreSQL Testcontainers để kiểm tra
 CRUD catalog, dữ liệu typed, đổi phiên bản, truy vấn năm cũ/năm mới, chặn
-chồng lấn bậc thuế và lỗi. Module không phát domain event hay đồng bộ Neo4j:
+chồng lấn bậc thuế và lỗi. Module không phát domain event :
 đây là nguồn tham chiếu PostgreSQL. Chạy
 `JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home ./mvnw clean verify`
-để kiểm tra thêm `ModularityTests` và các projector hiện có.
+để kiểm tra thêm `ModularityTests`.
 
 ## HolidayQuery
 

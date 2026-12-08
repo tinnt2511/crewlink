@@ -15,13 +15,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import org.neo4j.driver.Record;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.events.EventCalendarQuery;
-import vn.crewlink.graph.GraphUnavailableException;
 import vn.crewlink.groups.GroupMembershipQuery;
 
 /**
@@ -31,9 +30,9 @@ import vn.crewlink.groups.GroupMembershipQuery;
  * ({@code MEMBER_OF}) và từng cùng nhận tham dự một sự kiện ({@code ATTENDS}). Mỗi người quen nặng bằng số nguồn nối với mình (1–3).
  * Điểm của một nhóm / sự kiện là tổng trọng số người quen đang ở nhóm / sẽ tham dự sự kiện đó.
  * <p>
- * Neo4j chỉ cho biết "ai nối với ai". Quyền xem và trạng thái lấy từ Postgres (nguồn gốc): nhóm phải còn hoạt động và
- * CÔNG KHAI (không gợi ý nhóm riêng tư để không lộ ai đang ở trong đó), sự kiện phải nằm trong lịch người dùng được xem.
- * Neo4j lỗi thì gợi ý lùi về dữ liệu Postgres (nhóm đông thành viên, sự kiện sắp diễn ra) thay vì báo lỗi.
+ * Quan hệ đọc thẳng từ bảng điều động, nhóm và RSVP ở Postgres. Nhóm phải còn hoạt động và CÔNG KHAI (không gợi ý nhóm riêng tư
+ * để không lộ ai đang ở trong đó), sự kiện phải nằm trong lịch người dùng được xem. Người mới ít quan hệ được bù bằng nhóm đông
+ * thành viên và sự kiện sắp diễn ra.
  */
 @Service
 class SocialService {
@@ -43,45 +42,59 @@ class SocialService {
 	static final int MAX_LIMIT = 20;
 	private static final Duration EVENT_HORIZON = Duration.ofDays(30);
 	private static final String PEERS_BY_GROUP = """
-			MATCH (me:Employee {tenantId: $tenantId, id: $me})-[:MEMBER_OF]->(:Group)<-[:MEMBER_OF]-(p:Employee)
-			WHERE p <> me
-			RETURN DISTINCT p.id AS id
+			SELECT DISTINCT gm2.employee_id AS id
+			  FROM group_members gm1
+			  JOIN employee_groups g ON g.id = gm1.group_id AND g.deleted_at IS NULL
+			  JOIN group_members gm2 ON gm2.group_id = gm1.group_id AND gm2.employee_id <> gm1.employee_id
+			 WHERE gm1.tenant_id = :tenantId AND gm1.employee_id = :me
 			""";
 	/** Điều động nửa mở [from, to) và chưa huỷ, cùng quy ước với ApproverChainService/ScopeService. */
 	private static final String PEERS_BY_UNIT = """
-			MATCH (me:Employee {tenantId: $tenantId, id: $me})-[a:ASSIGNED_TO]->(o:OrgUnit)<-[b:ASSIGNED_TO]-(p:Employee)
-			WHERE p <> me AND coalesce(a.canceled, false) = false AND coalesce(b.canceled, false) = false
-			  AND a.effectiveFrom <= $today AND (a.effectiveTo IS NULL OR a.effectiveTo > $today)
-			  AND b.effectiveFrom <= $today AND (b.effectiveTo IS NULL OR b.effectiveTo > $today)
-			RETURN DISTINCT p.id AS id
+			SELECT DISTINCT b.employee_id AS id
+			  FROM employee_assignments a
+			  JOIN employees me ON me.id = a.employee_id AND me.tenant_id = :tenantId
+			  JOIN employee_assignments b ON b.org_unit_id = a.org_unit_id AND b.employee_id <> a.employee_id AND b.status = 'ACTIVE'
+			 WHERE a.employee_id = :me AND a.status = 'ACTIVE'
+			   AND a.effective_from <= :today AND (a.effective_to IS NULL OR a.effective_to > :today)
+			   AND b.effective_from <= :today AND (b.effective_to IS NULL OR b.effective_to > :today)
 			""";
-	private static final String CO_ATTENDEES = """
-			MATCH (me:Employee {tenantId: $tenantId, id: $me})-[:ATTENDS]->(ev:Event)<-[:ATTENDS]-(p:Employee)
-			WHERE p <> me AND ev.status <> 'CANCELLED'
-			RETURN p.id AS id, count(DISTINCT ev) AS shared
-			ORDER BY shared DESC, id
-			LIMIT $limit
+	/** Người có ít nhất một buổi nhận tham dự hoặc có mặt ("Có thể" và "Không tham dự" không tạo quan hệ). */
+	private static final String PARTICIPANTS = """
+			participants AS (
+			    SELECT r.event_id, r.employee_id, count(*) FILTER (WHERE r.status = 'GOING') AS going
+			      FROM event_rsvps r JOIN calendar_events ev ON ev.id = r.event_id AND ev.status <> 'CANCELLED'
+			     WHERE r.tenant_id = :tenantId
+			     GROUP BY r.event_id, r.employee_id
+			    HAVING count(*) FILTER (WHERE r.status = 'GOING' OR r.checked_in) > 0
+			)
+			""";
+	private static final String CO_ATTENDEES = "WITH " + PARTICIPANTS + """
+			SELECT p.employee_id AS id, count(DISTINCT p.event_id) AS shared
+			  FROM participants m JOIN participants p ON p.event_id = m.event_id AND p.employee_id <> m.employee_id
+			 WHERE m.employee_id = :me
+			 GROUP BY p.employee_id ORDER BY shared DESC, p.employee_id LIMIT :limit
 			""";
 	private static final String GROUPS_OF_PEERS = """
-			MATCH (p:Employee)-[:MEMBER_OF]->(g:Group {tenantId: $tenantId})
-			WHERE p.tenantId = $tenantId AND p.id IN $peers
-			RETURN g.id AS owner, collect(p.id) AS people
+			SELECT gm.group_id AS owner, array_agg(gm.employee_id::text) AS people
+			  FROM group_members gm JOIN employee_groups g ON g.id = gm.group_id AND g.deleted_at IS NULL
+			 WHERE gm.tenant_id = :tenantId AND gm.employee_id IN (:peers)
+			 GROUP BY gm.group_id
 			""";
-	private static final String PEERS_GOING = """
-			MATCH (p:Employee)-[r:ATTENDS]->(ev:Event {tenantId: $tenantId})
-			WHERE ev.id IN $events AND p.tenantId = $tenantId AND p.id IN $peers AND r.going > 0
-			RETURN ev.id AS owner, collect(p.id) AS people
+	private static final String PEERS_GOING = "WITH " + PARTICIPANTS + """
+			SELECT p.event_id AS owner, array_agg(p.employee_id::text) AS people
+			  FROM participants p WHERE p.going > 0 AND p.event_id IN (:events) AND p.employee_id IN (:peers)
+			 GROUP BY p.event_id
 			""";
 	/** Số người quen dùng để chấm điểm tối đa; đơn vị rất lớn không làm truy vấn phình ra. */
 	private static final int MAX_PEERS = 2000;
 
-	private final Neo4jReader neo4j;
+	private final JdbcClient jdbc;
 	private final GroupMembershipQuery groups;
 	private final EventCalendarQuery calendar;
 	private final EmployeeQuery employees;
 
-	SocialService(Neo4jReader neo4j, GroupMembershipQuery groups, EventCalendarQuery calendar, EmployeeQuery employees) {
-		this.neo4j = neo4j; this.groups = groups; this.calendar = calendar; this.employees = employees;
+	SocialService(JdbcClient jdbc, GroupMembershipQuery groups, EventCalendarQuery calendar, EmployeeQuery employees) {
+		this.jdbc = jdbc; this.groups = groups; this.calendar = calendar; this.employees = employees;
 	}
 
 	/** Điểm một ứng viên: người quen trong đó và nguồn quen biết của họ. */
@@ -91,9 +104,9 @@ class SocialService {
 		Set<UUID> excluded = new HashSet<>(groups.groupIdsOf(tenantId, me));
 		excluded.addAll(groups.pendingGroupIdsOf(tenantId, me));
 		List<GroupSuggestion> result = new ArrayList<>();
-		try {
+		{
 			Map<UUID, Set<Reason>> peers = knownPeers(tenantId, me);
-			List<Scored> scored = score(peers, query(GROUPS_OF_PEERS, tenantId, peers.keySet(), "events", List.of())).stream()
+			List<Scored> scored = score(peers, ownerRows(GROUPS_OF_PEERS, tenantId, peers.keySet(), null)).stream()
 					.filter(s -> !excluded.contains(s.id())).toList();
 			Map<UUID, GroupMembershipQuery.GroupSummary> info = groups.summaries(tenantId, scored.stream().map(Scored::id).toList()).stream()
 					.collect(Collectors.toMap(GroupMembershipQuery.GroupSummary::id, Function.identity()));
@@ -106,9 +119,6 @@ class SocialService {
 						sample(s.people(), names), s.reasons().stream().map(Enum::name).toList()));
 				excluded.add(g.id());
 			}
-		}
-		catch (GraphUnavailableException ex) {
-			log.warn("Gợi ý nhóm dùng dữ liệu dự phòng vì Neo4j không khả dụng: {}", ex.getMessage());
 		}
 		// Chưa đủ (người mới, ít quan hệ) thì bù bằng nhóm công khai đông thành viên.
 		if (result.size() < limit) {
@@ -126,13 +136,10 @@ class SocialService {
 		List<EventCalendarQuery.UpcomingOccurrence> upcoming = calendar.upcomingUnanswered(tenantId, me, now, now.plus(EVENT_HORIZON));
 		if (upcoming.isEmpty()) return List.of();
 		Map<UUID, Scored> scores = new HashMap<>();
-		try {
+		{
 			Map<UUID, Set<Reason>> peers = knownPeers(tenantId, me);
-			List<String> eventIds = upcoming.stream().map(o -> o.eventId().toString()).toList();
-			for (Scored s : score(peers, query(PEERS_GOING, tenantId, peers.keySet(), "events", eventIds))) scores.put(s.id(), s);
-		}
-		catch (GraphUnavailableException ex) {
-			log.warn("Gợi ý sự kiện chỉ xếp theo giờ vì Neo4j không khả dụng: {}", ex.getMessage());
+			List<UUID> eventIds = upcoming.stream().map(EventCalendarQuery.UpcomingOccurrence::eventId).distinct().toList();
+			for (Scored s : score(peers, ownerRows(PEERS_GOING, tenantId, peers.keySet(), eventIds))) scores.put(s.id(), s);
 		}
 		Scored none = new Scored(null, 0, List.of(), Set.of());
 		// Nhiều người quen sẽ đi xếp trước; bằng điểm thì buổi sớm hơn trước.
@@ -153,14 +160,8 @@ class SocialService {
 
 	List<CoAttendee> coAttendees(UUID tenantId, UUID me, int limit) {
 		Map<UUID, Long> shared = new LinkedHashMap<>();
-		try {
-			for (Record r : neo4j.read(CO_ATTENDEES, Map.of("tenantId", tenantId.toString(), "me", me.toString(), "limit", limit)))
-				shared.put(UUID.fromString(r.get("id").asString()), r.get("shared").asLong());
-		}
-		catch (GraphUnavailableException ex) {
-			log.warn("Không lấy được người cùng tham dự vì Neo4j không khả dụng: {}", ex.getMessage());
-			return List.of();
-		}
+		jdbc.sql(CO_ATTENDEES).param("tenantId", tenantId).param("me", me).param("limit", limit)
+				.query((rs, i) -> shared.put(rs.getObject("id", UUID.class), rs.getLong("shared"))).list();
 		Map<UUID, String> names = names(shared.keySet());
 		return shared.entrySet().stream().filter(e -> names.containsKey(e.getKey()))
 				.map(e -> new CoAttendee(e.getKey(), names.get(e.getKey()), e.getValue())).toList();
@@ -170,32 +171,43 @@ class SocialService {
 
 	/** Người quen và nguồn quen biết (cùng đơn vị / cùng nhóm / cùng tham dự), tối đa {@value #MAX_PEERS} người. */
 	private Map<UUID, Set<Reason>> knownPeers(UUID tenantId, UUID me) {
-		Map<String, Object> params = Map.of("tenantId", tenantId.toString(), "me", me.toString(),
-				"today", LocalDate.now().toString(), "limit", MAX_PEERS);
 		Map<UUID, Set<Reason>> peers = new LinkedHashMap<>();
-		collect(peers, neo4j.read(PEERS_BY_UNIT, params), Reason.UNIT);
-		collect(peers, neo4j.read(PEERS_BY_GROUP, params), Reason.GROUP);
-		collect(peers, neo4j.read(CO_ATTENDEES, params), Reason.EVENT);
+		collect(peers, ids(PEERS_BY_UNIT, tenantId, me, true), Reason.UNIT);
+		collect(peers, ids(PEERS_BY_GROUP, tenantId, me, false), Reason.GROUP);
+		collect(peers, jdbc.sql(CO_ATTENDEES).param("tenantId", tenantId).param("me", me).param("limit", MAX_PEERS)
+				.query((rs, i) -> rs.getObject("id", UUID.class)).list(), Reason.EVENT);
 		return peers;
 	}
 
-	private static void collect(Map<UUID, Set<Reason>> peers, List<Record> rows, Reason reason) {
-		for (Record r : rows) {
-			if (peers.size() >= MAX_PEERS && !peers.containsKey(UUID.fromString(r.get("id").asString()))) continue;
-			peers.computeIfAbsent(UUID.fromString(r.get("id").asString()), k -> EnumSet.noneOf(Reason.class)).add(reason);
+	private List<UUID> ids(String sql, UUID tenantId, UUID me, boolean today) {
+		var spec = jdbc.sql(sql).param("tenantId", tenantId).param("me", me);
+		if (today) spec = spec.param("today", java.sql.Date.valueOf(LocalDate.now()));
+		return spec.query((rs, i) -> rs.getObject("id", UUID.class)).list();
+	}
+
+	private static void collect(Map<UUID, Set<Reason>> peers, List<UUID> ids, Reason reason) {
+		for (UUID id : ids) {
+			if (peers.size() >= MAX_PEERS && !peers.containsKey(id)) continue;
+			peers.computeIfAbsent(id, k -> EnumSet.noneOf(Reason.class)).add(reason);
 		}
 	}
 
-	private List<Record> query(String cypher, UUID tenantId, Set<UUID> peers, String listName, List<String> list) {
-		if (peers.isEmpty()) return List.of();
-		return neo4j.read(cypher, Map.of("tenantId", tenantId.toString(), "peers", peers.stream().map(UUID::toString).toList(), listName, list));
+	/** Một dòng chủ sở hữu (nhóm/sự kiện) và người quen đang ở đó. */
+	record OwnerRow(UUID owner, List<UUID> people) {}
+
+	private List<OwnerRow> ownerRows(String sql, UUID tenantId, Set<UUID> peers, List<UUID> events) {
+		if (peers.isEmpty() || (events != null && events.isEmpty())) return List.of();
+		var spec = jdbc.sql(sql).param("tenantId", tenantId).param("peers", List.copyOf(peers));
+		if (events != null) spec = spec.param("events", events);
+		return spec.query((rs, i) -> new OwnerRow(rs.getObject("owner", UUID.class),
+				java.util.Arrays.stream((String[]) rs.getArray("people").getArray()).map(UUID::fromString).toList())).list();
 	}
 
 	/** Chấm điểm từng nhóm/sự kiện từ các dòng {@code owner, people}; xếp điểm giảm dần, rồi số người quen, rồi id cho ổn định. */
-	static List<Scored> score(Map<UUID, Set<Reason>> peers, List<Record> rows) {
+	static List<Scored> score(Map<UUID, Set<Reason>> peers, List<OwnerRow> rows) {
 		List<Scored> result = new ArrayList<>();
-		for (Record r : rows) {
-			List<UUID> people = r.get("people").asList(v -> UUID.fromString(v.asString())).stream().distinct()
+		for (OwnerRow r : rows) {
+			List<UUID> people = r.people().stream().distinct()
 					.sorted(Comparator.comparingInt((UUID p) -> -peers.getOrDefault(p, Set.of()).size()).thenComparing(Comparator.naturalOrder()))
 					.toList();
 			Set<Reason> reasons = EnumSet.noneOf(Reason.class);
@@ -205,7 +217,7 @@ class SocialService {
 				score += via.size();
 				reasons.addAll(via);
 			}
-			if (score > 0) result.add(new Scored(UUID.fromString(r.get("owner").asString()), score, people, reasons));
+			if (score > 0) result.add(new Scored(r.owner(), score, people, reasons));
 		}
 		result.sort(Comparator.comparingInt((Scored s) -> -s.score()).thenComparingInt(s -> -s.people().size()).thenComparing(Scored::id));
 		return result;

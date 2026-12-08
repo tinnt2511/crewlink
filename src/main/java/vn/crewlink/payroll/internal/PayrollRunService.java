@@ -310,9 +310,6 @@ class PayrollRunService {
 		run.lock(access.userId());
 		runs.save(run);
 		audit.record(tenantId, AuditEntityTypes.PAYROLL_RUN, run.getId(), AuditActions.LOCKED, Set.of("year", "month", "lockedBy"));
-		events.publishEvent(new vn.crewlink.payroll.PayrollRunLocked(tenantId, run.getId(), run.getYear(), run.getMonth(),
-				payslips.findByRunId(run.getId()).stream().filter(p -> p.getStatus().equals("OK")).map(Payslip::getEmployeeId)
-						.collect(java.util.stream.Collectors.toSet())));
 		return summarize(run, List.of());
 	}
 

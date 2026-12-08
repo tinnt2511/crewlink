@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.neo4j.driver.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
@@ -29,7 +28,6 @@ class FormulaGraphIntegrationTest extends AbstractIntegrationTest {
 	@Autowired TestRestTemplate rest;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PasswordEncoder passwords;
-	@Autowired Driver neo4j;
 	@Autowired PayrollComponentOrder engineOrder;
 	private UUID tenant;
 	private String token;
@@ -74,18 +72,10 @@ class FormulaGraphIntegrationTest extends AbstractIntegrationTest {
 	private List<String> graphOrder(LocalDate date) {
 		return ((List<Map<String, Object>>) get(graph() + "/order?date=" + date).get("order")).stream().map(s -> (String) s.get("code")).toList();
 	}
-	private long count(String cypher, Map<String, Object> params) {
-		try (var session = neo4j.session()) { return session.run(cypher, params).single().get(0).asLong(); }
-	}
-	private void awaitComponents(long components) {
-		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(count("MATCH (c:PayComponent {tenantId: $t}) WHERE c.version IS NOT NULL RETURN count(c)", Map.of("t", tenant.toString()))).isEqualTo(components));
-	}
-
 	@Test void cycleIsRejectedOnSaveWithThePathAndTheGraphStaysAcyclic() {
 		String a = component("tong_a", 1, "luong_cb");
 		component("tong_b", 2, "tong_a * 2");
 		component("tong_c", 3, "tong_b + 1");
-		awaitComponents(3);
 		var cycle = version(a, "tong_c + 1", effective.plusMonths(6));       // tong_a → tong_c → tong_b → tong_a
 		assertThat(cycle.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 		List<String> path = List.of(((String) cycle.getBody().get("detail")).substring("Công thức tham chiếu vòng: ".length()).split(" → "));
@@ -99,11 +89,8 @@ class FormulaGraphIntegrationTest extends AbstractIntegrationTest {
 	@Test void detectsCyclesAlreadyPresentInTheGraph() {
 		component("tong_a", 1, "luong_cb");
 		component("tong_b", 2, "tong_a");
-		awaitComponents(2);
-		try (var session = neo4j.session()) { // làm hỏng read model: thêm cạnh ngược để có vòng a → b → a
-			// Đồ thị dựng từ tham chiếu của phiên bản hiệu lực nên phải làm hỏng refs của phiên bản tong_a để có vòng a → b → a.
-			session.run("MATCH (v:FormulaVersion {tenantId: $t})-[:OF]->(:PayComponent {code: 'tong_a'}) SET v.refs = ['tong_b']", Map.of("t", tenant.toString())).consume();
-		}
+		// API chặn lưu vòng lặp nên làm hỏng dữ liệu trực tiếp: tong_a tham chiếu tong_b để có vòng a → b → a.
+		jdbc.update("UPDATE payroll_component_versions SET formula = 'tong_b' WHERE component_id = (SELECT id FROM payroll_components WHERE tenant_id = ? AND code = 'tong_a')", tenant);
 		var cycles = (List<Map<String, Object>>) (List<?>) rest.exchange(graph() + "/cycles", HttpMethod.GET, auth(token, null), List.class).getBody();
 		assertThat(cycles).hasSize(1);
 		List<String> path = (List<String>) cycles.getFirst().get("path");
@@ -113,7 +100,6 @@ class FormulaGraphIntegrationTest extends AbstractIntegrationTest {
 	@Test void topologicalOrderMatchesThePayrollEngineOnTheStandardTemplate() {
 		var seeded = rest.postForEntity(payroll() + "/components/standard-template", auth(token, Map.of("effectiveFrom", effective.toString())), List.class);
 		assertThat(seeded.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-		awaitComponents(8);
 		List<String> expected = engineOrder.evaluationOrder(tenant, effective);
 		assertThat(expected).hasSize(8);
 		assertThat(graphOrder(effective)).containsExactlyElementsOf(expected);     // khớp từng vị trí, không chỉ cùng tập
@@ -128,8 +114,6 @@ class FormulaGraphIntegrationTest extends AbstractIntegrationTest {
 		LocalDate change = effective.plusMonths(6);
 		assertThat(version(mid, "luong_cb", change).getStatusCode()).isEqualTo(HttpStatus.CREATED);   // v2 bỏ phụ thuộc vào tp_cuoi
 		assertThat(version(late, "tp_giua + 1", change).getStatusCode()).isEqualTo(HttpStatus.CREATED);   // đảo chiều phụ thuộc từ ngày đổi: tp_cuoi dùng tp_giua
-		awaitComponents(3);
-		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(count("MATCH (v:FormulaVersion {tenantId: $t}) RETURN count(v)", Map.of("t", tenant.toString()))).isEqualTo(5));
 		for (LocalDate d : List.of(effective, effective.plusMonths(3), change, change.plusMonths(1))) {
 			List<String> expected = engineOrder.evaluationOrder(tenant, d);
 			assertThat(graphOrder(d)).as("ngày %s", d).containsExactlyElementsOf(expected);
@@ -146,8 +130,6 @@ class FormulaGraphIntegrationTest extends AbstractIntegrationTest {
 		component("doc_lap", 5, "phu_cap");
 		for (int i = 0; i < 3; i++) jdbc.update("INSERT INTO employees (id, tenant_id, code, full_name, hired_at, status) VALUES (?, ?, ?, 'NV', ?, 'ACTIVE')", UUID.randomUUID(), tenant, "I" + i, effective);
 		jdbc.update("INSERT INTO employees (id, tenant_id, code, full_name, hired_at, status) VALUES (?, ?, 'IX', 'NV nghỉ', ?, 'TERMINATED')", UUID.randomUUID(), tenant, effective);
-		awaitComponents(5);
-		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(count("MATCH (:PayComponent {tenantId: $t})-[r:DEPENDS_ON]->(:Variable) RETURN count(r)", Map.of("t", tenant.toString()))).isGreaterThanOrEqualTo(4));
 		Map<String, Object> variable = get(graph() + "/impact?code=luong_cb");
 		assertThat(variable).containsEntry("kind", "Variable").containsEntry("scope", "TENANT");
 		assertThat(((Number) variable.get("employeesAffected")).longValue()).isEqualTo(3);          // chỉ nhân viên ACTIVE
@@ -194,8 +176,6 @@ class FormulaGraphIntegrationTest extends AbstractIntegrationTest {
 		staff(otherUnit, "O1", "ACTIVE");
 		assignPolicy("OT chung", "TENANT", tenant, effective, null);
 		assignPolicy("OT tổ", "ORG_UNIT", teamUnit, effective, LocalDate.of(2026, 5, 1));
-		awaitComponents(3);
-		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(count("MATCH (v:FormulaVersion {tenantId: $t}) RETURN count(v)", Map.of("t", tenant.toString()))).isEqualTo(4));
 
 		LocalDate march = LocalDate.of(2026, 3, 1), may = LocalDate.of(2026, 5, 15), july = LocalDate.of(2026, 7, 1);
 		Map<String, Object> inMarch = get(graph() + "/impact?code=he_so_ot_thuong&date=" + march);
@@ -236,41 +216,28 @@ class FormulaGraphIntegrationTest extends AbstractIntegrationTest {
 
 	@Test void impactAndOrderStayUnderOneSecondOnADenseDiamondGraph() {
 		// 300 thành phần, mỗi thành phần phụ thuộc 3 thành phần liền trước → số đường đi tăng theo hàm mũ nếu duyệt đường đi không giới hạn.
-		try (var session = neo4j.session()) {
-			session.run("""
-					UNWIND range(0, 299) AS i
-					CREATE (c:PayComponent {tenantId: $t, id: 'g' + toString(i), code: 'g' + toString(i), name: 'G', kind: 'EARNING', sortOrder: i, version: 1, at: 1, ghost: $t})
-					CREATE (v:FormulaVersion {tenantId: $t, id: 'gv' + toString(i), version: 1, effectiveFrom: '2020-01-01', at: 1, ghost: $t,
-					    refs: CASE WHEN i = 0 THEN ['luong_cb'] ELSE [x IN [i - 1, i - 2, i - 3] WHERE x >= 0 | 'g' + toString(x)] END})
-					CREATE (v)-[:OF]->(c)
-					""", Map.of("t", tenant.toString())).consume();
-			session.run("""
-					MATCH (a:PayComponent {tenantId: $t, ghost: $t}), (b:PayComponent {tenantId: $t, ghost: $t})
-					WHERE toInteger(substring(b.code, 1)) IN [toInteger(substring(a.code, 1)) - 1, toInteger(substring(a.code, 1)) - 2, toInteger(substring(a.code, 1)) - 3]
-					MERGE (a)-[:DEPENDS_ON]->(b)
-					""", Map.of("t", tenant.toString())).consume();
-			session.run("MERGE (v:Variable {tenantId: $t, id: 'luong_cb'}) SET v.code = 'luong_cb', v.ghost = $t WITH v MATCH (c:PayComponent {tenantId: $t, code: 'g0'}) MERGE (c)-[:DEPENDS_ON]->(v)", Map.of("t", tenant.toString())).consume();
+		component("g0", 0, "luong_cb");
+		for (int i = 1; i < 300; i++) {
+			StringBuilder formula = new StringBuilder("g" + (i - 1));
+			if (i >= 2) formula.append(" + g").append(i - 2);
+			if (i >= 3) formula.append(" + g").append(i - 3);
+			component("g" + i, i, formula.toString());
 		}
-		try {
-			for (int i = 0; i < 3; i++) { get(graph() + "/impact?code=luong_cb"); get(graph() + "/order?date=2026-06-01"); }
-			long worst = 0;
-			for (int i = 0; i < 10; i++) {
-				long start = System.nanoTime();
-				Map<String, Object> impact = get(graph() + "/impact?code=luong_cb");
-				worst = Math.max(worst, (System.nanoTime() - start) / 1_000_000);
-				assertThat((List<?>) impact.get("components")).hasSize(300);
-				start = System.nanoTime();
-				Map<String, Object> order = get(graph() + "/order?date=2026-06-01");
-				worst = Math.max(worst, (System.nanoTime() - start) / 1_000_000);
-				assertThat(((List<?>) order.get("order"))).hasSize(300);
-			}
-			assertThat(worst).as("phân tích tác động / thứ tự phải ≤ 1 giây (ms)").isLessThanOrEqualTo(1000);
-			List<String> order = ((List<Map<String, Object>>) get(graph() + "/order?date=2026-06-01").get("order")).stream().map(s -> (String) s.get("code")).toList();
-			assertThat(order.getFirst()).isEqualTo("g0");
-			assertThat(order.getLast()).isEqualTo("g299");
+		for (int i = 0; i < 3; i++) { get(graph() + "/impact?code=luong_cb"); get(graph() + "/order?date=2026-06-01"); }
+		long worst = 0;
+		for (int i = 0; i < 10; i++) {
+			long start = System.nanoTime();
+			Map<String, Object> impact = get(graph() + "/impact?code=luong_cb");
+			worst = Math.max(worst, (System.nanoTime() - start) / 1_000_000);
+			assertThat((List<?>) impact.get("components")).hasSize(300);
+			start = System.nanoTime();
+			Map<String, Object> order = get(graph() + "/order?date=2026-06-01");
+			worst = Math.max(worst, (System.nanoTime() - start) / 1_000_000);
+			assertThat(((List<?>) order.get("order"))).hasSize(300);
 		}
-		finally {
-			try (var session = neo4j.session()) { session.run("MATCH (n {ghost: $t}) DETACH DELETE n", Map.of("t", tenant.toString())).consume(); }
-		}
+		assertThat(worst).as("phân tích tác động / thứ tự phải ≤ 1 giây (ms)").isLessThanOrEqualTo(1000);
+		List<String> order = ((List<Map<String, Object>>) get(graph() + "/order?date=2026-06-01").get("order")).stream().map(s -> (String) s.get("code")).toList();
+		assertThat(order.getFirst()).isEqualTo("g0");
+		assertThat(order.getLast()).isEqualTo("g299");
 	}
 }

@@ -82,16 +82,13 @@ Base: `/api/events/tenants/{tenantId}` — mọi endpoint cần `EVENT_READ`; qu
 
 Mã lỗi: 400 dữ liệu sai, 401 thiếu token, 403 không thuộc đối tượng / không có quyền quản lý, 404 không thấy sự kiện hoặc buổi, 409 đã huỷ / đủ người / đã kết thúc.
 
-## Đồ thị Neo4j
+## Gợi ý sự kiện (module graph)
 
-Module này không ghi Neo4j. Mọi thao tác làm đổi trạng thái hoặc người tham dự (tạo, sửa, huỷ, trả lời, điểm danh,
-huỷ theo nhóm, rời nhóm) phát `CalendarEventChanged(tenantId, eventId, occurredAt)`; module `graph` đọc lại trạng thái qua
-`EventGraphQuery` và dựng `(:Employee)-[:ATTENDS {going, checkedIn}]->(:Event)`, `(:Group)-[:HOSTS]->(:Event)`.
+Module này không phát event đồng bộ nào. Gợi ý sự kiện và người hay cùng tham dự (module `graph`) đọc thẳng `calendar_events` và `event_rsvps`; một người "nhận tham dự" một sự kiện khi có
+ít nhất một buổi RSVP `GOING` hoặc đã điểm danh, sự kiện đã huỷ không tính.
 
 | Kiểu | Tên | Dùng cho |
 |---|---|---|
-| Event | `CalendarEventChanged` | Tín hiệu "sự kiện này đã đổi", chỉ mang khoá |
-| Service | `EventGraphQuery` | `state(tenantId, eventId)`, `snapshot(tenantId)`: số buổi nhận tham dự / có mặt của từng người, không có tiêu đề hay mô tả |
 | Interface | `EventCalendarQuery` | `upcomingUnanswered(tenantId, employeeId, from, to)`: buổi gần nhất chưa trả lời của mỗi sự kiện người này xem được (cài đặt ở `internal.EventCalendarQueryAdapter`, dùng chung hàm dựng lịch) |
 
 Gợi ý sự kiện và người hay cùng tham dự (EVT-09) nằm ở module `graph`: `GET /api/graph/tenants/{t}/me/event-suggestions`, `/me/co-attendees`.

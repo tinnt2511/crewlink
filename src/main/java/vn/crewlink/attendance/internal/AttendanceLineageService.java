@@ -31,6 +31,27 @@ class AttendanceLineageService implements AttendanceLineageQuery {
 		this.jdbc = jdbc; this.patterns = patterns; this.daily = daily; this.provenance = provenance;
 	}
 
+	/**
+	 * Qua ngày công mà điều chỉnh đã tác động (liên kết nguồn gốc ghi lúc tính công); điều chỉnh chưa có liên kết (tháng chốt trước khi có bảng ghi nhận)
+	 * dùng ngày của chính log bị tác động theo múi giờ công ty.
+	 */
+	@Override
+	@Transactional(readOnly = true)
+	public java.util.Optional<AdjustmentRef> adjustment(UUID tenantId, UUID adjustmentId) {
+		var recorded = jdbc.query("""
+				SELECT d.employee_id, d.work_date FROM attendance_daily_sources s JOIN attendance_daily d ON d.id = s.daily_id
+				 WHERE s.source_id = ? AND s.source_type IN ('MANUAL', 'VOID') AND d.tenant_id = ? LIMIT 1
+				""", (rs, n) -> new AdjustmentRef(rs.getObject(1, UUID.class), rs.getObject(2, LocalDate.class)), adjustmentId, tenantId).stream().findFirst();
+		if (recorded.isPresent()) return recorded;
+		ZoneId zone = daily.zone(tenantId);
+		return jdbc.query("""
+				SELECT p.employee_id, p.occurred_at FROM attendance_punches p
+				 WHERE p.tenant_id = ? AND (p.id IN (SELECT punch_id FROM attendance_punch_voids WHERE id = ?)
+				                           OR p.id IN (SELECT punch_id FROM attendance_manual_entries WHERE id = ?))
+				""", (rs, n) -> new AdjustmentRef(rs.getObject(1, UUID.class), rs.getObject(2, java.time.OffsetDateTime.class).toInstant().atZone(zone).toLocalDate()),
+				tenantId, adjustmentId, adjustmentId).stream().findFirst();
+	}
+
 	/** Không readOnly vì ngày chưa có liên kết được backfill (ghi DERIVED) ngay lần đọc đầu tiên. */
 	@Override
 	@Transactional

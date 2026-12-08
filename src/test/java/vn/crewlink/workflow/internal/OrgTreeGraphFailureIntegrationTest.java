@@ -27,7 +27,7 @@ import vn.crewlink.workflow.ApproverResolver;
 import vn.crewlink.workflow.ApproverUnavailableException;
 import vn.crewlink.workflow.WorkflowPermissions;
 
-/** Neo4j lỗi: luồng FALLBACK quay về người duyệt cấu hình cứng và báo người nộp; luồng REJECT từ chối nộp đơn (503). */
+/** Không tra được chuỗi người duyệt: luồng FALLBACK quay về người duyệt cấu hình cứng và báo người nộp; luồng REJECT từ chối nộp đơn (503). */
 class OrgTreeGraphFailureIntegrationTest extends AbstractIntegrationTest {
 	private static final UUID HR = UUID.fromString("00000000-0000-0000-0001-000000000002");
 	@Autowired TestRestTemplate rest;
@@ -39,7 +39,7 @@ class OrgTreeGraphFailureIntegrationTest extends AbstractIntegrationTest {
 	private final LocalDate today = LocalDate.now();
 
 	@BeforeEach void seed() {
-		when(resolver.resolve(any(), any(), any(), anyInt())).thenThrow(new ApproverUnavailableException("Neo4j down", null));
+		when(resolver.resolve(any(), any(), any(), anyInt())).thenThrow(new ApproverUnavailableException("Không tra được chuỗi người duyệt", null));
 		tenant = UUID.randomUUID();
 		jdbc.update("INSERT INTO tenants (id, code, name) VALUES (?, ?, 'Công ty')", tenant, "OF-" + tenant);
 		for (String code : List.of(WorkflowPermissions.WORKFLOW_CONFIGURE, WorkflowPermissions.WORKFLOW_SUBMIT,

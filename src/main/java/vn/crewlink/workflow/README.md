@@ -39,16 +39,16 @@ chuỗi trưởng đơn vị của người nộp đơn (loại chứng từ là
 nộp đơn) và `approval_escalations` (nhật ký leo thang, append-only).
 
 - **Nguồn dữ liệu.** workflow không import graph: nó gọi SPI công khai `ApproverResolver` (root package), module `graph` cài đặt
-  (`WorkflowApproverResolver` → `ApproverChainService`). Hướng này bắt buộc vì `graph` đã phụ thuộc workflow (`DelegationChanged`), gọi
+  (`WorkflowApproverResolver` → `ApproverChainService`). Hướng này bắt buộc vì `graph` đã phụ thuộc workflow, gọi
   ngược lại bằng import trực tiếp sẽ thành vòng phụ thuộc.
 - **Chốt người duyệt.** Khi nộp đơn, chuỗi theo nhân viên được đổi sang tài khoản từng cấp. `approver_user_id` là trưởng đơn vị,
   `assignee_user_id` là người thực sự nhận việc; trưởng nghỉ thì người được ủy quyền nhận việc, `delegation_id` ghi rõ ủy quyền.
   Ủy quyền phải còn hiệu lực trong Postgres, nếu không quay về trưởng. Cấp không có tài khoản ACTIVE/quyền `WORKFLOW_APPROVE` bị bỏ qua.
   Quyết định vẫn ghi `approver_user_id` (người được giao), `actor_user_id` (người bấm) và `delegation_id` như CO-19/CO-20.
   `GET /requests/{id}/chain` trả người duyệt từng cấp và các lần leo thang.
-- **Neo4j lỗi hoặc không xác định được người duyệt.** `onGraphFailure=FALLBACK` (kèm `approverUserIds`): request chạy theo luồng cố định
+- **Không tra được hoặc không xác định được người duyệt.** `onGraphFailure=FALLBACK` (kèm `approverUserIds`): request chạy theo luồng cố định
   (`approver_source=FIXED_FALLBACK`) và người nộp nhận thông báo `APPROVAL_CHAIN_FALLBACK`. `REJECT`: từ chối nộp đơn
-  (503 khi Neo4j lỗi, 409 khi không xác định được người duyệt), không tạo request.
+  (503 khi không tra được chuỗi người duyệt, 409 khi không xác định được người duyệt), không tạo request.
 - **Leo thang.** `ApprovalEscalationJob` (mặc định 5 phút/lần, `crewlink.workflow.escalation-delay-ms`) chuyển đơn ORG_TREE có cấp hiện tại
   quá `escalateAfterHours` (mặc định 24) lên cấp kế tiếp; cấp bị bỏ qua mất quyền quyết định. Người nhận việc mới nhận `TASK_ASSIGNED`,
   người nộp và người bị bỏ qua nhận `APPROVAL_ESCALATED`. Cấp cuối không còn cấp để leo nên chỉ đánh dấu. Luồng `FIXED` không leo thang.
@@ -71,13 +71,9 @@ thực sự bấm duyệt, ủy quyền (nếu có), kết quả, ý kiến và 
 loại tài liệu, outcome và timestamp; được publish trong transaction kết
 thúc request để consumer sau này có thể dùng `@ApplicationModuleListener`
 qua transactional outbox. Hiện chưa có module tài liệu nghe event, vì vậy
-chưa có projector Neo4j hoặc thay đổi trạng thái chứng từ cụ thể.
+chưa có thay đổi trạng thái chứng từ cụ thể.
 
-`workflow.DelegationQuery.snapshot(tenantId)` trả mọi ủy quyền của công ty (kể cả đã thu hồi) dạng `DelegationChanged` cho đối soát đồ thị.
-
-`DelegationChanged(tenantId, delegationId, principalUserId, delegateUserId, effectiveFrom, effectiveTo, revoked, occurredAt)` được publish trong
-transaction tạo/thu hồi ủy quyền; module graph chiếu thành cạnh `(:Employee)-[:DELEGATES_TO]->(:Employee)` (xem Graph). Định danh theo user,
-không chứa lý do ủy quyền.
+Ủy quyền lưu ở `approval_delegations` (theo tài khoản, không có event); module graph đọc thẳng bảng này khi tính chuỗi người duyệt (xem Graph).
 
 | Method | Path (prefix `/api/workflow/tenants/{tenantRef}`) | Quyền | Hành vi |
 |---|---|---|---|
@@ -103,6 +99,5 @@ sau deploy để đồng bộ quyền.
 
 `WorkflowIntegrationTest` dùng TestRestTemplate với JWT thật và PostgreSQL
 Testcontainers, xác nhận hai cấp tuần tự, khóa sai người duyệt, ủy quyền,
-audit, khoảng hiệu lực, lỗi 400/401/403/404/409. Module chưa có projection
-Neo4j; `./mvnw clean verify` vẫn chạy các test projector hiện có và
+audit, khoảng hiệu lực, lỗi 400/401/403/404/409. `./mvnw clean verify` chạy cả
 `ModularityTests`.

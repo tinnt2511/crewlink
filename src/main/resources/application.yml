@@ -74,10 +74,6 @@ crewlink:
     secret: ${JWT_SECRET}
     access-token-ttl: PT15M
     refresh-token-ttl: P30D
-  neo4j:
-    uri: ${NEO4J_URI:bolt://localhost:7687}
-    username: ${NEO4J_USERNAME:neo4j}
-    password: ${NEO4J_PASSWORD:crewlink123}
   firebase:
     enabled: ${CREWLINK_FIREBASE_ENABLED:false}
     credentials-json: ${CREWLINK_FIREBASE_CREDENTIALS_JSON:}

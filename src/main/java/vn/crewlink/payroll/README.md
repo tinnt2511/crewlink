@@ -65,7 +65,7 @@ tham chiếu (mã thành phần khác hoặc biến hệ thống), `systemVariab
 | GET | `/me/payslips?year=` | `PAYSLIP_VIEW` | Phiếu của chính mình, chỉ kỳ đã khóa |
 
 ### Biến lấy từ chính sách theo cấp (issue #87)
-Engine đọc chính sách hiệu lực của từng nhân viên **tại cuối kỳ** bằng `PolicyQuery.resolveAll` (nguồn Postgres, không phụ thuộc Neo4j; một lần phân giải theo lô cho cả kỳ, mỗi loại chính sách mà công thức hiệu lực thực sự dùng).
+Engine đọc chính sách hiệu lực của từng nhân viên **tại cuối kỳ** bằng `PolicyQuery.resolveAll` (nguồn Postgres, một lần phân giải theo lô cho cả kỳ, mỗi loại chính sách mà công thức hiệu lực thực sự dùng).
 Quyết định thiết kế: thêm **biến hệ thống mới** thay vì thay tham số tenant; ánh xạ tường minh trong `PayrollVariables.POLICY` (tên biến → loại chính sách + khóa trong `value`), để phân tích tác động (#88) đọc cùng ánh xạ:
 
 | Biến | Loại | Khóa trong `value` |

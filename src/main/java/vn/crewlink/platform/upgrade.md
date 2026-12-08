@@ -99,7 +99,7 @@ Mã key dùng chữ thường, số, dấu chấm/gạch dưới, tối đa 100 
 - Module dùng `PermissionPatch` cần phụ thuộc API công khai `iam`; dùng
   `SettingPatch` cần `platform`. Nếu có `allowedDependencies`, thêm các tên đó.
 - Patch phải là khai báo thuần, không inject repository/service nghiệp vụ:
-  context upgrade không nạp web, Redis, storage client, JPA hay Neo4j.
+  context upgrade không nạp web, Redis, storage client, hay JPA.
 - Có thể có nhiều patch trong một module, nhưng code phải duy nhất toàn ứng dụng.
 - `PermissionUpgradeService`, `SettingUpgradeService` cung cấp API đồng bộ;
   `UpgradeService` phối hợp trong cùng transaction PostgreSQL và dùng advisory

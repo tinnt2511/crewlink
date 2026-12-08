@@ -8,12 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.neo4j.driver.Driver;
-import org.neo4j.driver.Record;
-import org.neo4j.driver.Session;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -30,13 +26,12 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.neo4j.Neo4jContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Luồng điều động đầy đủ: API -&gt; đóng assignment cũ / mở assignment mới
  * (effective dating) trong Postgres -&gt; {@link EmployeeAssignmentChanged}
- * qua outbox của Spring Modulith -&gt; projector cập nhật Neo4j (ERD §5.2).
+ * qua outbox của Spring Modulith.
  */
 import vn.crewlink.support.AbstractIntegrationTest;
 
@@ -47,9 +42,6 @@ class EmployeeAssignmentIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
-
-	@Autowired
-	private Driver neo4jDriver;
 
 	@Autowired
 	private PasswordEncoder passwordEncoder;
@@ -123,7 +115,7 @@ class EmployeeAssignmentIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void reassigningEmployeeClosesOldAssignmentAndProjectsToNeo4j() {
+	void reassigningEmployeeClosesOldAssignment() {
 		LocalDate effectiveFrom = LocalDate.now().plusDays(7);
 		UUID currentWorkSiteId = UUID.randomUUID();
 		jdbc.update("""
@@ -155,37 +147,6 @@ class EmployeeAssignmentIntegrationTest extends AbstractIntegrationTest {
 				"SELECT count(*) FROM employee_assignments WHERE employee_id = ? AND org_unit_id = ? AND effective_to = ?",
 				Integer.class, employeeId, orgUnitHq, effectiveFrom);
 		assertThat(closedAtNewStart).isEqualTo(1);
-
-		// Neo4j: projector chạy async (@ApplicationModuleListener) sau khi transaction
-		// Postgres commit — dùng .list() thay vì .single() vì .single() ném
-		// NoSuchRecordException (không phải AssertionError) khi chưa có dữ liệu,
-		// nên Awaitility không retry được, nó fail ngay ở lần thử đầu tiên.
-		Awaitility.await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
-			try (Session session = neo4jDriver.session()) {
-				List<Record> records = session.run(
-						"MATCH (e:Employee {id: $employeeId})-[r:ASSIGNED_TO]->(o:OrgUnit) RETURN o.id AS orgUnitId, r.effectiveFrom AS effectiveFrom",
-						Map.of("employeeId", employeeId.toString())).list();
-
-				assertThat(records).hasSize(2);
-				assertThat(records.stream().map(row -> row.get("orgUnitId").asString()))
-						.contains(orgUnitHq.toString(), orgUnitSiteB.toString());
-				assertThat(records.stream().map(row -> row.get("effectiveFrom").asString()))
-						.contains(effectiveFrom.toString());
-			}
-		});
-
-		Awaitility.await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
-			try (Session session = neo4jDriver.session()) {
-				List<Record> currentSite = session.run(
-						"MATCH (e:Employee {id: $employeeId})-[:WORKS_AT]->(w:WorkSite {id: $workSiteId}) RETURN w",
-						Map.of("employeeId", employeeId.toString(), "workSiteId", currentWorkSiteId.toString())).list();
-				List<Record> futureSite = session.run(
-						"MATCH (e:Employee {id: $employeeId})-[:WORKS_AT]->(w:WorkSite {id: $workSiteId}) RETURN w",
-						Map.of("employeeId", employeeId.toString(), "workSiteId", workSiteId.toString())).list();
-				assertThat(currentSite).hasSize(1);
-				assertThat(futureSite).isEmpty();
-			}
-		});
 	}
 
 	@Test
@@ -279,20 +240,6 @@ class EmployeeAssignmentIntegrationTest extends AbstractIntegrationTest {
 	@Test
 	void correctingAssignmentUpdatesDetailsAndWritesAuditWithoutChangingEffectiveDate() {
 		LocalDate effectiveFrom = LocalDate.now().minusMonths(6);
-		try (Session session = neo4jDriver.session()) {
-			session.executeWriteWithoutResult(tx -> tx.run("""
-					MERGE (e:Employee {id: $employeeId})
-					MERGE (o:OrgUnit {id: $orgUnitId})
-					CREATE (e)-[:ASSIGNED_TO {
-						assignmentId: $assignmentId, assignmentType: 'PRIMARY',
-						effectiveFrom: $effectiveFrom, at: 0, canceled: false
-					}]->(o)
-					""", Map.of(
-					"employeeId", employeeId.toString(),
-					"orgUnitId", orgUnitHq.toString(),
-					"assignmentId", initialAssignmentId.toString(),
-					"effectiveFrom", effectiveFrom.toString())));
-		}
 		Map<String, Object> request = Map.of(
 				"orgUnitId", orgUnitSiteB,
 				"positionId", positionId,
@@ -317,22 +264,10 @@ class EmployeeAssignmentIntegrationTest extends AbstractIntegrationTest {
 		assertThat((String) audit.get("changed_fields")).contains("orgUnitId", "reason");
 		assertThat(audit.get("actor_user_id")).isNotNull();
 
-		Awaitility.await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
-			try (Session session = neo4jDriver.session()) {
-				List<Record> records = session.run("""
-						MATCH (e:Employee {id: $employeeId})-[r:ASSIGNED_TO {assignmentId: $assignmentId}]->()
-						RETURN endNode(r).id AS orgUnitId, r.canceled AS canceled, r.effectiveFrom AS effectiveFrom
-						""", Map.of("employeeId", employeeId.toString(), "assignmentId", initialAssignmentId.toString())).list();
-				assertThat(records).hasSize(1);
-				assertThat(records.getFirst().get("canceled").asBoolean()).isFalse();
-				assertThat(records.getFirst().get("orgUnitId").asString()).isEqualTo(orgUnitSiteB.toString());
-				assertThat(records.getFirst().get("effectiveFrom").asString()).isEqualTo(effectiveFrom.toString());
-			}
-		});
 	}
 
 	@Test
-	void cancelingTransferPreservesHistoryRestoresPreviousTimelineAndProjectsCanceledState() {
+	void cancelingTransferPreservesHistoryAndRestoresPreviousTimeline() {
 		LocalDate effectiveFrom = LocalDate.now().plusDays(7);
 		Map<String, Object> create = Map.of(
 				"orgUnitId", orgUnitSiteB,
@@ -367,24 +302,6 @@ class EmployeeAssignmentIntegrationTest extends AbstractIntegrationTest {
 				org.springframework.http.HttpMethod.GET, authorized(null), List.class, employeeId);
 		assertThat(history.getBody()).hasSize(2);
 
-		Awaitility.await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
-			try (Session session = neo4jDriver.session()) {
-				List<Record> canceledEdges = session.run("""
-						MATCH (e:Employee {id: $employeeId})-[r:ASSIGNED_TO {assignmentId: $assignmentId}]->()
-						RETURN r.canceled AS canceled
-						""", Map.of("employeeId", employeeId.toString(), "assignmentId", assignmentId)).list();
-				assertThat(canceledEdges).hasSize(1);
-				assertThat(canceledEdges.getFirst().get("canceled").asBoolean()).isTrue();
-				List<Record> activeEdges = session.run("""
-						MATCH (e:Employee {id: $employeeId})-[r:ASSIGNED_TO]->()
-						WHERE coalesce(r.canceled, false) = false AND r.effectiveFrom <= $today
-						  AND (r.effectiveTo IS NULL OR r.effectiveTo > $today)
-						RETURN r.assignmentId AS assignmentId
-						""", Map.of("employeeId", employeeId.toString(), "today", LocalDate.now().toString())).list();
-				assertThat(activeEdges).extracting(row -> row.get("assignmentId").asString())
-						.containsExactly(initialAssignmentId.toString());
-			}
-		});
 	}
 
 	@Test

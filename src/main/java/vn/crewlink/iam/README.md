@@ -227,10 +227,7 @@ luồng quản trị IAM hiện tại chưa dùng `AuditTrail`.
 **ORG_UNIT → các nhân viên trong cây con người đó quản lý trong đúng khoảng ngày**, lấy từ cổng `ManagedEmployees` (cài đặt ở `graph.internal`
 bằng `ScopeQuery`, gồm người điều chuyển tạm trong đúng khoảng điều động, loại người đã chuyển đi). Người quản lý được xác định bằng
 `employee_id` của tài khoản (cạnh `MANAGES` trong đồ thị); `scope_id` của grant ORG_UNIT hiện không thu hẹp thêm. Khoảng ngày dài hơn 366 ngày được tách thành nhiều lần hỏi.
-COMPANY/SELF trả lời ngay từ PostgreSQL, **chỉ grant ORG_UNIT mới hỏi Neo4j**.
-
-Neo4j không dùng được → `ScopeUnavailableException` (public) → `ScopeUnavailableHandler` trả `503` với thông báo "chưa xác định được phạm vi nhân viên bạn quản lý…";
-không bao giờ rơi về quyền rộng hơn.
+COMPANY/SELF trả lời ngay từ PostgreSQL, **chỉ grant ORG_UNIT mới truy vấn cây tổ chức**.
 
 | Module | Endpoint đã lọc theo scope | Giữ nguyên COMPANY |
 |---|---|---|

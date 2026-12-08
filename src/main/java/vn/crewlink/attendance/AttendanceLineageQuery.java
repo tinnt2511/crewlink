@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Nguồn gốc của bảng công đã chốt, phục vụ truy vết dòng lương (module graph chiếu sang Neo4j). Chỉ trả khóa tham chiếu và nhãn không phải số tiền.
+ * Nguồn gốc của bảng công đã chốt, phục vụ truy vết dòng lương. Chỉ trả khóa tham chiếu và nhãn không phải số tiền.
  * <p>
  * Liên kết ngày → log/đơn/phân ca được <b>ghi lại lúc tính công</b> ({@link #RECORDED}) và đóng băng cùng bảng công tháng khi chốt. Tháng chốt trước khi có
  * bảng ghi nhận được backfill bằng cách dựng lại từ dữ liệu hiện có ({@link #DERIVED}, "suy ra") — không phải bằng chứng tại thời điểm tính nên luôn phân biệt
@@ -30,6 +30,12 @@ public interface AttendanceLineageQuery {
 	String VOID = "VOID";
 	String RECORDED = "RECORDED";
 	String DERIVED = "DERIVED";
+
+	/** Ngày công mà một điều chỉnh (nhập tay hoặc hủy log) tác động. */
+	record AdjustmentRef(UUID employeeId, LocalDate workDate) {}
+
+	/** Điều chỉnh theo mã của nó, qua ngày công mà nó đã tác động; rỗng nếu không có hoặc thuộc công ty khác. */
+	java.util.Optional<AdjustmentRef> adjustment(UUID tenantId, UUID adjustmentId);
 
 	/** Bảng công tháng đã chốt của các nhân viên; nhân viên không có dòng chốt bị bỏ qua; tháng chưa chốt trả rỗng. */
 	List<Month> month(UUID tenantId, int year, int month, Collection<UUID> employeeIds);

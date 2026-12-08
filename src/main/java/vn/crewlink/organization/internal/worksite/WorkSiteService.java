@@ -11,7 +11,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import vn.crewlink.organization.WorkSiteChanged;
 
 @Service
 class WorkSiteService {
@@ -37,16 +36,6 @@ class WorkSiteService {
 				request.lng(),
 				request.radiusM()));
 
-		events.publishEvent(new WorkSiteChanged(
-				site.getId(),
-				site.getTenantId(),
-				site.getName(),
-				site.getAddress(),
-				site.getLat(),
-				site.getLng(),
-				site.getRadiusM(),
-				site.getStatus(),
-				Instant.now()));
 
 		return toResponse(site);
 	}
@@ -67,16 +56,6 @@ class WorkSiteService {
 
 		WorkSite updated = workSiteRepository.save(site);
 
-		events.publishEvent(new WorkSiteChanged(
-				updated.getId(),
-				updated.getTenantId(),
-				updated.getName(),
-				updated.getAddress(),
-				updated.getLat(),
-				updated.getLng(),
-				updated.getRadiusM(),
-				updated.getStatus(),
-				Instant.now()));
 
 		return toResponse(updated);
 	}

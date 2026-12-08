@@ -1,10 +1,8 @@
 package vn.crewlink.graph;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import java.time.DayOfWeek;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -17,24 +15,20 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.neo4j.driver.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.support.TransactionTemplate;
 import vn.crewlink.payroll.PayrollLineageQuery;
-import vn.crewlink.payroll.PayrollRunLocked;
 import vn.crewlink.support.AbstractIntegrationTest;
 
 /**
- * Truy vết dòng lương: kỳ lương thật (bảng công đã chốt, log, đơn, điều chỉnh, công thức) → khóa kỳ → đồ thị truy vết → API "Vì sao?" và truy vấn ngược.
- * Chỉ kiểm khóa tham chiếu: không số tiền nào được lưu trong Neo4j.
+ * Truy vết dòng lương: kỳ lương thật (bảng công đã chốt, log, đơn, điều chỉnh, công thức) → khóa kỳ → API "Vì sao?" và truy vấn ngược, dựng trực tiếp từ Postgres.
+ * Chỉ trả khóa tham chiếu và nhãn: không số tiền, giá trị đầu vào hay số phút công.
  */
 @SuppressWarnings("unchecked")
 class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
@@ -45,9 +39,6 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 	@Autowired TestRestTemplate rest;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PasswordEncoder passwords;
-	@Autowired Driver neo4j;
-	@Autowired ApplicationEventPublisher publisher;
-	@Autowired TransactionTemplate transactions;
 	@Autowired PayrollLineageQuery payrollLineage;
 	private UUID tenant, employee, other, shift, user, salaryId, employeeRateId, employerRateId, snapshotId, voidedPunch, voidId, manualEntryId, manualPunch, leaveId;
 	private String hrToken, selfToken, otherToken;
@@ -141,9 +132,6 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 		assertThat(r.getStatusCode()).as("%s", r.getBody()).isEqualTo(HttpStatus.OK);
 		return r.getBody();
 	}
-	private long count(String cypher, Map<String, Object> params) {
-		try (var session = neo4j.session()) { return session.run(cypher, params).single().get(0).asLong(); }
-	}
 	private void walk(Map<String, Object> node, List<Map<String, Object>> out) {
 		out.add(node);
 		for (Object child : (List<Object>) node.get("children")) walk((Map<String, Object>) child, out);
@@ -152,16 +140,10 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 	private Set<String> idsOf(List<Map<String, Object>> nodes, String kind) {
 		Set<String> ids = new HashSet<>(); nodes.stream().filter(n -> kind.equals(n.get("kind"))).forEach(n -> ids.add((String) n.get("id"))); return ids;
 	}
-	private void awaitBuilt(UUID runId, int lines) {
-		await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(count("MATCH (:PayslipLine {tenantId: $t})-[:IN_RUN]->(:PayrollRun {id: $r}) RETURN count(*)", Map.of("t", tenant.toString(), "r", runId.toString()))).isEqualTo(lines));
-	}
-
 	@Test void everyLockedLineTracesToItsFormulaAndAttendanceLinesTraceToTheOriginalLogsAndRequests() {
 		UUID runId = lockedRun();
 		List<Map<String, Object>> lines = lines(runId);
 		assertThat(lines).hasSize(8);
-		awaitBuilt(runId, 8);
-		await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(count("MATCH (:TimesheetSnapshot {tenantId: $t})-[:AGGREGATES]->(d:DailyAttendance) RETURN count(d)", Map.of("t", tenant.toString()))).isEqualTo(5));
 		int traced = 0, attendanceLines = 0;
 		for (Map<String, Object> line : lines) {
 			Map<String, Object> lineage = lineage(hrToken, line.get("id"), "/payslip-lines/{id}/lineage");
@@ -193,7 +175,6 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 	@Test void linesTraceToTheSalaryRecordAndLegalParametersTheyUsed() {
 		UUID runId = lockedRun();
 		List<Map<String, Object>> lines = lines(runId);
-		awaitBuilt(runId, 8);
 		int salaryLines = 0, employeeRateLines = 0, employerRateLines = 0;
 		for (Map<String, Object> line : lines) {
 			Set<String> variables = ((Map<String, Object>) line.get("inputs")).keySet();
@@ -228,7 +209,6 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 
 	@Test void inputsOfRunsLockedBeforeRecordingAreDerivedFromTheRecordsEffectiveAtPeriodEnd() {
 		UUID runId = lockedRun();
-		awaitBuilt(runId, 8);
 		var recorded = payrollLineage.lines(tenant, runId).lines();
 		assertThat(recorded).anyMatch(l -> !l.inputs().isEmpty()).flatExtracting(PayrollLineageQuery.Line::inputs).allMatch(i -> i.origin().equals(PayrollLineageQuery.RECORDED));
 		jdbc.update("DELETE FROM payroll_payslip_line_inputs WHERE line_id IN (SELECT l.id FROM payroll_payslip_lines l JOIN payroll_payslips p ON p.id = l.payslip_id WHERE p.run_id = ?)", runId);
@@ -244,8 +224,6 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 
 	@Test void adjustmentsAreSettledInTheLockingRunAndTheReverseQueryFindsTheRunAndItsLines() {
 		UUID runId = lockedRun();
-		awaitBuilt(runId, 8);
-		await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(count("MATCH (a:Adjustment {tenantId: $t})-[:SETTLED_IN]->(:PayrollRun {id: $r}) RETURN count(a)", Map.of("t", tenant.toString(), "r", runId.toString()))).isEqualTo(2));
 		for (UUID adjustment : List.of(voidId, manualEntryId)) {
 			Map<String, Object> affected = lineage(hrToken, null, "/attendance/affected-runs?adjustmentId=" + adjustment);
 			List<Map<String, Object>> runs = (List<Map<String, Object>>) affected.get("runs");
@@ -260,44 +238,8 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 		assertThat((List<?>) later.get("runs")).isEmpty();
 	}
 
-	@Test void onlyReferenceKeysAndLabelsAreStoredNeverMoneyOrInputValues() {
-		UUID runId = lockedRun();
-		awaitBuilt(runId, 8);
-		await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(count("MATCH (:Adjustment {tenantId: $t}) RETURN count(*)", Map.of("t", tenant.toString()))).isEqualTo(2));
-		Map<String, Set<String>> allowed = Map.of(
-				"PayrollRun", Set.of("tenantId", "id", "year", "month"),
-				"PayslipLine", Set.of("tenantId", "id", "employeeId", "componentCode", "formulaVersion"),
-				"TimesheetSnapshot", Set.of("tenantId", "id", "employeeId", "year", "month"),
-				"DailyAttendance", Set.of("tenantId", "id", "employeeId", "workDate", "origin"),
-				"PunchLog", Set.of("tenantId", "id", "direction", "source", "occurredAt"),
-				"Request", Set.of("tenantId", "id", "kind"),
-				"Roster", Set.of("tenantId", "id", "workDate"),
-				"Adjustment", Set.of("tenantId", "id", "kind", "punchId"),
-				"SalaryRecord", Set.of("tenantId", "id", "effectiveFrom"),
-				"LegalParameter", Set.of("tenantId", "id", "code", "effectiveFrom"));
-		try (var session = neo4j.session()) {
-			for (var entry : allowed.entrySet()) {
-				var keys = session.run("MATCH (n:" + entry.getKey() + " {tenantId: $t}) UNWIND keys(n) AS k RETURN DISTINCT k", Map.of("t", tenant.toString())).list(r -> r.get("k").asString());
-				assertThat(keys).as("thuộc tính của %s", entry.getKey()).isNotEmpty().isSubsetOf(entry.getValue());
-			}
-			// Cạnh USES_INPUT chỉ mang tên biến và nhãn nguồn, không có giá trị.
-			assertThat(session.run("MATCH (:PayslipLine {tenantId: $t})-[r:USES_INPUT]->() UNWIND keys(r) AS k RETURN DISTINCT k", Map.of("t", tenant.toString())).list(r -> r.get("k").asString()))
-					.isNotEmpty().isSubsetOf(Set.of("variable", "origin"));
-			// Ngày công của tháng seed (chốt bằng JDBC, không qua engine) được backfill nên mang nhãn "suy ra", không phải "ghi lại".
-			assertThat(session.run("MATCH (d:DailyAttendance {tenantId: $t}) RETURN DISTINCT d.origin AS o", Map.of("t", tenant.toString())).list(r -> r.get("o").asString())).containsExactly("DERIVED");
-			// Không cạnh truy vết nào mang thuộc tính (đặc biệt không có giá trị).
-			assertThat(session.run("MATCH (:PayslipLine {tenantId: $t})-[r:IN_RUN|USES_FORMULA|FROM_SNAPSHOT]->() WHERE size(keys(r)) > 0 RETURN count(r)", Map.of("t", tenant.toString())).single().get(0).asLong()).isZero();
-			// Không có giá trị số thực (số tiền/số phút lẻ) ở bất kỳ nút truy vết nào: chỉ có số nguyên year/month/formulaVersion.
-			assertThat(session.run("""
-					MATCH (n {tenantId: $t}) WHERE (n:PayrollRun OR n:PayslipLine OR n:TimesheetSnapshot OR n:DailyAttendance OR n:PunchLog OR n:Request OR n:Roster OR n:Adjustment OR n:SalaryRecord OR n:LegalParameter)
-					UNWIND keys(n) AS k WITH n, k WHERE n[k] IS :: FLOAT RETURN count(*)
-					""", Map.of("t", tenant.toString())).single().get(0).asLong()).isZero();
-		}
-	}
-
 	@Test void ownerSeesWhyOfOwnLineButNotOthersAndErrorsAreReported() {
 		UUID runId = lockedRun();
-		awaitBuilt(runId, 8);
 		Object lineId = lines(runId).getFirst().get("id");
 		var own = rest.exchange(graph() + "/me/payslip-lines/" + lineId + "/lineage", HttpMethod.GET, auth(selfToken, null), Map.class);
 		assertThat(own.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -310,149 +252,5 @@ class PayslipLineageIntegrationTest extends AbstractIntegrationTest {
 		assertThat(rest.exchange(graph() + "/payslip-lines/" + lineId + "/lineage?depth=4", HttpMethod.GET, auth(hrToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 		assertThat(rest.exchange(graph() + "/attendance/affected-runs", HttpMethod.GET, auth(hrToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 		assertThat(rest.exchange(graph() + "/attendance/affected-runs?adjustmentId=" + UUID.randomUUID(), HttpMethod.GET, auth(hrToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-	}
-
-	@Test void reconciliationRebuildsLineageOfLockedRunsMissingFromTheGraphAndThenReportsNoDrift() {
-		UUID runId = lockedRun();
-		awaitBuilt(runId, 8);
-		await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(count("MATCH (d:DailyAttendance {tenantId: $t}) RETURN count(d)", Map.of("t", tenant.toString()))).isEqualTo(5));
-		// Mô phỏng kỳ khóa trước khi có tính năng truy vết: không có nút truy vết nào trong đồ thị.
-		try (var session = neo4j.session()) {
-			session.run("MATCH (n {tenantId: $t}) WHERE n:PayslipLine OR n:PayrollRun OR n:TimesheetSnapshot OR n:DailyAttendance OR n:PunchLog OR n:Request OR n:Roster OR n:Adjustment DETACH DELETE n",
-					Map.of("t", tenant.toString())).consume();
-		}
-		Object lineId = lines(runId).getFirst().get("id");
-		assertThat(rest.exchange(graph() + "/payslip-lines/" + lineId + "/lineage", HttpMethod.GET, auth(hrToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-		var repaired = rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(hrToken, null), Map.class);
-		assertThat(repaired.getStatusCode()).isEqualTo(HttpStatus.OK);
-		assertThat(((Number) repaired.getBody().get("driftBefore")).intValue()).isGreaterThanOrEqualTo(8);   // thiếu 8 dòng lương
-		assertThat(repaired.getBody()).containsEntry("rebuiltRuns", 1);
-		for (Map<String, Object> line : lines(runId)) {
-			List<Map<String, Object>> nodes = nodesOf(lineage(hrToken, line.get("id"), "/payslip-lines/{id}/lineage"));
-			assertThat(idsOf(nodes, "FormulaVersion")).hasSize(1);
-		}
-		var nodes = nodesOf(lineage(hrToken, lines(runId).getFirst().get("id"), "/payslip-lines/{id}/lineage"));
-		assertThat(idsOf(nodes, "PunchLog")).containsAll(punchIds.stream().map(UUID::toString).toList());
-		var clean = rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(hrToken, null), Map.class);
-		assertThat(((Number) clean.getBody().get("driftBefore")).intValue()).isZero();
-		assertThat(clean.getBody()).containsEntry("rebuiltRuns", 0);
-	}
-
-	@Test void replayingTheLockEventKeepsTheLineageGraphUnchanged() {
-		UUID runId = lockedRun();
-		awaitBuilt(runId, 8);
-		await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(count("MATCH (d:DailyAttendance {tenantId: $t}) RETURN count(d)", Map.of("t", tenant.toString()))).isEqualTo(5));
-		// USES_FORMULA được nối khi cả hai bên (dòng lương và phiên bản công thức) đã có, theo thứ tự nào cũng được.
-		await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(count("MATCH (:PayslipLine {tenantId: $t})-[r:USES_FORMULA]->() RETURN count(r)", Map.of("t", tenant.toString()))).isEqualTo(8));
-		long nodes = count("MATCH (n {tenantId: $t}) WHERE n:PayslipLine OR n:DailyAttendance OR n:PunchLog OR n:Request OR n:Roster OR n:Adjustment OR n:TimesheetSnapshot RETURN count(n)", Map.of("t", tenant.toString()));
-		long edges = count("MATCH (a {tenantId: $t})-[r]->() WHERE a:PayslipLine OR a:DailyAttendance OR a:Adjustment OR a:TimesheetSnapshot RETURN count(r)", Map.of("t", tenant.toString()));
-		for (int i = 0; i < 2; i++) transactions.executeWithoutResult(s -> publisher.publishEvent(new PayrollRunLocked(tenant, runId, YEAR, MONTH, Set.of(employee))));
-		await().during(Duration.ofSeconds(3)).atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
-			assertThat(count("MATCH (n {tenantId: $t}) WHERE n:PayslipLine OR n:DailyAttendance OR n:PunchLog OR n:Request OR n:Roster OR n:Adjustment OR n:TimesheetSnapshot RETURN count(n)", Map.of("t", tenant.toString()))).isEqualTo(nodes);
-			assertThat(count("MATCH (a {tenantId: $t})-[r]->() WHERE a:PayslipLine OR a:DailyAttendance OR a:Adjustment OR a:TimesheetSnapshot RETURN count(r)", Map.of("t", tenant.toString()))).isEqualTo(edges);
-		});
-	}
-
-	@Test void tracingALineStaysUnderHalfASecondOnARealisticLockedMonth() {
-		// 300 nhân viên × 30 ngày × (2 log + 1 phân ca + 0,3 đơn) ≈ 30.000 nút nguồn quanh một dòng lương cần truy vết.
-		String t = tenant.toString(), line = UUID.randomUUID().toString(), snapshot = UUID.randomUUID().toString();
-		try (var session = neo4j.session()) {
-			String runId = UUID.randomUUID().toString();
-			session.run("CREATE (:PayrollRun {tenantId: $t, id: $run, year: 2026, month: 8, ghost: $t})", Map.of("t", t, "run", runId)).consume();
-			for (int e = 1; e <= 300; e++) // theo từng nhân viên để mỗi transaction nhỏ
-				session.run("""
-						MATCH (r:PayrollRun {tenantId: $t, id: $run})
-						CREATE (s:TimesheetSnapshot {tenantId: $t, id: CASE WHEN $e = 1 THEN $snapshot ELSE randomUUID() END, employeeId: $employee, year: 2026, month: 8, ghost: $t})
-						CREATE (pl:PayslipLine {tenantId: $t, id: CASE WHEN $e = 1 THEN $line ELSE randomUUID() END, employeeId: $employee, componentCode: 'luong_theo_cong', formulaVersion: 1, ghost: $t})
-						CREATE (pl)-[:IN_RUN]->(r) CREATE (pl)-[:FROM_SNAPSHOT]->(s)
-						WITH s UNWIND range(1, 30) AS d
-						CREATE (x:DailyAttendance {tenantId: $t, id: randomUUID(), employeeId: $employee, workDate: '2026-08-' + toString(d), ghost: $t})
-						CREATE (s)-[:AGGREGATES]->(x)
-						CREATE (p1:PunchLog {tenantId: $t, id: randomUUID(), direction: 'IN', source: 'DEVICE', occurredAt: 'x', ghost: $t}) CREATE (x)-[:DERIVED_FROM]->(p1)
-						CREATE (p2:PunchLog {tenantId: $t, id: randomUUID(), direction: 'OUT', source: 'DEVICE', occurredAt: 'y', ghost: $t}) CREATE (x)-[:DERIVED_FROM]->(p2)
-						CREATE (ro:Roster {tenantId: $t, id: randomUUID(), workDate: 'z', ghost: $t}) CREATE (x)-[:DERIVED_FROM]->(ro)
-						""", Map.of("t", t, "run", runId, "e", e, "employee", UUID.randomUUID().toString(), "snapshot", snapshot, "line", line)).consume();
-		}
-		try {
-			assertThat(count("MATCH (n {ghost: $t}) RETURN count(n)", Map.of("t", t))).isGreaterThan(36_000);
-			for (int i = 0; i < 5; i++) rest.exchange(graph() + "/payslip-lines/" + line + "/lineage", HttpMethod.GET, auth(hrToken, null), Map.class);
-			List<Long> millis = new ArrayList<>();
-			for (int i = 0; i < 30; i++) {
-				long start = System.nanoTime();
-				var r = rest.exchange(graph() + "/payslip-lines/" + line + "/lineage", HttpMethod.GET, auth(hrToken, null), Map.class);
-				millis.add((System.nanoTime() - start) / 1_000_000);
-				assertThat(r.getStatusCode()).isEqualTo(HttpStatus.OK);
-			}
-			assertThat(nodesOf(rest.exchange(graph() + "/payslip-lines/" + line + "/lineage", HttpMethod.GET, auth(hrToken, null), Map.class).getBody()).size()).isGreaterThan(30 * 4);
-			Collections.sort(millis);
-			assertThat(millis.get((int) Math.ceil(millis.size() * 0.95) - 1)).as("p95 (ms) truy vết một dòng, mọi mẫu: %s", millis).isLessThanOrEqualTo(500);
-		}
-		finally {
-			try (var session = neo4j.session()) {
-				long deleted;
-				do { deleted = session.run("MATCH (n {ghost: $t}) WITH n LIMIT 10000 DETACH DELETE n RETURN count(*)", Map.of("t", t)).single().get(0).asLong(); } while (deleted > 0);
-			}
-		}
-	}
-
-	/** Kỳ tính xong nhưng khóa bằng SQL thẳng (như kỳ khóa trước khi có tính năng): không phát PayrollRunLocked nên đồ thị không có gì. */
-	private UUID runLockedBySql() {
-		assertThat(rest.postForEntity(payroll() + "/components/standard-template", auth(hrToken, Map.of("effectiveFrom", "2025-01-01")), Object.class).getStatusCode()).isEqualTo(HttpStatus.CREATED);
-		var run = rest.postForEntity(payroll() + "/runs", auth(hrToken, Map.of("year", YEAR, "month", MONTH)), Map.class);
-		assertThat(run.getStatusCode()).isEqualTo(HttpStatus.OK);
-		UUID runId = UUID.fromString((String) run.getBody().get("id"));
-		jdbc.update("UPDATE payroll_runs SET status = 'LOCKED', locked_by = ?, locked_at = now() WHERE id = ?", user, runId);
-		// Công thức được chiếu bất đồng bộ khi tạo thành phần; chờ có đủ để phân biệt "chưa chiếu xong" với "thật sự thiếu công thức".
-		int versions = jdbc.queryForObject("SELECT count(*) FROM payroll_component_versions WHERE tenant_id = ?", Integer.class, tenant);
-		await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(count("MATCH (v:FormulaVersion {tenantId: $t}) RETURN count(v)", Map.of("t", tenant.toString()))).isEqualTo(versions));
-		return runId;
-	}
-	private String backfillUrl(int maxRuns) { return graph() + "/lineage-backfill?maxRuns=" + maxRuns; }
-
-	@Test void backfillBuildsTheLineageOfARunLockedBeforeDeploymentTracesEveryLineAndRerunsDoNotDuplicate() {
-		UUID runId = runLockedBySql();
-		assertThat(count("MATCH (n:PayrollRun {tenantId: $t}) RETURN count(n)", Map.of("t", tenant.toString()))).isZero();
-		var report = rest.exchange(backfillUrl(10), HttpMethod.POST, auth(hrToken, null), Map.class);
-		assertThat(report.getStatusCode()).isEqualTo(HttpStatus.OK);
-		assertThat(report.getBody()).containsEntry("lockedRuns", 1).containsEntry("pendingBefore", 1).containsEntry("rebuiltRuns", 1).containsEntry("skippedRuns", 0)
-				.containsEntry("lines", 8).containsEntry("untraceableLines", 0).containsEntry("remainingRuns", 0);
-		var progress = rest.exchange(graph() + "/lineage-backfill", HttpMethod.GET, auth(hrToken, null), Map.class);
-		assertThat(progress.getBody()).containsEntry("state", "DONE").containsEntry("totalRuns", 1).containsEntry("doneRuns", 1);
-		for (Map<String, Object> line : lines(runId)) {
-			List<Map<String, Object>> nodes = nodesOf(lineage(hrToken, line.get("id"), "/payslip-lines/{id}/lineage"));
-			assertThat(idsOf(nodes, "FormulaVersion")).as("dòng %s", line.get("componentCode")).hasSize(1);
-		}
-		var nodes = nodesOf(lineage(hrToken, lines(runId).getFirst().get("id"), "/payslip-lines/{id}/lineage"));
-		assertThat(idsOf(nodes, "PunchLog")).containsAll(punchIds.stream().map(UUID::toString).toList());
-		String all = "MATCH (n {tenantId: $t}) WHERE n:PayslipLine OR n:PayrollRun OR n:DailyAttendance OR n:PunchLog OR n:Request OR n:Roster OR n:Adjustment OR n:TimesheetSnapshot RETURN count(n)";
-		String edges = "MATCH (a {tenantId: $t})-[r]->() WHERE a:PayslipLine OR a:DailyAttendance OR a:Adjustment OR a:TimesheetSnapshot RETURN count(r)";
-		long nodeCount = count(all, Map.of("t", tenant.toString())), edgeCount = count(edges, Map.of("t", tenant.toString()));
-		var again = rest.exchange(backfillUrl(10), HttpMethod.POST, auth(hrToken, null), Map.class);
-		assertThat(again.getBody()).containsEntry("pendingBefore", 0).containsEntry("rebuiltRuns", 0).containsEntry("remainingRuns", 0);
-		assertThat(count(all, Map.of("t", tenant.toString()))).isEqualTo(nodeCount);
-		assertThat(count(edges, Map.of("t", tenant.toString()))).isEqualTo(edgeCount);
-		// Dựng lại cưỡng bức (đồ thị mất một phần) cũng không nhân đôi.
-		try (var session = neo4j.session()) { session.run("MATCH (n:PunchLog {tenantId: $t}) DETACH DELETE n", Map.of("t", tenant.toString())).consume(); }
-		transactions.executeWithoutResult(s -> publisher.publishEvent(new PayrollRunLocked(tenant, runId, YEAR, MONTH, Set.of(employee))));
-		await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(count(all, Map.of("t", tenant.toString()))).isEqualTo(nodeCount));
-		assertThat(count(edges, Map.of("t", tenant.toString()))).isEqualTo(edgeCount);
-	}
-
-	@Test void backfillSkipsRunsWhoseAttendanceMonthIsNotClosedAndReportsThem() {
-		UUID runId = runLockedBySql();
-		jdbc.update("DELETE FROM attendance_month_lines WHERE id = ?", snapshotId);
-		jdbc.update("DELETE FROM attendance_month_closures WHERE tenant_id = ? AND year = ? AND month = ?", tenant, YEAR, MONTH);
-		var report = rest.exchange(backfillUrl(10), HttpMethod.POST, auth(hrToken, null), Map.class);
-		assertThat(report.getStatusCode()).isEqualTo(HttpStatus.OK);
-		assertThat(report.getBody()).containsEntry("rebuiltRuns", 0).containsEntry("skippedRuns", 1).containsEntry("remainingRuns", 1);
-		assertThat(((List<Map<String, Object>>) report.getBody().get("runs")).getFirst()).containsEntry("runId", runId.toString()).containsEntry("outcome", "MONTH_NOT_CLOSED");
-		assertThat(count("MATCH (n:PayrollRun {tenantId: $t}) RETURN count(n)", Map.of("t", tenant.toString()))).isZero();
-	}
-
-	@Test void backfillRejectsBadInputAndUnauthorizedCallers() {
-		assertThat(rest.exchange(backfillUrl(0), HttpMethod.POST, auth(hrToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-		assertThat(rest.exchange(backfillUrl(10), HttpMethod.POST, auth(null, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-		assertThat(rest.exchange(backfillUrl(10), HttpMethod.POST, auth(selfToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-		assertThat(rest.exchange(graph() + "/lineage-backfill", HttpMethod.GET, auth(hrToken, null), Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 	}
 }

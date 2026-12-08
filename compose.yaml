@@ -27,22 +27,6 @@ services:
       timeout: 5s
       retries: 10
 
-  neo4j:
-    image: neo4j:5-community
-    environment:
-      NEO4J_AUTH: neo4j/crewlink123
-      NEO4J_PLUGINS: '["apoc"]'
-    ports:
-      - "7474:7474"
-      - "7687:7687"
-    volumes:
-      - crewlink-neo4j-data:/data
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:7474 || exit 1"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   # S3-compatible object storage. MinIO's own images are no longer publicly
   # pullable (auth-gated since their 2025 licensing change: minio/minio,
   # quay.io/minio/minio, and the dl.min.io binaries all now require an
@@ -68,5 +52,4 @@ services:
 volumes:
   crewlink-postgres:
   crewlink-redis:
-  crewlink-neo4j-data:
   crewlink-object-storage:

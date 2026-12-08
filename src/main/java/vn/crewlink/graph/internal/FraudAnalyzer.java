@@ -12,9 +12,9 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * Phần thuần tính toán của phát hiện chấm hộ, tách khỏi Neo4j để kiểm thử không cần CSDL: gom cặp đồng chấm, tìm cụm liên thông
- * (Weakly Connected Components trên đồ thị CO_PUNCH) và chấm điểm rủi ro = kích thước cụm × tần suất.
- * Louvain của GDS không dùng vì Neo4j Community không có GDS; với đồ thị đồng chấm đã lọc theo ngưỡng, cụm liên thông là đủ để giao HR xem.
+ * Phần thuần tính toán của phát hiện chấm hộ, tách khỏi truy vấn để kiểm thử không cần CSDL: gom cặp đồng chấm, tìm cụm liên thông
+ * (thành phần liên thông trên đồ thị đồng chấm) và chấm điểm rủi ro = kích thước cụm × tần suất.
+ * Với đồ thị đồng chấm đã lọc theo ngưỡng, cụm liên thông là đủ để giao HR xem.
  */
 final class FraudAnalyzer {
 	static final int MAX_SAMPLES = 5;

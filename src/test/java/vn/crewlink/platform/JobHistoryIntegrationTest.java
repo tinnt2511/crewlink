@@ -62,7 +62,7 @@ class JobHistoryIntegrationTest extends AbstractIntegrationTest {
 		assertThat(listed.getStatusCode()).isEqualTo(HttpStatus.OK);
 		List<Map<String, Object>> jobs = (List<Map<String, Object>>) listed.getBody().get("jobs");
 		assertThat((Integer) listed.getBody().get("registered")).isEqualTo(jobs.size()).isGreaterThanOrEqualTo(9);
-		assertThat(jobs).extracting(j -> j.get("key")).contains("FraudDetectionService.nightly", "GraphReconciliationService.nightly", JOB);
+		assertThat(jobs).extracting(j -> j.get("key")).contains("FraudDetectionService.nightly", JOB);
 		Map<String, Object> cron = jobs.stream().filter(j -> j.get("key").equals("FraudDetectionService.nightly")).findFirst().orElseThrow();
 		assertThat(cron).containsEntry("type", "CRON").containsEntry("schedule", "0 0 3 * * *");
 		assertThat(cron.get("nextRunAt")).isNotNull();

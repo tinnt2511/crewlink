@@ -52,7 +52,7 @@ tác vụ (`permissions`, `settings`). Tên tác vụ trùng bị từ chối tr
 
 Không thay đổi REST API `/api/settings/me`, `/api/settings/tenant`, cơ chế
 JWT/RBAC, các mã permission/setting hoặc giá trị tenant/user đang sử dụng.
-Platform không phát domain event và không có projector Neo4j riêng.
+Platform không phát domain event và không có projector riêng.
 
 ## Schema và tương thích DB cũ
 

@@ -37,13 +37,4 @@ class GraphSnapshotService implements PayrollGraphSnapshot {
 		events.sort(java.util.Comparator.comparing((FormulaChanged e) -> e.componentId()).thenComparingInt(FormulaChanged::version));
 		return events;
 	}
-
-	@Override
-	public Map<UUID, Integer> lockedRunLineCounts(UUID tenantId) {
-		Map<UUID, Integer> counts = new HashMap<>();
-		jdbc.query("SELECT r.id, count(l.id) FROM payroll_runs r LEFT JOIN payroll_payslips p ON p.run_id = r.id AND p.status = 'OK' "
-				+ "LEFT JOIN payroll_payslip_lines l ON l.payslip_id = p.id WHERE r.tenant_id = ? AND r.status = 'LOCKED' GROUP BY r.id",
-				rs -> { counts.put(rs.getObject(1, UUID.class), rs.getInt(2)); }, tenantId);
-		return counts;
-	}
 }

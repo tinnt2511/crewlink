@@ -14,24 +14,20 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.support.TransactionTemplate;
-import vn.crewlink.employee.EmployeeAssignmentChanged;
-import vn.crewlink.leave.LeaveDecided;
 import vn.crewlink.leave.LeaveKinds;
-import vn.crewlink.organization.OrgUnitChanged;
 import vn.crewlink.support.AbstractIntegrationTest;
+import vn.crewlink.support.OrgFixtures;
 import vn.crewlink.workflow.ApproverResolver;
 import vn.crewlink.workflow.WorkflowPermissions;
 
 /**
- * Luồng duyệt theo cây tổ chức đi hết đường: cấu hình luồng → nộp đơn → graph (Neo4j, dựng bằng domain event) chốt người duyệt
+ * Luồng duyệt theo cây tổ chức đi hết đường: cấu hình luồng → nộp đơn → chuỗi người duyệt theo cây tổ chức (Postgres) chốt người duyệt
  * từng cấp → duyệt nhiều cấp, trưởng nghỉ → người được ủy quyền, leo thang sau khi quá hạn.
  */
 class OrgTreeWorkflowIntegrationTest extends AbstractIntegrationTest {
@@ -40,8 +36,7 @@ class OrgTreeWorkflowIntegrationTest extends AbstractIntegrationTest {
 	@Autowired TestRestTemplate rest;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PasswordEncoder passwords;
-	@Autowired ApplicationEventPublisher publisher;
-	@Autowired TransactionTemplate transactions;
+	private OrgFixtures org;
 	@Autowired ApproverResolver resolver;
 	@Autowired ApprovalEscalationService escalation;
 	private UUID tenant, root, team;
@@ -51,7 +46,7 @@ class OrgTreeWorkflowIntegrationTest extends AbstractIntegrationTest {
 	private record Person(UUID employee, UUID user, String token) {}
 
 	@BeforeEach void seed() {
-		tenant = UUID.randomUUID(); today = LocalDate.now();
+		tenant = UUID.randomUUID(); today = LocalDate.now(); org = new OrgFixtures(jdbc);
 		jdbc.update("INSERT INTO tenants (id, code, name) VALUES (?, ?, 'Công ty')", tenant, "OT-" + tenant);
 		for (String code : List.of(WorkflowPermissions.WORKFLOW_CONFIGURE, WorkflowPermissions.WORKFLOW_SUBMIT,
 				WorkflowPermissions.WORKFLOW_APPROVE, WorkflowPermissions.WORKFLOW_READ, WorkflowPermissions.WORKFLOW_DELEGATE)) {
@@ -76,19 +71,10 @@ class OrgTreeWorkflowIntegrationTest extends AbstractIntegrationTest {
 		var login = rest.postForEntity("/api/auth/login", Map.of("phone", phone, "password", "Pass@123"), Map.class);
 		return new Person(employee, user, (String) login.getBody().get("accessToken"));
 	}
-	private void publish(Object event) { transactions.executeWithoutResult(s -> publisher.publishEvent(event)); }
-	private UUID unit(String code, UUID parent, UUID head) {
-		UUID id = UUID.randomUUID();
-		publish(new OrgUnitChanged(id, tenant, code, UUID.randomUUID(), parent, "Đơn vị " + code, head, PAST, null, Instant.now()));
-		return id;
-	}
-	private void assign(UUID employee, UUID unit) {
-		publish(new EmployeeAssignmentChanged(UUID.randomUUID(), tenant, employee, unit, null, null, null, "PRIMARY", PAST, null, Instant.now()));
-	}
+	private UUID unit(String code, UUID parent, UUID head) { return org.unit(tenant, code, parent, head, PAST); }
+	private void assign(UUID employee, UUID unit) { org.assign(tenant, employee, unit, "PRIMARY", PAST, null); }
 	private List<UUID> chain() { return resolver.resolve(tenant, requester.employee(), today, 5).stream().map(ApproverResolver.ResolvedApprover::approverEmployeeId).toList(); }
-	private void awaitChain(List<UUID> expected) {
-		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(chain()).containsExactlyElementsOf(expected));
-	}
+	private void awaitChain(List<UUID> expected) { assertThat(chain()).containsExactlyElementsOf(expected); }
 
 	private <T> HttpEntity<T> auth(Person p, T body) { HttpHeaders h = new HttpHeaders(); h.setBearerAuth(p.token()); return new HttpEntity<>(body, h); }
 	private String base() { return "/api/workflow/tenants/" + tenant; }
@@ -140,7 +126,7 @@ class OrgTreeWorkflowIntegrationTest extends AbstractIntegrationTest {
 				"effectiveFrom", today.toString(), "effectiveTo", today.plusDays(3).toString(), "reason", "Đi công tác")), Map.class);
 		assertThat(granted.getStatusCode()).as("%s", granted.getBody()).isEqualTo(HttpStatus.CREATED);
 		String delegationId = (String) granted.getBody().get("id");
-		publish(new LeaveDecided(tenant, head.employee(), LeaveKinds.ANNUAL, today, today.plusDays(2), "APPROVED", Instant.now()));
+		org.leave(tenant, head.employee(), LeaveKinds.ANNUAL, today, today.plusDays(2), "APPROVED");
 		awaitChain(List.of(delegate.employee(), boss.employee()));
 		Map<String, Object> request = submit();
 		String id = (String) request.get("id");

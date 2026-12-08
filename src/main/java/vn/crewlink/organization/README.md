@@ -14,38 +14,8 @@ Module **Organization** chịu trách nhiệm quản lý cơ cấu tổ chức d
 Tất cả các type ở package gốc `vn.crewlink.organization` là Public API:
 
 ### 1. Domain Events:
-- **`OrgUnitChanged`** (Record):
-  ```java
-  public record OrgUnitChanged(
-      UUID orgUnitId,
-      UUID tenantId,
-      String code,
-      UUID versionId,
-      UUID parentId,
-      String name,
-      UUID headEmployeeId,
-      LocalDate effectiveFrom,
-      LocalDate effectiveTo,
-      Instant occurredAt
-  )
-  ```
-  *Ý nghĩa*: Được phát ra khi một OrgUnit được tạo mới hoặc khi cập nhật phiên bản hiệu lực (tái cơ cấu).
-
-- **`WorkSiteChanged`** (Record):
-  ```java
-  public record WorkSiteChanged(
-      UUID workSiteId,
-      UUID tenantId,
-      String name,
-      String address,
-      BigDecimal lat,
-      BigDecimal lng,
-      Integer radiusM,
-      String status,
-      Instant occurredAt
-  )
-  ```
-  *Ý nghĩa*: Được phát ra khi tạo mới hoặc chỉnh sửa thông tin địa điểm / công trình.
+Module không phát domain event nào (trước đây có `OrgUnitChanged`, `WorkSiteChanged` để đồng bộ read model đồ thị; đã gỡ). Module khác đọc cây tổ chức qua `OrganizationQuery`
+hoặc, riêng truy vấn đệ quy theo ngày của module `graph`, đọc `org_unit_versions` (xem README `graph`).
 
 ---
 
@@ -62,11 +32,11 @@ Tất cả các type ở package gốc `vn.crewlink.organization` là Public API
 
 ### 2. Services & Logic Nghiệp Vụ:
 - **`OrgUnitService`**:
-  - `createOrgUnit(CreateOrgUnitRequest)`: Lưu `OrgUnit` + `OrgUnitVersion`, phát `OrgUnitChanged`.
-  - `updateVersion(UUID, UpdateOrgUnitVersionRequest)`: Tìm phiên bản hiện hành (`effectiveTo IS NULL`), gọi `current.closeAt(effectiveFrom)` rồi `saveAndFlush(current)` trước khi insert phiên bản mới (tránh vi phạm exclusion constraint), phát `OrgUnitChanged`.
+  - `createOrgUnit(CreateOrgUnitRequest)`: Lưu `OrgUnit` + `OrgUnitVersion`.
+  - `updateVersion(UUID, UpdateOrgUnitVersionRequest)`: Tìm phiên bản hiện hành (`effectiveTo IS NULL`), gọi `current.closeAt(effectiveFrom)` rồi `saveAndFlush(current)` trước khi insert phiên bản mới (tránh vi phạm exclusion constraint).
   - `getTree(UUID tenantId, LocalDate atDate)`: Lấy cây tổ chức tại một thời điểm cụ thể.
 - **`TenantService`**: CRUD Tenant/Công ty.
-- **`WorkSiteService`**: CRUD Công trình/Địa điểm, phát `WorkSiteChanged`.
+- **`WorkSiteService`**: CRUD Công trình/Địa điểm.
 
 ### 3. REST API Endpoints:
 
@@ -96,18 +66,16 @@ Tất cả các type ở package gốc `vn.crewlink.organization` là Public API
 
 ---
 
-## V. Tích Hợp Đồ Thị (Neo4j Integration)
+## V. Truy vấn cây tổ chức (module graph)
 
-Sự kiện `OrgUnitChanged` và `WorkSiteChanged` được đồng bộ một chiều sang Neo4j bởi `OrgUnitProjector` trong module `graph`:
-- `MERGE (o:OrgUnit {id: $orgUnitId})`
-- Mỗi phiên bản đơn vị một cạnh `[:PARENT_OF {versionId, effectiveFrom, effectiveTo}]` (và `[:MANAGES]` cho trưởng đơn vị); đổi cha đóng cạnh cũ chứ không xóa, để tra cứu theo ngày đi đúng cây của ngày đó (xem README graph, mục 2c-bis).
-- `MERGE (w:WorkSite {id: $workSiteId})`
+Module `graph` đọc thẳng `org_unit_versions` (cha và trưởng đơn vị theo từng phiên bản, hiệu lực nửa mở) để tính phạm vi quản lý, chuỗi người duyệt, kế nhiệm và mô phỏng tái cấu trúc (xem README `graph`);
+không còn event `OrgUnitChanged`/`WorkSiteChanged` hay projector. Chỉ mục phục vụ việc này: `idx_org_unit_versions_parent`, `idx_org_unit_versions_head` (V83).
 
 ---
 
 ## VI. Hướng Dẫn Kiểm Thử
 
-- **Integration Test**: `vn.crewlink.organization.OrgUnitIntegrationTest` (Chạy Testcontainers Postgres + Neo4j).
+- **Integration Test**: `vn.crewlink.organization.OrgUnitIntegrationTest` (Chạy Testcontainers Postgres).
 - Lệnh chạy test:
   ```bash
   export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
@@ -154,8 +122,7 @@ mở nhưng chỉ có hiệu lực trong tương lai. Tree vẫn hỗ trợ `atD
 
 Worksite POST/PUT kiểm tra latitude [-90,90], longitude [-180,180], radiusM >= 1
 (nếu có); status PUT chỉ nhận ACTIVE/INACTIVE. Ghi worksite cần WORKSITE_WRITE
-và COMPANY phù hợp tenant. Domain events OrgUnitChanged, WorkSiteChanged và
-các projector Neo4j tiếp tục hoạt động như trước.
+và COMPANY phù hợp tenant. Ghi cơ cấu/công trình không còn phát event đồng bộ.
 
 ### API query công khai
 
@@ -166,8 +133,8 @@ các projector Neo4j tiếp tục hoạt động như trước.
   hiệu lực tại date, chỉ nối trong cùng tenant. Recursive UNION tránh vòng lặp
   vô hạn nếu dữ liệu legacy có chu trình.
 
-Employee dùng API này kiểm tra scope và nơi điều động, không truy vấn Neo4j
-(vì projection có thể trễ) và không phụ thuộc organization.internal.
+Employee dùng API này kiểm tra scope và nơi điều động, không dùng read model riêng
+và không phụ thuộc organization.internal.
 
 Tests: `OrgUnitIntegrationTest`, `WorkSiteIntegrationTest`,
 `employee.CoreIssuesIntegrationTest` (pháp nhân, ngày hiệu lực, geofence,
@@ -205,14 +172,12 @@ không dùng danh sách đơn vị hôm nay. Lịch sử hiển thị mã đơn 
 định và trưởng đơn vị, có nút xem cây tại ngày bắt đầu phiên bản. Phiên bản
 mở trong tương lai được ghi “Chưa kết thúc”, không ghi nhầm “Hiện hành”.
 
-Không đổi schema, migration hoặc payload domain event. Ghi cơ cấu vẫn đóng
-phiên bản cũ bằng `saveAndFlush`, mở bản ghi mới và phát `OrgUnitChanged`;
-Neo4j tiếp tục là projection bất đồng bộ, không dùng dựng lịch sử cây.
+Không đổi schema. Ghi cơ cấu vẫn đóng
+phiên bản cũ bằng `saveAndFlush` và mở bản ghi mới; lịch sử cây đọc từ chính `org_unit_versions`.
 
 Kiểm thử: `OrgUnitIntegrationTest` dùng JWT thật, xác nhận đổi tên/cấp trên/
 trưởng đơn vị trước và đúng biên ngày hiệu lực, cây rỗng trước ngày thành lập,
 đóng phiên bản trong PostgreSQL, thứ tự lịch sử và lỗi 400/401/403/404.
-Test projector hiện có dùng Awaitility kiểm tra node và cạnh Neo4j.
 Chạy toàn bộ gate bằng JDK 25: `./mvnw clean verify`.
 
 ## Public query cho module nghiệp vụ

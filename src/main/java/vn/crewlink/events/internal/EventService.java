@@ -26,7 +26,6 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.audit.AuditActions;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.employee.EmployeeQuery;
-import vn.crewlink.events.CalendarEventChanged;
 import vn.crewlink.events.EventPermissions;
 import vn.crewlink.groups.GroupMembershipQuery;
 import vn.crewlink.iam.UserDirectory;
@@ -97,7 +96,6 @@ class EventService {
 		events.save(event);
 		List<UUID> invited = saveInvitees(event, input.inviteeIds());
 		audit.record(tenantId, AUDIT_TYPE, event.getId(), AuditActions.CREATED, Set.of("title", "startAt", "endAt", "audience"));
-		changed(event);
 		Collection<UUID> recipients = switch (audience) {
 			case "GROUP" -> groups.memberIds(tenantId, event.getGroupId());
 			case "INVITED" -> invited;
@@ -131,7 +129,6 @@ class EventService {
 			saveInvitees(event, input.inviteeIds());
 		}
 		audit.record(tenantId, AUDIT_TYPE, eventId, AuditActions.UPDATED, Set.of("title", "startAt", "endAt", "recurrenceRule"));
-		changed(event);
 		return view(event, me);
 	}
 
@@ -148,7 +145,6 @@ class EventService {
 		notifyEmployees(tenantId, without(recipients, me), "EVENT_CANCELLED", Map.of("title", event.getTitle(), "time", when),
 				"event:cancelled:" + eventId + ":all:");
 		audit.record(tenantId, AUDIT_TYPE, eventId, AuditActions.CANCELED, Set.of("status"));
-		changed(event);
 	}
 
 	/** Huỷ hoặc dời riêng một buổi của chuỗi lặp. */
@@ -246,7 +242,6 @@ class EventService {
 				.orElseGet(() -> new EventRsvp(tenantId, eventId, slot.key(), me, input.status()));
 		row.respond(input.status());
 		rsvps.save(row);
-		changed(event);
 		List<OccurrenceView> conflicts = !"GOING".equals(input.status()) ? List.of()
 				: calendarFor(tenantId, me, slot.start(), slot.end()).stream()
 						.filter(o -> "GOING".equals(o.myRsvp()) && !(o.eventId().equals(eventId) && o.occurrenceKey().equals(slot.key())))
@@ -272,7 +267,6 @@ class EventService {
 		EventRsvp row = existing.orElseGet(() -> new EventRsvp(tenantId, eventId, slot.key(), input.employeeId(), "GOING"));
 		row.markPresent(input.present(), now);
 		rsvps.save(row);
-		changed(event);
 		return new AttendeeView(row.getEmployeeId(), employee.code(), employee.fullName(), row.getStatus(), row.isCheckedIn());
 	}
 
@@ -280,7 +274,7 @@ class EventService {
 
 	@Transactional
 	void cancelGroupEvents(UUID tenantId, UUID groupId) {
-		events.findByTenantIdAndGroupIdAndStatus(tenantId, groupId, "SCHEDULED").forEach(event -> { event.cancel(); changed(event); });
+		events.findByTenantIdAndGroupIdAndStatus(tenantId, groupId, "SCHEDULED").forEach(CalendarEvent::cancel);
 	}
 
 	@Transactional
@@ -289,7 +283,6 @@ class EventService {
 		if (ids.isEmpty()) return;
 		rsvps.deleteByEventIdInAndEmployeeIdAndOccurrenceKeyGreaterThanEqual(ids, employeeId, from);
 		invitees.deleteByEventIdInAndEmployeeId(ids, employeeId);
-		ids.forEach(id -> publisher.publishEvent(new CalendarEventChanged(tenantId, id, Instant.now())));
 	}
 
 	/** Gửi nhắc cho buổi có giờ nhắc nằm trong (now - 10 phút, now]; trả về số thông báo đã gửi đi. */
@@ -496,11 +489,6 @@ class EventService {
 	}
 
 	// ---------- Tiện ích ----------
-
-	/** Báo read model đồ thị đọc lại sự kiện này (qua outbox, sau khi transaction commit). */
-	private void changed(CalendarEvent event) {
-		publisher.publishEvent(new CalendarEventChanged(event.getTenantId(), event.getId(), Instant.now()));
-	}
 
 	/** Khoá theo buổi để hai người cùng bấm "Tham dự" ở suất cuối không vượt giới hạn. */
 	private void lock(UUID eventId, Instant key) {

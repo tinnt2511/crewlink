@@ -19,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.platform.BusinessConflictException;
 import vn.crewlink.roster.RosterPermissions;
-import vn.crewlink.roster.ShiftSlotChanged;
 import vn.crewlink.roster.SwapCycleValidation;
 
 @Service
@@ -134,8 +133,6 @@ class SwapCycleService {
 		}
 		for (RosterSlot slot : changed.values()) {
 			slots.save(slot);
-			events.publishEvent(new ShiftSlotChanged(slot.getTenantId(), slot.getId(), slot.getLineId(), slot.getWorkDate(),
-					slot.getStartAt(), slot.getEndAt(), Set.copyOf(slot.getMembers()), Instant.now()));
 		}
 	}
 

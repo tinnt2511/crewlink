@@ -5,8 +5,7 @@ công, giải trình và bảng công đã chốt. `V28__create_shift_schedule_a
 tạo các bảng `attendance_shift_patterns`, `attendance_schedules`,
 `attendance_punches`, `attendance_explanations`, `attendance_month_closures`
 và `attendance_month_lines`. Mỗi aggregate root kế thừa `BaseEntity`
-(UUIDv7, timestamp). PostgreSQL là nguồn sự thật; Neo4j không dùng để tính
-công. Từng lịch ngày có unique `(employee_id,work_date)` nên không thể
+(UUIDv7, timestamp). PostgreSQL là nguồn sự thật cho công. Từng lịch ngày có unique `(employee_id,work_date)` nên không thể
 phân hai ca trong cùng ngày. Lịch cố định nhận một mẫu `FIXED`, lịch xoay
 nhận chu kỳ các mẫu `ROTATING`, materialize tối đa 31 ngày/lần. Công trình
 của lịch lấy từ `EmployeeQuery.assignmentAt` vào đúng ngày, không tin ID
@@ -51,10 +50,8 @@ PostgreSQL Testcontainers và Awaitility cho event giải trình. Chạy
 
 `AttendancePunchAccepted` được phát trong cùng transaction khi ghi punch mới; Spring Modulith chuyển tới subscriber sau commit. Bản ghi idempotent không phát lại event, tránh webhook trùng do client retry. `AttendanceReportQuery` là public API đọc các cột phi nhạy cảm để module integration xuất XLSX; kết quả giới hạn 100000 dòng. `AttendanceIngest` là contract cho adapter thiết bị xác thực từ module integration, không phải public unauthenticated HTTP endpoint.
 
-### `OvertimeMonthChanged` (đồng bộ OT tháng sang đồ thị)
-
-Sau mỗi lần `DailyAttendanceService.recalculate` lưu/xóa công ngày, service phát một event cho mỗi (nhân viên, tháng) bị ảnh hưởng trong cùng transaction:
-`OvertimeMonthChanged(tenantId, employeeId, year, month, otMinutes, occurredAt)`, trong đó `otMinutes` là **tổng tuyệt đối** OT tháng (ngày thường + nghỉ + lễ) đọc lại từ `attendance_daily` (tháng đã chốt bị bỏ qua vì không tính lại). Module `graph` ghi vào `Employee.otHours_YYYY_MM` / `otHoursMonth` để gợi ý thay ca biết ai còn hạn mức. Tính lại cả tenant sinh một event cho mỗi cặp nhân viên-tháng.
+### Tổng OT tháng
+Module `graph` (gợi ý thay ca) tính OT tháng bằng cách cộng `ot_weekday_minutes + ot_rest_minutes + ot_holiday_minutes` của `attendance_daily` trong tháng; không còn event `OvertimeMonthChanged`.
 
 ### `AttendanceLineageQuery` (truy vết dòng lương)
 
@@ -167,7 +164,7 @@ Test: `QrTokenTest` (cửa sổ, hết hạn, giả mạo, xoay version — khô
 ## Chấm hộ / dùng chung thiết bị (issue #55)
 
 `V76__add_punch_device_and_fraud_suspects.sql`: thêm `device_id`, `wifi_bssid`, `kiosk_id` (nullable) vào `attendance_punches` và bảng `attendance_fraud_suspects` (kind `SHARED_DEVICE`/`CO_PUNCH_PAIR`/`CO_PUNCH_CLUSTER`, `subject_key` unique theo `(tenant, kind, subject_key)`, `employee_ids`/`evidence` JSONB, `risk_score`, `status` OPEN/RESOLVED/DISMISSED).
-- Request GPS/web/Wifi/QR nhận thêm `deviceId` tùy chọn (`[A-Za-z0-9._:-]{8,100}`; nên là mã cài đặt ứng dụng đã băm, **do client khai báo nên chỉ là bằng chứng yếu**). `ExternalPunch` có thêm `deviceId, wifiBssid, kioskId` (constructor 9 tham số cũ vẫn dùng được, cho máy chấm công/Excel không có thiết bị). Log mới có thiết bị hoặc kiosk phát `PunchDeviceObserved` (chỉ mã, không vị trí; chỉ nội bộ, **không qua webhook** — `AttendancePunchAccepted` giữ nguyên) cho module `graph`. Máy chấm công ZKTeco ghi id máy vào `kiosk_id`. Cổng đọc `AttendanceDeviceQuery` (log có thiết bị/kiosk, đã loại log bị hủy) phục vụ đối soát đồ thị.
+- Request GPS/web/Wifi/QR nhận thêm `deviceId` tùy chọn (`[A-Za-z0-9._:-]{8,100}`; nên là mã cài đặt ứng dụng đã băm, **do client khai báo nên chỉ là bằng chứng yếu**). `ExternalPunch` có thêm `deviceId, wifiBssid, kioskId` (constructor 9 tham số cũ vẫn dùng được, cho máy chấm công/Excel không có thiết bị). Log chấm công lưu `device_id`, `wifi_bssid`, `kiosk_id` (chỉ mã, không vị trí); module `graph` đọc thẳng `attendance_punches` (bỏ log đã hủy) để phát hiện chấm hộ và tra thiết bị dùng chung. Máy chấm công ZKTeco ghi id máy vào `kiosk_id`.
 - Cổng `FraudSuspectSink` (public) để `graph` đẩy nghi vấn về Postgres; ghi idempotent, làm mới điểm/bằng chứng nhưng **không mở lại** nghi vấn HR đã xử lý.
 
 | Method | Path | Quyền |
@@ -180,5 +177,5 @@ Phát hiện nằm ở module `graph` (README graph, mục 2i). Log đã hủy �
 ## Phạm vi dữ liệu theo cây tổ chức (issue #85)
 
 Các endpoint đọc theo nhân viên (`GET /punches`, `/schedules`, `/daily`) và danh sách (`GET /anomalies`, `/explanations`, `/month-closures/{y}/{m}/lines`) dùng
-`DataScopeService.canAccess/visible` (COMPANY, SELF, ORG_UNIT = cây con người quản lý trong đúng khoảng ngày, kể cả người điều chuyển tạm). Neo4j lỗi → HTTP 503, không cấp quyền rộng.
+`DataScopeService.canAccess/visible` (COMPANY, SELF, ORG_UNIT = cây con người quản lý trong đúng khoảng ngày, kể cả người điều chuyển tạm).
 Cấu hình ca/chốt tháng/nhập log vẫn yêu cầu COMPANY. `TimesheetReviewService` giữ nguyên logic trưởng đơn vị/HR theo cây tổ chức sẵn có (không đặt thêm bộ lọc thứ hai). Chi tiết và số đo hiệu năng: README `iam`. Test: `graph/ManagerScopeIntegrationTest`.

@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.neo4j.driver.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.core.ParameterizedTypeReference;
@@ -31,14 +30,13 @@ class SocialGraphIntegrationTest extends AbstractIntegrationTest {
 	@Autowired TestRestTemplate rest;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PasswordEncoder passwords;
-	@Autowired Driver neo4j;
 	private UUID tenant;
 	private String anToken, binhToken, chiToken;
 
 	@BeforeEach void seed() {
 		tenant = UUID.randomUUID();
 		jdbc.update("INSERT INTO tenants (id, code, name) VALUES (?, ?, 'Công ty')", tenant, "SOCIAL-" + tenant);
-		for (String code : new String[] {"GROUP_READ", "GROUP_CREATE", "GROUP_JOIN", "EVENT_READ", "EVENT_COMPANY_MANAGE", "GRAPH_RECONCILE"}) {
+		for (String code : new String[] {"GROUP_READ", "GROUP_CREATE", "GROUP_JOIN", "EVENT_READ", "EVENT_COMPANY_MANAGE"}) {
 			String module = code.startsWith("EVENT") ? "events" : code.startsWith("GRAPH") ? "graph" : "groups";
 			jdbc.update("INSERT INTO permissions (id, code, name, module_name) VALUES (?, ?, ?, ?) ON CONFLICT (code) DO NOTHING",
 					UUID.randomUUID(), code, code, module);
@@ -104,18 +102,13 @@ class SocialGraphIntegrationTest extends AbstractIntegrationTest {
 		return response.getBody();
 	}
 
-	private long count(String cypher) {
-		try (var session = neo4j.session()) { return session.run(cypher, Map.of("t", tenant.toString())).single().get(0).asLong(); }
-	}
-
-	@Test void suggestsPublicGroupsOfPeopleIKnowAndRepairsDriftOnReconcile() {
+	@Test void suggestsPublicGroupsOfPeopleIKnow() {
 		String project = group(anToken, "Dự án X", "PUBLIC");
 		join(binhToken, project);
 		String badminton = group(binhToken, "Câu lạc bộ cầu lông", "PUBLIC");
 		join(chiToken, badminton);
 		group(binhToken, "Ban kín", "PRIVATE");
 		String reading = group(chiToken, "Nhóm đọc sách", "PUBLIC");
-		await().atMost(Duration.ofSeconds(20)).until(() -> count("MATCH (:Employee)-[r:MEMBER_OF]->(:Group {tenantId: $t}) RETURN count(r)") == 6);
 
 		List<Map<String, Object>> suggestions = get(anToken, "group-suggestions?limit=5");
 		assertThat(suggestions).extracting(s -> s.get("name")).containsExactly("Câu lạc bộ cầu lông", "Nhóm đọc sách");
@@ -129,18 +122,6 @@ class SocialGraphIntegrationTest extends AbstractIntegrationTest {
 		// Đã gửi yêu cầu / đã vào thì không gợi ý nữa.
 		join(anToken, badminton);
 		assertThat(get(anToken, "group-suggestions")).extracting(s -> s.get("name")).doesNotContain("Câu lạc bộ cầu lông");
-
-		// Neo4j mất cạnh → đối soát phát hiện và dựng lại; lần sau không còn lệch.
-		await().atMost(Duration.ofSeconds(20)).until(() -> count("MATCH (:Employee)-[r:MEMBER_OF]->(:Group {tenantId: $t}) RETURN count(r)") == 7);
-		try (var session = neo4j.session()) {
-			session.run("MATCH (:Employee)-[r:MEMBER_OF]->(g:Group {tenantId: $t, id: $g}) DELETE r", Map.of("t", tenant.toString(), "g", badminton)).consume();
-		}
-		var first = rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(anToken, null), Map.class);
-		assertThat(first.getStatusCode()).as("%s", first.getBody()).isEqualTo(HttpStatus.OK);
-		assertThat(((Number) first.getBody().get("driftBefore")).intValue()).isGreaterThanOrEqualTo(3);
-		assertThat(count("MATCH (:Employee)-[r:MEMBER_OF]->(:Group {tenantId: $t}) RETURN count(r)")).isEqualTo(7);
-		var second = rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(anToken, null), Map.class);
-		assertThat(((Number) second.getBody().get("driftBefore")).intValue()).isZero();
 	}
 
 	@Test void ranksUpcomingEventsByKnownPeopleGoingAndListsCoAttendees() {
@@ -150,8 +131,6 @@ class SocialGraphIntegrationTest extends AbstractIntegrationTest {
 		String seminar = companyEvent("Hội thảo", tomorrow);
 		String teambuilding = companyEvent("Teambuilding", tomorrow.plus(Duration.ofDays(2)));
 		going(binhToken, teambuilding, tomorrow.plus(Duration.ofDays(2)));
-		await().atMost(Duration.ofSeconds(20)).until(() -> count("MATCH (:Employee)-[r:ATTENDS]->(:Event {tenantId: $t}) RETURN count(r)") == 1
-				&& count("MATCH (:Employee)-[r:MEMBER_OF]->(:Group {tenantId: $t}) RETURN count(r)") == 2);
 
 		// Teambuilding muộn hơn nhưng có người quen (cùng nhóm) đi nên xếp trước Hội thảo.
 		List<Map<String, Object>> suggestions = get(anToken, "event-suggestions");
@@ -161,7 +140,6 @@ class SocialGraphIntegrationTest extends AbstractIntegrationTest {
 
 		// Mình nhận tham dự thì sự kiện rời khỏi gợi ý và Bình thành người hay cùng tham dự.
 		going(anToken, teambuilding, tomorrow.plus(Duration.ofDays(2)));
-		await().atMost(Duration.ofSeconds(20)).until(() -> count("MATCH (:Employee)-[r:ATTENDS]->(:Event {tenantId: $t}) RETURN count(r)") == 2);
 		assertThat(get(anToken, "event-suggestions")).extracting(s -> s.get("eventId")).containsExactly(seminar);
 		List<Map<String, Object>> together = get(anToken, "co-attendees");
 		assertThat(together).extracting(s -> s.get("fullName")).containsExactly("Trần Bình");
@@ -171,7 +149,6 @@ class SocialGraphIntegrationTest extends AbstractIntegrationTest {
 		// Huỷ sự kiện: không còn tính là cùng tham dự.
 		assertThat(rest.exchange("/api/events/tenants/" + tenant + "/events/" + teambuilding, HttpMethod.DELETE, auth(anToken, null), Void.class)
 				.getStatusCode().is2xxSuccessful()).isTrue();
-		await().atMost(Duration.ofSeconds(20)).until(() -> count("MATCH (e:Event {tenantId: $t, status: 'CANCELLED'}) RETURN count(e)") == 1);
 		assertThat(get(anToken, "co-attendees")).isEmpty();
 
 		assertThat(rest.exchange("/api/graph/tenants/" + tenant + "/me/event-suggestions?limit=0", HttpMethod.GET, auth(anToken, null), Map.class)

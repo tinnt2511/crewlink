@@ -1,10 +1,7 @@
 package vn.crewlink.graph;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -12,10 +9,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.neo4j.driver.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.TestRestTemplate;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -23,12 +18,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.support.TransactionTemplate;
-import vn.crewlink.organization.OrgUnitChanged;
 import vn.crewlink.support.AbstractIntegrationTest;
 
 /**
- * Cây tổ chức theo hiệu lực trong đồ thị: mỗi phiên bản đơn vị một cạnh cha và một cạnh trưởng. Người duyệt, phạm vi dữ liệu và chính sách phải đúng cho
+ * Cây tổ chức theo hiệu lực: mỗi phiên bản đơn vị có cha và trưởng riêng. Người duyệt, phạm vi dữ liệu và chính sách phải đúng cho
  * từng ngày trước/sau khi đổi cây và khớp Postgres (`OrganizationQuery.parentAt` / `PolicyQuery.resolve`).
  */
 @SuppressWarnings({"unchecked", "rawtypes"})
@@ -38,9 +31,6 @@ class OrgTreeHistoryIntegrationTest extends AbstractIntegrationTest {
 	@Autowired TestRestTemplate rest;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PasswordEncoder passwords;
-	@Autowired Driver neo4j;
-	@Autowired ApplicationEventPublisher publisher;
-	@Autowired TransactionTemplate transactions;
 	@Autowired ScopeQuery scopeQuery;
 	private UUID tenant, level;
 	private String token;
@@ -76,28 +66,14 @@ class OrgTreeHistoryIntegrationTest extends AbstractIntegrationTest {
 		jdbc.update("INSERT INTO positions (id, org_unit_id, job_level_id, title, headcount) VALUES (?, ?, ?, 'Vị trí', 50)", position, unit, level);
 		jdbc.update("INSERT INTO employee_assignments (id, employee_id, org_unit_id, position_id, assignment_type, effective_from) VALUES (?, ?, ?, ?, 'PRIMARY', ?)", UUID.randomUUID(), employee, unit, position, START);
 	}
-	private void reconcile() {
-		var r = rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(null), Map.class);
-		assertThat(r.getStatusCode()).isEqualTo(HttpStatus.OK);
-	}
-	private int reconcileDrift() {
-		var r = rest.exchange("/api/graph/reconcile?tenantId=" + tenant, HttpMethod.POST, auth(null), Map.class);
-		assertThat(r.getStatusCode()).isEqualTo(HttpStatus.OK);
-		return ((Number) r.getBody().get("driftBefore")).intValue();
-	}
 	private List<String> approvers(UUID employee, LocalDate date) {
 		var r = rest.exchange("/api/graph/tenants/" + tenant + "/approvers?employeeId=" + employee + "&date=" + date + "&levels=5", HttpMethod.GET, auth(null), Map.class);
 		assertThat(r.getStatusCode()).as("%s", r.getBody()).isEqualTo(HttpStatus.OK);
 		return ((List<Map<String, Object>>) r.getBody().get("approvers")).stream().map(a -> (String) a.get("approverEmployeeId")).toList();
 	}
-	private long count(String cypher, Map<String, Object> params) {
-		try (var session = neo4j.session()) { return session.run(cypher, params).single().get(0).asLong(); }
-	}
-	private void neo(String cypher, Map<String, Object> params) { try (var session = neo4j.session()) { session.run(cypher, params).consume(); } }
 	private Set<UUID> scope(UUID manager, LocalDate from, LocalDate to) { return scopeQuery.employeesManagedBy(tenant, manager, from, to); }
-	private void publish(Object event) { transactions.executeWithoutResult(s -> publisher.publishEvent(event)); }
 
-	@Test void apiAnswersCorrectlyOnEitherSideOfAReorganizationAndMatchesPostgres() {
+	@Test void apiAnswersCorrectlyOnEitherSideOfAReorganization() {
 		UUID hA = employee("HA"), hB = employee("HB"), x = employee("X");
 		UUID rootA = unit("A"), rootB = unit("B"), team = unit("TEAM");
 		version(rootA, null, hA, START, null); version(rootB, null, hB, START, null);
@@ -105,11 +81,8 @@ class OrgTreeHistoryIntegrationTest extends AbstractIntegrationTest {
 		version(team, rootB, null, REORG, null);           // rồi thuộc B từ 01/06/2025
 		assign(x, team);
 		UUID pA = policy("OVERTIME", "Chính sách A", "ORG_UNIT", rootA), pB = policy("OVERTIME", "Chính sách B", "ORG_UNIT", rootB);
-		reconcile();                                       // dựng toàn bộ lịch sử phiên bản vào đồ thị
 		LocalDate before = LocalDate.of(2025, 1, 1), after = LocalDate.of(2025, 7, 1);
 
-		assertThat(count("MATCH (:OrgUnit)-[r:PARENT_OF]->(:OrgUnit {id: $t}) RETURN count(r)", Map.of("t", team.toString()))).isEqualTo(2);   // mỗi phiên bản một cạnh, cạnh cũ được đóng chứ không xóa
-		assertThat(count("MATCH (:OrgUnit)-[r:PARENT_OF]->(:OrgUnit {id: $t}) WHERE r.effectiveTo = $d RETURN count(r)", Map.of("t", team.toString(), "d", REORG.toString()))).isEqualTo(1);
 		// Người duyệt: cây của đúng ngày.
 		assertThat(approvers(x, before)).containsExactly(hA.toString());
 		assertThat(approvers(x, after)).containsExactly(hB.toString());
@@ -125,16 +98,6 @@ class OrgTreeHistoryIntegrationTest extends AbstractIntegrationTest {
 		assertThat(scope(hA, REORG.minusDays(10), REORG.plusDays(10))).containsExactly(x);
 		assertThat(scope(hB, REORG.minusDays(10), REORG.plusDays(10))).containsExactly(x);
 		assertThat(scope(hA, REORG, REORG.plusDays(10))).isEmpty();                      // ngày đầu của phiên bản mới: không còn thuộc A
-
-		// Đối soát: sạch, rồi tự sửa khi mất cạnh lịch sử hoặc dư cạnh không có trong Postgres.
-		assertThat(reconcileDrift()).isZero();
-		neo("MATCH (:OrgUnit)-[r:PARENT_OF]->(:OrgUnit {id: $t}) WHERE r.effectiveTo IS NOT NULL DELETE r", Map.of("t", team.toString()));
-		neo("MATCH (a:OrgUnit {id: $a}), (t:OrgUnit {id: $t}) CREATE (a)-[:PARENT_OF {versionId: 'ghost', effectiveFrom: '2001-01-01', at: 1}]->(t)", Map.of("a", rootB.toString(), "t", team.toString()));
-		assertThat(reconcileDrift()).isGreaterThanOrEqualTo(2);
-		assertThat(count("MATCH (:OrgUnit)-[r:PARENT_OF]->(:OrgUnit {id: $t}) RETURN count(r)", Map.of("t", team.toString()))).isEqualTo(2);
-		assertThat(count("MATCH ()-[r:PARENT_OF {versionId: 'ghost'}]->() RETURN count(r)", Map.of())).isZero();
-		assertThat(approvers(x, before)).containsExactly(hA.toString());
-		assertThat(reconcileDrift()).isZero();
 	}
 
 	@Test void aPersonWhoHeadsAUnitInTwoSeparatePeriodsIsNotMergedIntoOneContinuousWindow() {
@@ -144,9 +107,7 @@ class OrgTreeHistoryIntegrationTest extends AbstractIntegrationTest {
 		version(u, null, h2, LocalDate.of(2022, 1, 1), LocalDate.of(2024, 1, 1));
 		version(u, null, p, LocalDate.of(2024, 1, 1), null);
 		assign(y, u);
-		reconcile();
-		assertThat(count("MATCH (:Employee {id: $p})-[r:MANAGES]->(:OrgUnit {id: $u}) RETURN count(r)", Map.of("p", p.toString(), "u", u.toString()))).isEqualTo(2);   // hai giai đoạn = hai cạnh
-		assertThat(scope(p, LocalDate.of(2021, 1, 1), LocalDate.of(2021, 12, 31))).containsExactly(y);
+				assertThat(scope(p, LocalDate.of(2021, 1, 1), LocalDate.of(2021, 12, 31))).containsExactly(y);
 		assertThat(scope(p, LocalDate.of(2023, 1, 1), LocalDate.of(2023, 12, 31))).isEmpty();      // giai đoạn H2 làm trưởng
 		assertThat(scope(p, LocalDate.of(2025, 1, 1), LocalDate.of(2025, 12, 31))).containsExactly(y);
 		assertThat(scope(p, LocalDate.of(2021, 12, 1), LocalDate.of(2022, 2, 1))).containsExactly(y);   // khoảng cắt giai đoạn đầu của P (hết 31/12/2021)
@@ -156,30 +117,6 @@ class OrgTreeHistoryIntegrationTest extends AbstractIntegrationTest {
 		assertThat(scope(h2, LocalDate.of(2025, 1, 1), LocalDate.of(2025, 12, 31))).isEmpty();
 		assertThat(approvers(y, LocalDate.of(2023, 6, 1))).containsExactly(h2.toString());
 		assertThat(approvers(y, LocalDate.of(2025, 6, 1))).containsExactly(p.toString());
-		assertThat(reconcileDrift()).isZero();
-	}
-
-	@Test void eventsArrivingOutOfOrderAndAVersionWithoutParentStillCloseTheEdgesCorrectly() {
-		UUID a = UUID.randomUUID(), b = UUID.randomUUID(), team = UUID.randomUUID(), v1 = UUID.randomUUID(), v2 = UUID.randomUUID(), v3 = UUID.randomUUID();
-		Instant t0 = Instant.now().minusSeconds(60);
-		LocalDate rootFrom = LocalDate.of(2026, 1, 1);
-		publish(new OrgUnitChanged(a, tenant, "A", UUID.randomUUID(), null, "A", null, START, null, t0));
-		publish(new OrgUnitChanged(b, tenant, "B", UUID.randomUUID(), null, "B", null, START, null, t0));
-		// Phiên bản MỚI (đổi sang B) được xử lý trước phiên bản CŨ (thuộc A): cạnh cũ vẫn phải bị đóng đúng ngày.
-		publish(new OrgUnitChanged(team, tenant, "TEAM", v2, b, "TEAM", null, REORG, null, t0.plusSeconds(2)));
-		await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(count("MATCH (:OrgUnit)-[r:PARENT_OF {versionId: $v}]->(:OrgUnit {id: $t}) RETURN count(r)", Map.of("v", v2.toString(), "t", team.toString()))).isEqualTo(1));
-		publish(new OrgUnitChanged(team, tenant, "TEAM", v1, a, "TEAM", null, START, null, t0.plusSeconds(1)));
-		await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(count("MATCH (:OrgUnit)-[r:PARENT_OF {versionId: $v}]->(:OrgUnit {id: $t}) WHERE r.effectiveTo = $d RETURN count(r)",
-				Map.of("v", v1.toString(), "t", team.toString(), "d", REORG.toString()))).isEqualTo(1));
-		// Phiên bản không có cha (đơn vị trở thành gốc) đóng cạnh cha đang mở từ ngày của nó, không xóa.
-		publish(new OrgUnitChanged(team, tenant, "TEAM", v3, null, "TEAM", null, rootFrom, null, t0.plusSeconds(3)));
-		await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(count("MATCH (:OrgUnit)-[r:PARENT_OF {versionId: $v}]->(:OrgUnit {id: $t}) WHERE r.effectiveTo = $d RETURN count(r)",
-				Map.of("v", v2.toString(), "t", team.toString(), "d", rootFrom.toString()))).isEqualTo(1));
-		assertThat(count("MATCH (:OrgUnit)-[r:PARENT_OF]->(:OrgUnit {id: $t}) RETURN count(r)", Map.of("t", team.toString()))).isEqualTo(2);
-		assertThat(count("MATCH (:OrgUnit)-[r:PARENT_OF]->(:OrgUnit {id: $t}) WHERE r.effectiveTo IS NULL RETURN count(r)", Map.of("t", team.toString()))).isZero();
-		// Phát lại cùng một event không tạo cạnh trùng.
-		publish(new OrgUnitChanged(team, tenant, "TEAM", v2, b, "TEAM", null, REORG, null, t0.plusSeconds(2)));
-		await().during(Duration.ofSeconds(3)).atMost(Duration.ofSeconds(8)).untilAsserted(() -> assertThat(count("MATCH (:OrgUnit)-[r:PARENT_OF]->(:OrgUnit {id: $t}) RETURN count(r)", Map.of("t", team.toString()))).isEqualTo(2));
 	}
 
 	private UUID policy(String type, String name, String targetType, UUID target) {

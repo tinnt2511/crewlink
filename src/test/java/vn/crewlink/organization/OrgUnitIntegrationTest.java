@@ -8,12 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.neo4j.driver.Driver;
-import org.neo4j.driver.Record;
-import org.neo4j.driver.Session;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -30,7 +26,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.neo4j.Neo4jContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import vn.crewlink.support.AbstractIntegrationTest;
@@ -42,9 +37,6 @@ class OrgUnitIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
-
-	@Autowired
-	private Driver neo4jDriver;
 
 	@Autowired
 	private PasswordEncoder passwordEncoder;
@@ -170,7 +162,7 @@ class OrgUnitIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void createOrgUnitAndReorganizeVersionProjectsToNeo4j() {
+	void createOrgUnitAndReorganizeVersion() {
 		// 1. Tạo OrgUnit gốc
 		Map<String, Object> createReq = Map.of(
 				"tenantId", tenantId,
@@ -185,17 +177,6 @@ class OrgUnitIntegrationTest extends AbstractIntegrationTest {
 		String orgUnitIdStr = (String) createRes.getBody().get("id");
 		UUID orgUnitId = UUID.fromString(orgUnitIdStr);
 
-		// Kiểm tra Neo4j đồng bộ node OrgUnit
-		Awaitility.await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
-			try (Session session = neo4jDriver.session()) {
-				List<Record> records = session.run(
-						"MATCH (o:OrgUnit {id: $id}) RETURN o.name AS name, o.code AS code",
-						Map.of("id", orgUnitId.toString())).list();
-				assertThat(records).hasSize(1);
-				assertThat(records.get(0).get("name").asString()).isEqualTo("Phong Cong Nghe");
-				assertThat(records.get(0).get("code").asString()).isEqualTo("DEP-TECH");
-			}
-		});
 
 		// 2. Tạo OrgUnit cha
 		Map<String, Object> parentReq = Map.of(
@@ -227,16 +208,5 @@ class OrgUnitIntegrationTest extends AbstractIntegrationTest {
 				Integer.class, orgUnitId);
 		assertThat(openVersions).isEqualTo(1);
 
-		// Kiểm tra Neo4j: node được cập nhật tên mới và có quan hệ PARENT_OF từ parentId
-		Awaitility.await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
-			try (Session session = neo4jDriver.session()) {
-				List<Record> records = session.run(
-						"MATCH (p:OrgUnit {id: $parentId})-[:PARENT_OF]->(c:OrgUnit {id: $childId}) " +
-						"RETURN c.name AS childName",
-						Map.of("parentId", parentId.toString(), "childId", orgUnitId.toString())).list();
-				assertThat(records).hasSize(1);
-				assertThat(records.get(0).get("childName").asString()).isEqualTo("Khoi Cong Nghe & Chuyen Doi So");
-			}
-		});
 	}
 }

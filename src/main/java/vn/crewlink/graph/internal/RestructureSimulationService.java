@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.neo4j.driver.Record;
 import org.springframework.stereotype.Service;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.graph.GraphPermissions;
@@ -25,48 +24,26 @@ import vn.crewlink.iam.DataScopeService;
  */
 @Service
 class RestructureSimulationService {
-	private static final String UNITS = """
-			MATCH (o:OrgUnit {tenantId: $tenantId})
-			WHERE o.effectiveFrom <= $date AND (o.effectiveTo IS NULL OR o.effectiveTo > $date)
-			RETURN o.id AS id, o.name AS name
-			""";
-	private static final String PARENTS = """
-			MATCH (p:OrgUnit {tenantId: $tenantId})-[r:PARENT_OF]->(c:OrgUnit {tenantId: $tenantId})
-			WHERE r.effectiveFrom <= $date AND (r.effectiveTo IS NULL OR r.effectiveTo > $date)
-			RETURN p.id AS parentId, c.id AS childId
-			""";
-	private static final String HEADS = """
-			MATCH (m:Employee {tenantId: $tenantId})-[g:MANAGES]->(o:OrgUnit {tenantId: $tenantId})
-			WHERE g.effectiveFrom <= $date AND (g.effectiveTo IS NULL OR g.effectiveTo > $date)
-			RETURN o.id AS unitId, m.id AS headId
-			""";
-	private static final String MEMBERS = """
-			MATCH (e:Employee {tenantId: $tenantId})-[a:ASSIGNED_TO]->(o:OrgUnit {tenantId: $tenantId})
-			WHERE coalesce(a.canceled, false) = false AND a.effectiveFrom <= $date AND (a.effectiveTo IS NULL OR a.effectiveTo > $date)
-			RETURN o.id AS unitId, e.id AS employeeId
-			""";
-
 	record UnitRef(UUID id, String name) {}
 	record ScopeChange(UUID managerEmployeeId, String managerName, UnitRef viaUnit) {}
 	record Simulation(UnitRef unit, UnitRef currentParent, UnitRef newParent, int movedUnits, int movedEmployees, List<ScopeChange> losing, List<ScopeChange> gaining) {}
 
-	private final Neo4jReader neo4j;
+	private final OrgTreeData tree;
 	private final DataScopeService scopes;
 	private final EmployeeQuery employees;
-	RestructureSimulationService(Neo4jReader neo4j, DataScopeService scopes, EmployeeQuery employees) { this.neo4j = neo4j; this.scopes = scopes; this.employees = employees; }
+	RestructureSimulationService(OrgTreeData tree, DataScopeService scopes, EmployeeQuery employees) { this.tree = tree; this.scopes = scopes; this.employees = employees; }
 
 	Simulation moveUnit(UUID tenantId, UUID unitId, UUID newParentId, LocalDate date) {
 		scopes.requireCompany(GraphPermissions.GRAPH_SCOPE_QUERY, tenantId);
-		Map<String, Object> params = Map.of("tenantId", tenantId.toString(), "date", date.toString());
 		Map<String, String> names = new HashMap<>();
-		for (Record r : neo4j.read(UNITS, params)) names.put(r.get("id").asString(), r.get("name").asString(null));
+		for (var u : tree.units(tenantId, date)) names.put(u.id(), u.name());
 		String unit = unitId.toString(), target = newParentId == null ? null : newParentId.toString();
 		if (!names.containsKey(unit)) throw new IllegalArgumentException("Không tìm thấy đơn vị tại ngày đã chọn");
 		if (target != null && !names.containsKey(target)) throw new IllegalArgumentException("Không tìm thấy đơn vị cha mới tại ngày đã chọn");
 		Map<String, String> parentOf = new HashMap<>();
 		Map<String, List<String>> childrenOf = new HashMap<>();
-		for (Record r : neo4j.read(PARENTS, params)) {
-			String p = r.get("parentId").asString(), c = r.get("childId").asString();
+		for (var r : tree.parents(tenantId, date)) {
+			String p = r.a(), c = r.b();
 			parentOf.putIfAbsent(c, p);
 			childrenOf.computeIfAbsent(p, k -> new ArrayList<>()).add(c);
 		}
@@ -79,9 +56,9 @@ class RestructureSimulationService {
 		if (target != null && subtree.contains(target)) throw new IllegalArgumentException("Không thể chuyển đơn vị vào chính nó hoặc đơn vị con của nó");
 
 		Map<String, List<String>> headsOf = new HashMap<>();
-		for (Record r : neo4j.read(HEADS, params)) headsOf.computeIfAbsent(r.get("unitId").asString(), k -> new ArrayList<>()).add(r.get("headId").asString());
+		for (var r : tree.heads(tenantId, date)) headsOf.computeIfAbsent(r.a(), k -> new ArrayList<>()).add(r.b());
 		Set<String> moved = new HashSet<>();
-		for (Record r : neo4j.read(MEMBERS, params)) if (subtree.contains(r.get("unitId").asString())) moved.add(r.get("employeeId").asString());
+		for (var r : tree.members(tenantId, date)) if (subtree.contains(r.a())) moved.add(r.b());
 
 		List<String> oldChain = ancestors(parentOf.get(unit), parentOf), newChain = ancestors(target, parentOf);
 		Map<String, String> oldHeads = headsVia(oldChain, headsOf), newHeads = headsVia(newChain, headsOf);

@@ -54,8 +54,8 @@ class ComponentService {
 		validateFormula(tenantId, request.code(), request.formula());
 		PayComponent component = components.save(new PayComponent(tenantId, request.code(), request.name(),
 				request.kind(), request.sortOrder() == null ? 0 : request.sortOrder()));
-		publish(component, versions.save(new PayComponentVersion(tenantId, component.getId(), 1, request.formula().trim(),
-				request.effectiveFrom(), access.userId())));
+		versions.save(new PayComponentVersion(tenantId, component.getId(), 1, request.formula().trim(),
+				request.effectiveFrom(), access.userId()));
 		audit.record(tenantId, AuditEntityTypes.PAYROLL_COMPONENT, component.getId(), AuditActions.CREATED, Set.of("code", "name", "kind", "formula", "effectiveFrom"));
 		return view(component);
 	}
@@ -73,13 +73,12 @@ class ComponentService {
 		if (latest.getEffectiveTo() == null) {
 			latest.closeAt(request.effectiveFrom());
 			// Exclusion constraint cần thấy bản cũ đã đóng trước khi insert bản mới.
-			versions.saveAndFlush(latest);
-			publish(component, latest); // phiên bản cũ vừa đóng hiệu lực
+			versions.saveAndFlush(latest); // phiên bản cũ vừa đóng hiệu lực
 		} else if (latest.getEffectiveTo().isAfter(request.effectiveFrom())) {
 			throw new BusinessConflictException("Ngày hiệu lực chồng lấn phiên bản hiện có");
 		}
-		publish(component, versions.save(new PayComponentVersion(tenantId, componentId, latest.getVersion() + 1,
-				request.formula().trim(), request.effectiveFrom(), access.userId())));
+		versions.save(new PayComponentVersion(tenantId, componentId, latest.getVersion() + 1,
+				request.formula().trim(), request.effectiveFrom(), access.userId()));
 		audit.record(tenantId, AuditEntityTypes.PAYROLL_COMPONENT, componentId, AuditActions.VERSION_ADDED, Set.of("formula", "effectiveFrom"));
 		return view(component);
 	}
@@ -104,7 +103,7 @@ class ComponentService {
 				{ "bhxh_doanh_nghiep", "BHXH/BHYT/BHTN doanh nghiệp đóng", "INFO", "40", "IF(cong_thuc_te >= 14, ROUND(luong_cb * tl_bhxh_dn), 0)" } };
 		for (String[] row : template) {
 			PayComponent component = components.save(new PayComponent(tenantId, row[0], row[1], row[2], Integer.parseInt(row[3])));
-			publish(component, versions.save(new PayComponentVersion(tenantId, component.getId(), 1, row[4], effectiveFrom, access.userId())));
+			versions.save(new PayComponentVersion(tenantId, component.getId(), 1, row[4], effectiveFrom, access.userId()));
 			audit.record(tenantId, AuditEntityTypes.PAYROLL_COMPONENT, component.getId(), AuditActions.CREATED, Set.of("code", "name", "kind", "formula", "effectiveFrom"));
 		}
 		return list(tenantId);
@@ -124,14 +123,6 @@ class ComponentService {
 			if (!PayrollVariables.isSystem(variable) && !graph.containsKey(variable))
 				throw new IllegalArgumentException("Biến không tồn tại: " + variable);
 		Formula.topologicalOrder(graph);
-	}
-
-	private void publish(PayComponent component, PayComponentVersion version) {
-		Set<String> variables = Formula.parse(version.getFormula()).variables();
-		events.publishEvent(new FormulaChanged(component.getTenantId(), component.getId(), component.getCode(), component.getName(),
-				component.getKind(), component.getSortOrder(), version.getId(), version.getVersion(), version.getFormula(),
-				List.copyOf(variables), variables.stream().filter(PayrollVariables::isSystem).toList(), version.getEffectiveFrom(), version.getEffectiveTo(),
-				java.time.Instant.now()));
 	}
 
 	private ComponentView view(PayComponent c) {

@@ -87,15 +87,13 @@ Base: `/api/groups/tenants/{tenantId}/groups`
 
 Mã lỗi: 400 dữ liệu sai, 401 thiếu token, 403 thiếu quyền, 404 không thấy nhóm/thành viên, 409 vi phạm quy tắc.
 
-## Đồ thị Neo4j
+## Gợi ý nhóm (module graph)
 
-Module `graph` lắng nghe `GroupMembershipChanged` và `GroupDeleted`, đọc lại thành viên hiện hành qua `GroupMembershipQuery.rolesIn`
-và thay cả tập cạnh `(:Employee)-[:MEMBER_OF {role}]->(:Group)` của nhóm; nhóm đã xoá thì gỡ node. Đối soát đêm (`POST /api/graph/reconcile`)
-cũng nạp các nhóm có từ trước khi có projector.
+Module `graph` đọc thẳng `group_members` và `employee_groups` (nhóm chưa xoá) để tính "người quen" cho gợi ý nhóm; không còn event đồng bộ nào.
 
 Gợi ý nhóm (GRP-08) ở module `graph`: `GET /api/graph/tenants/{t}/me/group-suggestions?limit=5` (quyền `GROUP_READ`). Chỉ gợi ý nhóm
 **công khai** còn hoạt động mà mình chưa ở và chưa xin vào; xếp theo người quen trong nhóm (cùng đơn vị, cùng nhóm khác, hay cùng tham dự
-sự kiện), thiếu thì bù bằng nhóm công khai đông thành viên. Cây nhóm (GRP-09) lưu ở Postgres (`parent_id`), không chiếu sang Neo4j.
+sự kiện), thiếu thì bù bằng nhóm công khai đông thành viên. Cây nhóm (GRP-09) lưu ở Postgres (`parent_id`), không có truy vấn đồ thị riêng.
 
 ## Test
 

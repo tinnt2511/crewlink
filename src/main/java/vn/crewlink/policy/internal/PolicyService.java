@@ -16,13 +16,12 @@ import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.organization.OrganizationQuery;
-import vn.crewlink.policy.PolicyChanged;
 import vn.crewlink.policy.PolicyPermissions;
 import vn.crewlink.policy.PolicyTypes;
 import vn.crewlink.policy.PolicyTargetTypes;
 import vn.crewlink.platform.BusinessConflictException;
 
-/** Ghi Postgres rồi phát {@link PolicyChanged} (trạng thái đầy đủ của chính sách) trong cùng transaction (outbox). */
+/** Ghi chính sách và các lượt gán (có audit) trên Postgres. */
 @Service
 class PolicyService {
 	private final PolicyRepository policies;
@@ -123,9 +122,6 @@ class PolicyService {
 	}
 
 	private void publish(Policy policy) {
-		events.publishEvent(new PolicyChanged(policy.getTenantId(), policy.getId(), policy.getType(), policy.getName(), policy.getValue(),
-				assignments.findByPolicyIdOrderByEffectiveFrom(policy.getId()).stream().map(a -> new PolicyChanged.Assignment(a.getId(), a.getTargetType(),
-						a.getTargetId(), a.getEffectiveFrom(), a.getEffectiveTo())).toList(), Instant.now()));
 	}
 	private Policy policy(UUID tenantId, UUID id) {
 		return policies.findByIdAndTenantId(id, tenantId).orElseThrow(() -> new NoSuchElementException("Không tìm thấy chính sách: " + id));

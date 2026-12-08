@@ -107,7 +107,7 @@ class ApprovalService implements ApprovalGateway {
 		}
 		catch (ApproverUnavailableException ex) {
 			if (!fallback) throw ex;
-			log.warn("Neo4j không khả dụng, dùng luồng cấu hình cứng (tenant {}, người nộp {})", tenantId, requester, ex);
+			log.warn("Không tra được chuỗi người duyệt, dùng luồng cấu hình cứng (tenant {}, người nộp {})", tenantId, requester, ex);
 		}
 		return null;
 	}

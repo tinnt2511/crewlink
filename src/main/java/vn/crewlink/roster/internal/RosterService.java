@@ -16,17 +16,9 @@ import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
 import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.platform.BusinessConflictException;
-import vn.crewlink.roster.EmployeeSkillsChanged;
-import vn.crewlink.roster.LineChanged;
 import vn.crewlink.roster.RosterPermissions;
-import vn.crewlink.roster.ShiftSlotChanged;
-import vn.crewlink.roster.SkillChanged;
-import vn.crewlink.roster.SwapWantChanged;
 
-/**
- * Ghi PostgreSQL rồi phát domain event trong cùng transaction (outbox); Neo4j chỉ nhận qua projector,
- * nên mất kết nối Neo4j không làm hỏng luồng ghi ở đây.
- */
+/** Ghi PostgreSQL: kỹ năng, dây chuyền, hồ sơ kỹ năng, ô ca và nguyện vọng đổi ca. */
 @Service
 class RosterService {
 	private final SkillRepository skills;
@@ -50,7 +42,6 @@ class RosterService {
 		access.requireCompany(RosterPermissions.ROSTER_CONFIGURE, tenantId);
 		Skill saved = skills.saveAndFlush(new Skill(tenantId, request.code(), request.name()));
 		audit.record(tenantId, AuditEntityTypes.ROSTER_SKILL, saved.getId(), AuditActions.CREATED, Set.of("code", "name"));
-		events.publishEvent(new SkillChanged(tenantId, saved.getId(), saved.getCode(), saved.getName(), Instant.now()));
 		return new SkillView(saved.getId(), tenantId, saved.getCode(), saved.getName());
 	}
 
@@ -72,8 +63,6 @@ class RosterService {
 		requireSkills(tenantId, required.keySet());
 		ProductionLine saved = lines.saveAndFlush(new ProductionLine(tenantId, request.code(), request.name(), required));
 		audit.record(tenantId, AuditEntityTypes.ROSTER_LINE, saved.getId(), AuditActions.CREATED, Set.of("code", "name", "requirements"));
-		events.publishEvent(new LineChanged(tenantId, saved.getId(), saved.getCode(), saved.getName(),
-				required.entrySet().stream().map(e -> new LineChanged.Requirement(e.getKey(), e.getValue())).toList(), Instant.now()));
 		return new LineView(saved.getId(), tenantId, saved.getCode(), saved.getName(), required);
 	}
 
@@ -93,7 +82,6 @@ class RosterService {
 		profile.replaceLevels(request.levels());
 		profiles.saveAndFlush(profile);
 		audit.record(tenantId, AuditEntityTypes.ROSTER_SKILL_PROFILE, employeeId, AuditActions.UPDATED, Set.of("levels"));
-		events.publishEvent(new EmployeeSkillsChanged(tenantId, employeeId, Map.copyOf(request.levels()), Instant.now()));
 		return new EmployeeSkillsView(employeeId, Map.copyOf(request.levels()));
 	}
 
@@ -149,7 +137,6 @@ class RosterService {
 		if (wants.existsByEmployeeIdAndSlotId(request.employeeId(), request.slotId())) throw new BusinessConflictException("Đã có nguyện vọng đổi ca này");
 		SwapWant saved = wants.saveAndFlush(new SwapWant(tenantId, request.employeeId(), request.slotId()));
 		audit.record(tenantId, AuditEntityTypes.ROSTER_SWAP_WANT, saved.getId(), AuditActions.CREATED, Set.of("employeeId", "slotId"));
-		events.publishEvent(new SwapWantChanged(tenantId, request.employeeId(), request.slotId(), slot.getWorkDate(), true, Instant.now()));
 		return new SwapWantView(saved.getId(), tenantId, saved.getEmployeeId(), saved.getSlotId());
 	}
 
@@ -160,12 +147,9 @@ class RosterService {
 		RosterSlot slot = slot(tenantId, want.getSlotId());
 		wants.delete(want);
 		audit.record(tenantId, AuditEntityTypes.ROSTER_SWAP_WANT, id, AuditActions.DELETED, Set.of("employeeId", "slotId"));
-		events.publishEvent(new SwapWantChanged(tenantId, want.getEmployeeId(), want.getSlotId(), slot.getWorkDate(), false, Instant.now()));
 	}
 
 	private void publish(RosterSlot slot) {
-		events.publishEvent(new ShiftSlotChanged(slot.getTenantId(), slot.getId(), slot.getLineId(), slot.getWorkDate(),
-				slot.getStartAt(), slot.getEndAt(), Set.copyOf(slot.getMembers()), Instant.now()));
 	}
 	private SlotView view(RosterSlot s) {
 		return new SlotView(s.getId(), s.getTenantId(), s.getLineId(), s.getWorkDate(), s.getStartAt(), s.getEndAt(), Set.copyOf(s.getMembers()), s.getMinMembers());

@@ -27,7 +27,6 @@ class WorkflowIntegrationTest extends AbstractIntegrationTest {
 	@Autowired TestRestTemplate rest;
 	@Autowired JdbcTemplate jdbc;
 	@Autowired PasswordEncoder passwords;
-	@Autowired org.neo4j.driver.Driver neo4j;
 	private UUID tenantId;
 	private UUID requester, first, second, delegate;
 	private String requesterToken, firstToken, secondToken, delegateToken;
@@ -78,14 +77,6 @@ class WorkflowIntegrationTest extends AbstractIntegrationTest {
 		jdbc.update("UPDATE users SET employee_id = ? WHERE id = ?", employee, user);
 		return employee;
 	}
-	private Boolean delegationActive(String delegationId, UUID principal, UUID delegate) {
-		try (var session = neo4j.session()) {
-			var rows = session.run("MATCH (a:Employee {tenantId: $t, id: $a})-[r:DELEGATES_TO {delegationId: $d}]->(b:Employee {tenantId: $t, id: $b}) RETURN r.active AS active",
-					Map.of("t", tenantId.toString(), "a", principal.toString(), "b", delegate.toString(), "d", delegationId)).list();
-			return rows.isEmpty() ? null : rows.getFirst().get("active").asBoolean();
-		}
-	}
-
 	@Test
 	void acceptsTenantCodeInWorkflowUrls() {
 		var response = rest.exchange("/api/workflow/tenants/WF-" + tenantId + "/flows", HttpMethod.GET,
@@ -156,8 +147,6 @@ class WorkflowIntegrationTest extends AbstractIntegrationTest {
 			assertThat(jdbc.queryForObject(
 					"SELECT count(*) FROM notification_history WHERE recipient_user_id = ? AND template_code = ?",
 					Integer.class, delegate, "DELEGATION_GRANTED")).isEqualTo(1));
-		// DelegationChanged → Neo4j: (:Employee)-[:DELEGATES_TO {delegationId}]->(:Employee), đang hiệu lực.
-		org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(20)).untilAsserted(() -> assertThat(delegationActive(delegationId, principalEmployee, delegateEmployee)).isEqualTo(Boolean.TRUE));
 		String requestId = submit();
 		await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
 			assertThat(jdbc.queryForObject(
@@ -177,7 +166,6 @@ class WorkflowIntegrationTest extends AbstractIntegrationTest {
 				auth(firstToken, null), Void.class).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
 		assertThat(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM approval_delegations WHERE id = ?",
 				Boolean.class, UUID.fromString(delegationId))).isTrue();
-		org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(20)).untilAsserted(() -> assertThat(delegationActive(delegationId, principalEmployee, delegateEmployee)).isEqualTo(Boolean.FALSE));
 		String next = submit();
 		assertThat(rest.postForEntity(requests() + "/" + next + "/decisions",
 				auth(delegateToken, Map.of("decision", "APPROVED")), Map.class).getStatusCode())

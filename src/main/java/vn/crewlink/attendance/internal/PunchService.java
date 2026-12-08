@@ -13,7 +13,6 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendanceIngest;
 import vn.crewlink.attendance.AttendancePunchAccepted;
 import vn.crewlink.attendance.AttendancePermissions;
-import vn.crewlink.attendance.PunchDeviceObserved;
 import vn.crewlink.audit.AuditActions;
 import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
@@ -137,10 +136,6 @@ class PunchService implements AttendanceIngest {
 		audit.record(input.tenantId(), AuditEntityTypes.ATTENDANCE_PUNCH, saved.getId(), AuditActions.CREATED,
 				Set.of("employeeId", "workSiteId", "source", "direction", "occurredAt"));
 		events.publishEvent(new AttendancePunchAccepted(input.tenantId(), saved.getId(), input.employeeId(), input.occurredAt()));
-		// Chỉ công bố khi có thiết bị/kiosk; đồ thị chống chấm hộ không cần log không định danh được. Event này chỉ dùng nội bộ
-		// (module graph), không đi qua webhook nên không làm tăng dữ liệu nhạy cảm gửi ra ngoài.
-		if (input.deviceId() != null || input.kioskId() != null) events.publishEvent(new PunchDeviceObserved(input.tenantId(), saved.getId(), input.employeeId(),
-				input.deviceId(), input.source(), input.wifiBssid(), input.kioskId(), input.occurredAt()));
 		return saved;
 	}
 	private AttendancePunch matchingExisting(AttendancePunch old, ExternalPunch input) {

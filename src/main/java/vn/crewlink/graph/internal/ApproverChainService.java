@@ -12,7 +12,9 @@ import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.neo4j.driver.Record;
+import java.sql.Date;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import vn.crewlink.leave.LeaveKinds;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import vn.crewlink.employee.EmployeeQuery;
@@ -36,35 +38,50 @@ import vn.crewlink.iam.DataScopeService;
 class ApproverChainService {
 	private static final int MAX_DEPTH = 12;
 	private static final String UNIT_AT = """
-			MATCH (e:Employee {tenantId: $tenantId, id: $employeeId})-[a:ASSIGNED_TO]->(u:OrgUnit)
-			WHERE coalesce(a.canceled, false) = false AND a.effectiveFrom <= $date AND (a.effectiveTo IS NULL OR a.effectiveTo > $date)
-			RETURN u.id AS id, u.name AS name ORDER BY a.effectiveFrom DESC LIMIT 1
+			SELECT a.org_unit_id AS id,
+			       (SELECT v.name FROM org_unit_versions v WHERE v.org_unit_id = a.org_unit_id
+			         ORDER BY (v.effective_from <= :date AND (v.effective_to IS NULL OR v.effective_to > :date)) DESC, v.effective_from DESC LIMIT 1) AS name
+			  FROM employee_assignments a JOIN employees e ON e.id = a.employee_id AND e.tenant_id = :tenantId
+			 WHERE a.employee_id = :employeeId AND a.status = 'ACTIVE'
+			   AND a.effective_from <= :date AND (a.effective_to IS NULL OR a.effective_to > :date)
+			 ORDER BY a.effective_from DESC LIMIT 1
 			""";
+	/** Đi lên bằng phiên bản đơn vị có hiệu lực tại ngày; mỗi cấp kèm trưởng đơn vị của phiên bản đó. */
 	private static final String ANCESTORS = """
-			MATCH (u:OrgUnit {tenantId: $tenantId, id: $unitId})
-			MATCH path = (anc:OrgUnit)-[:PARENT_OF*0..12]->(u)
-			WHERE all(r IN relationships(path) WHERE r.effectiveFrom <= $date AND (r.effectiveTo IS NULL OR r.effectiveTo > $date))
-			WITH anc, length(path) AS level
-			RETURN level, anc.id AS unitId, anc.name AS unitName,
-			       [(m:Employee)-[mg:MANAGES]->(anc) WHERE mg.effectiveFrom <= $date AND (mg.effectiveTo IS NULL OR mg.effectiveTo > $date) | m.id] AS managers
-			ORDER BY level
+			WITH RECURSIVE up (level, unit_id) AS (
+			    SELECT 0, CAST(:unitId AS uuid)
+			    UNION ALL
+			    SELECT up.level + 1, v.parent_id
+			      FROM up JOIN org_unit_versions v ON v.org_unit_id = up.unit_id
+			       AND v.effective_from <= :date AND (v.effective_to IS NULL OR v.effective_to > :date)
+			     WHERE v.parent_id IS NOT NULL AND up.level < 12
+			)
+			SELECT up.level, up.unit_id, v.name AS unit_name, v.head_employee_id AS manager
+			  FROM up LEFT JOIN org_unit_versions v ON v.org_unit_id = up.unit_id
+			   AND v.effective_from <= :date AND (v.effective_to IS NULL OR v.effective_to > :date)
+			 ORDER BY up.level
 			""";
-	private static final String STATE = """
-			UNWIND $ids AS id
-			MATCH (m:Employee {tenantId: $tenantId, id: id})
-			RETURN id,
-			       EXISTS { MATCH (m)-[:ON_LEAVE {active: true}]->(p:LeavePeriod) WHERE p.from <= $date AND p.to >= $date } AS onLeave,
-			       [(m)-[dg:DELEGATES_TO]->(x:Employee) WHERE dg.active = true AND dg.effectiveFrom <= $date
-			          AND (dg.effectiveTo IS NULL OR dg.effectiveTo > $date) | [x.id, dg.delegationId]] AS delegates
+	private static final String ON_LEAVE = """
+			SELECT DISTINCT employee_id FROM leave_requests
+			 WHERE tenant_id = :tenantId AND employee_id IN (:ids) AND status = 'APPROVED' AND kind IN (:kinds)
+			   AND start_date <= :date AND end_date >= :date
+			""";
+	private static final String DELEGATES = """
+			SELECT p.employee_id AS principal, d.employee_id AS delegate, g.id AS delegation
+			  FROM approval_delegations g
+			  JOIN users p ON p.id = g.principal_user_id JOIN users d ON d.id = g.delegate_user_id
+			 WHERE g.tenant_id = :tenantId AND p.employee_id IN (:ids) AND d.employee_id IS NOT NULL AND g.revoked_at IS NULL
+			   AND g.effective_from <= :date AND (g.effective_to IS NULL OR g.effective_to > :date)
 			""";
 
 	private record State(boolean onLeave, List<List<String>> delegates) {}
+	private record Level(int level, String unitId, String unitName, List<String> managers) {}
 
-	private final Neo4jReader neo4j;
+	private final JdbcClient jdbc;
 	private final DataScopeService scopes;
 	private final EmployeeQuery employees;
-	ApproverChainService(Neo4jReader neo4j, DataScopeService scopes, EmployeeQuery employees) {
-		this.neo4j = neo4j; this.scopes = scopes; this.employees = employees;
+	ApproverChainService(JdbcClient jdbc, DataScopeService scopes, EmployeeQuery employees) {
+		this.jdbc = jdbc; this.scopes = scopes; this.employees = employees;
 	}
 
 	ApproverChain chain(UUID tenantId, UUID employeeId, LocalDate date, int levels) {
@@ -76,20 +93,24 @@ class ApproverChainService {
 	ApproverChain resolve(UUID tenantId, UUID employeeId, LocalDate date, int levels) {
 		if (levels < 1 || levels > 10) throw new IllegalArgumentException("levels phải trong 1..10");
 		if (!employees.summary(employeeId).tenantId().equals(tenantId)) throw new AccessDeniedException("Nhân viên thuộc tenant khác");
-		String tenant = tenantId.toString(), who = employeeId.toString(), day = date.toString();
-		List<Record> unit = neo4j.read(UNIT_AT, Map.of("tenantId", tenant, "employeeId", who, "date", day));
+		String who = employeeId.toString();
+		Date day = Date.valueOf(date);
+		List<String[]> unit = jdbc.sql(UNIT_AT).param("tenantId", tenantId).param("employeeId", employeeId).param("date", day)
+				.query((rs, i) -> new String[] { rs.getString("id"), rs.getString("name") }).list();
 		if (unit.isEmpty()) throw new NoSuchElementException("Nhân viên chưa thuộc đơn vị nào tại ngày " + date);
-		String unitId = unit.getFirst().get("id").asString();
-		String unitName = unit.getFirst().get("name").asString(null);
+		String unitId = unit.getFirst()[0];
+		String unitName = unit.getFirst()[1];
 
-		List<Record> rows = neo4j.read(ANCESTORS, Map.of("tenantId", tenant, "unitId", unitId, "date", day));
+		List<Level> rows = jdbc.sql(ANCESTORS).param("unitId", unitId).param("date", day)
+				.query((rs, i) -> new Level(rs.getInt("level"), rs.getString("unit_id"), rs.getString("unit_name"),
+						rs.getString("manager") == null ? List.<String>of() : List.of(rs.getString("manager")))).list();
 		Set<String> managerIds = new LinkedHashSet<>();
-		for (Record r : rows) managerIds.addAll(strings(r, "managers"));
+		for (Level r : rows) managerIds.addAll(r.managers());
 		managerIds.remove(who);
-		Map<String, State> states = state(tenant, day, managerIds);
+		Map<String, State> states = state(tenantId, day, managerIds);
 		Set<String> delegateIds = new LinkedHashSet<>();
 		states.values().forEach(s -> s.delegates().forEach(d -> delegateIds.add(d.get(0))));
-		Map<String, State> delegateStates = state(tenant, day, delegateIds);
+		Map<String, State> delegateStates = state(tenantId, day, delegateIds);
 		Set<String> everyone = new HashSet<>(managerIds); everyone.addAll(delegateIds);
 		Set<String> active = employees.summaries(everyone.stream().map(UUID::fromString).collect(Collectors.toSet())).stream()
 				.filter(s -> s.tenantId().equals(tenantId) && "ACTIVE".equals(s.status())).map(s -> s.id().toString()).collect(Collectors.toSet());
@@ -99,8 +120,8 @@ class ApproverChainService {
 		List<ApproverStep> steps = new ArrayList<>();
 		Set<String> seen = new HashSet<>();
 		outer:
-		for (Record r : rows) {
-			List<String> managers = new ArrayList<>(strings(r, "managers"));
+		for (Level r : rows) {
+			List<String> managers = new ArrayList<>(r.managers());
 			managers.sort(String::compareTo);
 			for (String manager : managers) {
 				if (manager.equals(who) || !active.contains(manager)) continue;
@@ -116,7 +137,7 @@ class ApproverChainService {
 				}
 				if (!seen.add(approver)) continue;
 				EmployeeQuery.Summary person = people.get(UUID.fromString(approver));
-				steps.add(new ApproverStep(r.get("level").asInt(), UUID.fromString(r.get("unitId").asString()), r.get("unitName").asString(null),
+				steps.add(new ApproverStep(r.level(), UUID.fromString(r.unitId()), r.unitName(),
 						person.id(), person.code(), person.fullName(), UUID.fromString(manager), !approver.equals(manager),
 						delegation == null ? null : UUID.fromString(delegation)));
 				if (steps.size() == levels) break outer;
@@ -132,16 +153,17 @@ class ApproverChainService {
 		return sorted;
 	}
 
-	private Map<String, State> state(String tenant, String day, Collection<String> ids) {
+	private Map<String, State> state(UUID tenantId, Date day, Collection<String> ids) {
 		Map<String, State> result = new HashMap<>();
 		if (ids.isEmpty()) return result;
-		for (Record r : neo4j.read(STATE, Map.of("tenantId", tenant, "date", day, "ids", new ArrayList<>(ids)))) {
-			List<List<String>> delegates = new ArrayList<>();
-			for (Object o : r.get("delegates").asList()) { List<?> pair = (List<?>) o; delegates.add(List.of((String) pair.get(0), (String) pair.get(1))); }
-			result.put(r.get("id").asString(), new State(r.get("onLeave").asBoolean(), delegates));
-		}
+		List<UUID> uuids = ids.stream().map(UUID::fromString).toList();
+		Set<String> onLeave = new HashSet<>(jdbc.sql(ON_LEAVE).param("tenantId", tenantId).param("ids", uuids).param("kinds", LeaveKinds.ABSENCE).param("date", day)
+				.query((rs, i) -> rs.getString(1)).list());
+		Map<String, List<List<String>>> delegates = new HashMap<>();
+		jdbc.sql(DELEGATES).param("tenantId", tenantId).param("ids", uuids).param("date", day)
+				.query((rs, i) -> new String[] { rs.getString("principal"), rs.getString("delegate"), rs.getString("delegation") }).list()
+				.forEach(r -> delegates.computeIfAbsent(r[0], k -> new ArrayList<>()).add(List.of(r[1], r[2])));
+		for (String id : ids) result.put(id, new State(onLeave.contains(id), delegates.getOrDefault(id, List.of())));
 		return result;
 	}
-
-	private static List<String> strings(Record r, String key) { return r.get(key).asList(v -> v.asString()); }
 }

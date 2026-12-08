@@ -15,7 +15,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import vn.crewlink.employee.EmployeeAssignmentChanged;
 import vn.crewlink.employee.EmployeePermissions;
 import vn.crewlink.employee.internal.profile.EmployeeRepository;
 import vn.crewlink.audit.AuditActions;
@@ -181,19 +180,6 @@ class EmployeeAssignmentService {
 	}
 
 	private void publishChanged(UUID tenantId, EmployeeAssignment assignment) {
-		events.publishEvent(new EmployeeAssignmentChanged(
-				assignment.getId(),
-				tenantId,
-				assignment.getEmployeeId(),
-				assignment.getOrgUnitId(),
-				assignment.getPositionId(),
-				assignment.getWorkSiteId(),
-				assignment.getManagerId(),
-				assignment.getAssignmentType(),
-				assignment.getEffectiveFrom(),
-				assignment.getEffectiveTo(),
-				assignment.isCanceled(),
-				Instant.now()));
 	}
 
 	@Transactional(readOnly = true)

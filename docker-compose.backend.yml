@@ -1,4 +1,4 @@
-# Compose rút gọn cho Coolify: chỉ Neo4j + object storage + backend.
+# Compose rút gọn cho Coolify: chỉ object storage + backend.
 # Tái dùng PostgreSQL và Redis đã có sẵn trong project (resource Database của Coolify).
 # Bật "Connect to Predefined Network" cho resource này để backend gọi được DB bằng tên container.
 # Biến bắt buộc (đặt trong Environment Variables của Coolify):
@@ -7,28 +7,6 @@
 #   REDIS_HOST  = tên container Redis;  REDIS_PASSWORD = mật khẩu Redis (để trống nếu không có)
 #   SSO_SUCCESS_REDIRECT_URI = https://<domain-web>/login/sso
 services:
-  neo4j:
-    image: neo4j:5-community
-    environment:
-      NEO4J_AUTH: neo4j/${SERVICE_PASSWORD_NEO4J}
-      NEO4J_PLUGINS: '["apoc"]'
-      # Gán domain cho 7474 trong Coolify để mở Neo4j Browser bên ngoài.
-      # Chỉ gán domain 7687 nếu cần kết nối Bolt từ bên ngoài.
-      SERVICE_FQDN_NEO4J_7474: ""
-      SERVICE_FQDN_NEO4J_7687: ""
-      NEO4J_server_memory_heap_initial__size: 512m
-      NEO4J_server_memory_heap_max__size: 1g
-    ports:
-      - "127.0.0.1:7474:7474"
-      - "127.0.0.1:7687:7687"
-    volumes:
-      - neo4j-data:/data
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:7474 || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 15
-
   object-storage:
     image: chrislusf/seaweedfs:latest
     environment:
@@ -89,9 +67,6 @@ services:
       REDIS_HOST: ${REDIS_HOST:?đặt REDIS_HOST là tên container Redis}
       REDIS_PORT: "6379"
       SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      NEO4J_URI: bolt://neo4j:7687
-      NEO4J_USERNAME: neo4j
-      NEO4J_PASSWORD: ${SERVICE_PASSWORD_NEO4J}
       STORAGE_TYPE: s3
       STORAGE_PUBLIC_BASE_URL: ${STORAGE_PUBLIC_BASE_URL:-}
       OBJECT_STORAGE_ENDPOINT: http://object-storage:9000
@@ -107,8 +82,6 @@ services:
     depends_on:
       upgrade:
         condition: service_completed_successfully
-      neo4j:
-        condition: service_healthy
       object-storage:
         condition: service_healthy
 
@@ -117,5 +90,4 @@ networks:
     external: true
 
 volumes:
-  neo4j-data:
   object-storage-data:

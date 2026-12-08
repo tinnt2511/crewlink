@@ -11,7 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.platform.BusinessConflictException;
 import vn.crewlink.platform.NotificationCommand;
 import vn.crewlink.platform.NotificationService;
-import vn.crewlink.workflow.DelegationChanged;
 import vn.crewlink.workflow.WorkflowPermissions;
 
 @Service
@@ -63,7 +62,5 @@ class DelegationService {
 		publish(delegation, true);
 	}
 	private void publish(ApprovalDelegation d, boolean revoked) {
-		events.publishEvent(new DelegationChanged(d.getTenantId(), d.getId(), d.getPrincipalUserId(), d.getDelegateUserId(),
-				d.getEffectiveFrom(), d.getEffectiveTo(), revoked, java.time.Instant.now()));
 	}
 }

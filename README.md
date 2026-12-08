@@ -156,7 +156,7 @@ crewlink/
 │   ├── post/                 # Posts (bảng tin) & Blogs (bài dài có duyệt), tag, bình luận, cảm xúc dùng chung
 │   ├── roster/               # Kỹ năng, dây chuyền, ô ca, nguyện vọng đổi ca (nguồn dữ liệu của đồ thị)
 │   ├── policy/               # Chính sách gán theo công ty/đơn vị/vị trí/cá nhân, hiệu lực theo ngày
-│   └── graph/                # Read model Neo4j: gợi ý thay ca, chuỗi đổi ca vòng, đối soát
+│   └── graph/                # Truy vấn quan hệ trên Postgres: phạm vi cây tổ chức, người duyệt, gợi ý thay ca, truy vết lương
 ├── src/main/resources/vn/crewlink/{module}/db/migration/
 └── docs/                     # Tài liệu thiết kế & sơ đồ kiến trúc
 

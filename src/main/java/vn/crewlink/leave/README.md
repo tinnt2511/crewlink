@@ -32,4 +32,4 @@ Chính sách loại `LEAVE` (module `policy`, issue #87) thắng tham số tenan
 
 ## Phạm vi dữ liệu (issue #85)
 
-`GET /employees/{id}/requests` và `/balance` cho phép COMPANY, SELF hoặc nhân viên thuộc cây tổ chức người xem quản lý trong năm được hỏi (`DataScopeService.canAccess`); Neo4j lỗi → 503. Xem README `iam`.
+`GET /employees/{id}/requests` và `/balance` cho phép COMPANY, SELF hoặc nhân viên thuộc cây tổ chức người xem quản lý trong năm được hỏi (`DataScopeService.canAccess`). Xem README `iam`.

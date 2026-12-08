@@ -17,7 +17,7 @@ trực tiếp của `vn.crewlink` (`platform`, `organization`, `employee`, `iam`
   **không import từ module khác vào đây**, kể cả khi có vẻ tiện lợi.
 - Giao tiếp chéo module **chỉ qua**: (a) class/record ở package gốc, hoặc
   (b) domain event + `ApplicationEventPublisher` / `@ApplicationModuleListener`
-  (xem `EmployeeAssignmentChanged` → `EmployeeAssignmentProjector`).
+  (xem `LeaveDecided` → `DailyAttendanceService`).
 - `organization` **chưa có API Java công khai** ở Sprint 0 — module khác
   chỉ được tham chiếu `orgUnitId` / `workSiteId` như UUID thuần (FK tầng
   DB), không tạo dependency Java sang `organization.internal`.
@@ -53,10 +53,12 @@ trực tiếp của `vn.crewlink` (`platform`, `organization`, `employee`, `iam`
   comment trong `EmployeeAssignmentService.reassign`) — thứ tự flush mặc
   định của Hibernate (insert trước update) có thể làm exclusion
   constraint reject nhầm.
-- **Postgres là nguồn dữ liệu gốc.** Neo4j (`graph` module) chỉ là **read
-  model đồng bộ một chiều** qua domain event (`@ApplicationModuleListener`,
-  `MERGE` idempotent). Không bao giờ viết logic nghiệp vụ coi Neo4j là
-  nguồn sự thật, không query ngược Neo4j → Postgres.
+- **Postgres là nguồn dữ liệu gốc và là kho dữ liệu duy nhất cho truy vấn
+  quan hệ.** Module `graph` không có read model riêng: mọi truy vấn cây tổ
+  chức/phạm vi/người duyệt/gợi ý thay ca/truy vết là SQL (CTE đệ quy) đọc
+  thẳng bảng gốc, chỉ đọc (xem `graph/README.md`). Không thêm cơ sở dữ liệu
+  đồ thị hay bảng chiếu đồng bộ bằng event cho các truy vấn này; cần chỉ mục
+  thì thêm migration vào module sở hữu bảng.
 - Migration DB dùng **Flyway**, file `V{n}__mô_tả.sql` đặt trong
   `src/main/resources/vn/crewlink/{module}/db/migration/` (colocate theo
   module, không còn một thư mục `db/migration` phẳng dùng chung). Tạo file
@@ -106,9 +108,7 @@ hợp lệ cho mọi request trừ `/api/auth/**` và các path public liệt k�
   (một nhân viên) hoặc `visible(...)` (lọc danh sách): COMPANY → tất cả,
   SELF → chính mình, ORG_UNIT → cây con người đó quản lý trong đúng khoảng
   ngày (`graph.ScopeQuery`, qua cổng `iam.ManagedEmployees` để không tạo vòng
-  phụ thuộc module). Neo4j lỗi → `ScopeUnavailableException` → HTTP 503, từ
-  chối chứ không cấp quyền rộng; COMPANY/SELF không chạm Neo4j nên không bị
-  ảnh hưởng. Thêm danh sách/endpoint đọc dữ liệu theo nhân viên thì phải lọc
+  phụ thuộc module). Thêm danh sách/endpoint đọc dữ liệu theo nhân viên thì phải lọc
   bằng hai hàm này, không dùng `requireCompany` cho dữ liệu cá nhân.
 - Lỗi 401 (thiếu/sai token) và 403 (thiếu quyền) được Security filter
   chain xử lý riêng qua `ProblemDetailAuthenticationEntryPoint` /
@@ -135,7 +135,7 @@ hợp lệ cho mọi request trừ `/api/auth/**` và các path public liệt k�
 
 ```bash
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
-./mvnw clean verify        # test — tự bật Postgres+Neo4j qua Testcontainers, KHÔNG cần docker compose up trước
+./mvnw clean verify        # test — tự bật Postgres+Redis qua Testcontainers, KHÔNG cần docker compose up trước
 ./mvnw spring-boot:run     # chạy app — cần docker compose up -d trước (xem README)
 ```
 
@@ -168,7 +168,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
   - Danh sách Public API & Domain Events (payload, ý nghĩa).
   - Chi tiết Database Schema, Tables, Migrations liên quan.
   - REST API Endpoints (Path, Method, Quyền yêu cầu, DTO).
-  - Tích hợp Đồ thị / Event Projector (nếu có).
+  - Truy vấn quan hệ (module `graph`) hoặc Event consumer (nếu có).
   - Hướng dẫn chạy Integration Tests.
 - Khi thêm mới hoặc thay đổi bất kỳ tính năng/endpoint/event/migration nào của module, **BẮT BUỘC** phải cập nhật `README.md` của module đó trước khi kết thúc task.
 
@@ -179,7 +179,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
 - **Yêu cầu với Integration Test (Testcontainers)**:
   - Test end-to-end qua `TestRestTemplate` kèm JWT Token thật.
   - Xác nhận dữ liệu trong PostgreSQL (bao gồm hiệu lực *Effective Dating*, đóng/mở bản ghi, không vi phạm ràng buộc chống chồng lấn).
-  - Xác nhận sự kiện Domain Event được Projector đồng bộ sang Neo4j (dùng `Awaitility.await()`).
+  - Với logic phản ứng bằng Domain Event, xác nhận consumer đã xử lý (dùng `Awaitility.await()`); truy vấn cây tổ chức/phạm vi đọc thẳng Postgres nên dựng dữ liệu bằng `support.OrgFixtures` và kiểm ngay, không cần chờ.
   - Kiểm tra cả kịch bản lỗi: 400 Bad Request (thiếu/sai tham số), 401 Unauthorized (chưa đăng nhập), 403 Forbidden (thiếu permission), 404 Not Found (không tìm thấy ID).
 
 ## 10. Definition of done cho một thay đổi
@@ -198,6 +198,6 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
 - **Cấu trúc**: Dùng Java `record`, không truyền JPA Entity, chỉ truyền primitive/UUID identifier & timestamp.
 - **Publisher**: Inject `ApplicationEventPublisher`, method gọi `publishEvent` bắt buộc có `@Transactional`.
 - **Subscriber**: Method xử lý event được đánh dấu bằng `@ApplicationModuleListener` (tương đương `@Async` + `@TransactionalEventListener(phase = AFTER_COMMIT)`).
-- **Test**: Bắt buộc dùng `Awaitility.await().atMost(...)` để kiểm tra quá trình xử lý bất đồng bộ sang Neo4j hoặc downstream services.
+- **Test**: Bắt buộc dùng `Awaitility.await().atMost(...)` để kiểm tra quá trình xử lý bất đồng bộ của consumer/downstream services.
 
 

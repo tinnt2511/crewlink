@@ -19,8 +19,7 @@ import vn.crewlink.employee.EmployeeQuery;
 import vn.crewlink.organization.OrganizationQuery;
 
 /**
- * Đọc trực tiếp Postgres. {@link #resolve} là bộ phân giải tham chiếu (chính sách cụ thể nhất + nguồn gốc) dùng để đối chiếu với
- * read model Neo4j; {@link #snapshot} trả trạng thái đầy đủ dưới dạng event cho job đối soát.
+ * Đọc trực tiếp Postgres. {@link #resolve} là bộ phân giải tham chiếu (chính sách cụ thể nhất + nguồn gốc) (module graph dùng cho tra cứu và độ phủ chính sách).
  */
 @Service
 @Transactional(readOnly = true)
@@ -127,18 +126,5 @@ public class PolicyQuery {
 	static Map<String, Object> parse(String json) {
 		try { return json == null ? Map.of() : JSON.readValue(json, new TypeReference<Map<String, Object>>() {}); }
 		catch (com.fasterxml.jackson.core.JsonProcessingException ex) { throw new IllegalStateException("Giá trị chính sách không phải JSON object", ex); }
-	}
-
-	/** Toàn bộ chính sách kèm lượt gán, mỗi chính sách một event; dùng đối soát read model. */
-	public List<PolicyChanged> snapshot(UUID tenantId) {
-		Instant now = Instant.now();
-		Map<UUID, List<PolicyChanged.Assignment>> assignments = new HashMap<>();
-		jdbc.query("SELECT policy_id, id, target_type, target_id, effective_from, effective_to FROM policy_assignments WHERE tenant_id = ?", rs -> {
-			assignments.computeIfAbsent(rs.getObject(1, UUID.class), k -> new ArrayList<>()).add(new PolicyChanged.Assignment(
-					rs.getObject(2, UUID.class), rs.getString(3), rs.getObject(4, UUID.class), rs.getObject(5, LocalDate.class), rs.getObject(6, LocalDate.class)));
-		}, tenantId);
-		return jdbc.query("SELECT id, tenant_id, type, name, value::text FROM policies WHERE tenant_id = ?", (rs, n) -> new PolicyChanged(rs.getObject(2, UUID.class),
-				rs.getObject(1, UUID.class), rs.getString(3), rs.getString(4), parse(rs.getString(5)),
-				assignments.getOrDefault(rs.getObject(1, UUID.class), List.of()), now), tenantId);
 	}
 }

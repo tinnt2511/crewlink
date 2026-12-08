@@ -26,7 +26,6 @@ event_publication  ──sau commit──►  notification.internal.Notification
 - `package-info` của notification: `@ApplicationModule(allowedDependencies = "platform")` và `@RequiredModules({"platform"})`.
 - Producer không import `notification.internal` và không import Firebase SDK.
 - Event `NotificationQueued` nằm ở package gốc `vn.crewlink.notification` vì outbox (ADR-006). Payload chỉ `messageId`, `tenantId`, `occurredAt`. Vòng này không có module khác nghe event đó.
-- Neo4j không tham gia.
 
 ## Cây file
 

@@ -8,7 +8,7 @@ Tài liệu này quy định chuẩn kiến trúc cho việc định nghĩa (Def
 
 1. **Loose Coupling (Rời rạc giữa các module)**: Các module nghiệp vụ (Organization, Employee, IAM, Attendance...) không được gọi chéo Service/Repository của nhau. Giao tiếp liên module phải thực hiện thông qua **Domain Events**.
 2. **Transactional Outbox (ADR-006)**: Bắn event trong cùng transaction của PostgreSQL. Event tự động được lưu trữ vào bảng `event_publication` để đảm bảo không bao giờ mất event ngay cả khi hệ thống hoặc projector downstream gặp sự cố.
-3. **Eventual Consistency (Nhất quán sau cùng)**: Các hệ thống chiếu (như Neo4j Graph DB, Redis cache, Search index) được cập nhật bất đồng bộ (**Async / Virtual Threads**) sau khi transaction PostgreSQL commit thành công.
+3. **Eventual Consistency (Nhất quán sau cùng)**: Các hệ thống chiếu (như Redis cache, Search index, hệ thống chiếu ngoài) được cập nhật bất đồng bộ (**Async / Virtual Threads**) sau khi transaction PostgreSQL commit thành công.
 
 ---
 
@@ -140,6 +140,8 @@ public class OrgUnitService {
    * Đảm bảo chỉ thực thi sau khi transaction gốc commit thành công.
    * Khi method chạy thành công, Spring Modulith tự động cập nhật `completion_date` trong bảng `event_publication`.
 
+> **Lưu ý:** ví dụ dưới đây dùng một projector sang kho ngoài (Neo4j) chỉ để minh họa cơ chế `@ApplicationModuleListener`; module `graph` hiện đọc thẳng Postgres và không còn projector nào.
+
 ```java
 package vn.crewlink.graph.internal;
 
@@ -231,20 +233,20 @@ sequenceDiagram
 
 ## 7. Quy Tắc Viết Unit / Integration Test Cho Event
 
-Khi kiểm thử các luồng có bắn Domain Event đồng bộ sang Neo4j hoặc downstream module:
+Khi kiểm thử các luồng có bắn Domain Event xử lý bất đồng bộ (ví dụ chiếu sang một kho ngoài hoặc downstream module):
 * Bắt buộc dùng **`Awaitility.await().atMost(...)`** để chờ event xử lý bất đồng bộ.
 * Không gọi `session.run(...).single()` vì nếu chưa kịp sync sẽ ném `NoSuchRecordException` khiến Awaitility không retry được; thay vào đó hãy dùng `.list()`.
 
 ### Ví dụ Integration Test:
 ```java
 @Test
-void testEventSyncToNeo4j() {
+void testEventSyncToExternalStore() {
     // 1. Gọi API tạo dữ liệu
     ResponseEntity<Map> res = rest.postForEntity("/api/organizations/units", authorized(req), Map.class);
     assertThat(res.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     String orgUnitId = (String) res.getBody().get("id");
 
-    // 2. Chờ Neo4j đồng bộ qua Event listener
+    // 2. Chờ kho ngoài đồng bộ qua Event listener (ví dụ minh họa)
     Awaitility.await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
         try (Session session = neo4jDriver.session()) {
             List<Record> records = session.run(

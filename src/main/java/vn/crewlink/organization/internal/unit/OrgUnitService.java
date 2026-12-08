@@ -15,7 +15,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import vn.crewlink.organization.OrgUnitChanged;
 
 /**
  * Nghiệp vụ quản lý cơ cấu tổ chức theo mô hình effective dating:
@@ -57,17 +56,6 @@ class OrgUnitService {
 				request.headEmployeeId(),
 				request.effectiveFrom()));
 
-		events.publishEvent(new OrgUnitChanged(
-				orgUnit.getId(),
-				orgUnit.getTenantId(),
-				orgUnit.getCode(),
-				version.getId(),
-				version.getParentId(),
-				version.getName(),
-				version.getHeadEmployeeId(),
-				version.getEffectiveFrom(),
-				version.getEffectiveTo(),
-				Instant.now()));
 
 		return new OrgUnitResponse(
 				orgUnit.getId(),
@@ -101,17 +89,6 @@ class OrgUnitService {
 				request.headEmployeeId(),
 				request.effectiveFrom()));
 
-		events.publishEvent(new OrgUnitChanged(
-				orgUnit.getId(),
-				orgUnit.getTenantId(),
-				orgUnit.getCode(),
-				created.getId(),
-				created.getParentId(),
-				created.getName(),
-				created.getHeadEmployeeId(),
-				created.getEffectiveFrom(),
-				created.getEffectiveTo(),
-				Instant.now()));
 
 		return new OrgUnitResponse(
 				orgUnit.getId(),

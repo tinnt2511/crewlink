@@ -45,7 +45,7 @@ function print_help() {
     echo "  crew setup                       Cài đặt lệnh 'crew' vào PATH để gõ toàn cục"
     echo ""
     echo "🛠️ KHỞI CHẠY HẠ TẦNG & BACKEND:"
-    echo "  crew up                          Bật hạ tầng Docker (Postgres, Redis, Neo4j, SeaweedFS)"
+    echo "  crew up                          Bật hạ tầng Docker (Postgres, Redis, SeaweedFS)"
     echo "  crew down                        Tắt hạ tầng Docker"
     echo "  crew run                         Khởi chạy ứng dụng Spring Boot (port 8088)"
     echo "  crew fe                          Khởi chạy ứng dụng Frontend React/Vite (port 5173)"

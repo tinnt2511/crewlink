@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.crewlink.attendance.AttendancePermissions;
 import vn.crewlink.attendance.AttendancePunchAccepted;
-import vn.crewlink.attendance.OvertimeMonthChanged;
 import vn.crewlink.audit.AuditActions;
 import vn.crewlink.audit.AuditEntityTypes;
 import vn.crewlink.audit.AuditTrail;
@@ -184,21 +183,7 @@ class DailyAttendanceService {
 		Map<UUID, List<AttendanceProvenance.Link>> linksByDaily = new HashMap<>();
 		for (int i = 0; i < toSave.size(); i++) linksByDaily.put(toSave.get(i).getId(), saveLinks.get(i));
 		provenance.replace(linksByDaily, AttendanceProvenance.RECORDED);
-		publishOvertime(tenantId, toSave, toDelete, now);
 		return new RecalculateResult(days, skipped);
-	}
-
-	/** Báo tổng OT tháng của từng (nhân viên, tháng) vừa đổi để read model đồ thị biết ai còn hạn mức OT. */
-	private void publishOvertime(UUID tenantId, List<DailyAttendance> saved, List<DailyAttendance> deleted, Instant now) {
-		Set<String> seen = new HashSet<>();
-		for (DailyAttendance d : java.util.stream.Stream.concat(saved.stream(), deleted.stream()).toList()) {
-			YearMonth month = YearMonth.from(d.getWorkDate());
-			if (!seen.add(d.getEmployeeId() + "|" + month)) continue;
-			int minutes = daily.findByTenantIdAndEmployeeIdAndWorkDateBetweenOrderByWorkDate(tenantId, d.getEmployeeId(),
-					month.atDay(1), month.atEndOfMonth()).stream()
-					.mapToInt(x -> x.getOtWeekdayMinutes() + x.getOtRestMinutes() + x.getOtHolidayMinutes()).sum();
-			events.publishEvent(new OvertimeMonthChanged(tenantId, d.getEmployeeId(), month.getYear(), month.getMonthValue(), minutes, now));
-		}
 	}
 
 	/** Tổng hợp công ngày của tháng cho từng nhân viên, dùng khi chốt để đóng băng vào bảng công tháng. */

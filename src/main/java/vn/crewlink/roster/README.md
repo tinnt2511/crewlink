@@ -1,8 +1,8 @@
 # Module: Roster (`vn.crewlink.roster`)
 
 ## I. Bối cảnh nghiệp vụ
-Nguồn dữ liệu **gốc (PostgreSQL)** cho bài toán "người thay ca & chuỗi đổi ca vòng" (issue #58). Neo4j (`graph`) chỉ là
-read model đồng bộ một chiều qua domain event — không bao giờ ghi ngược về đây.
+Nguồn dữ liệu **gốc (PostgreSQL)** cho bài toán "người thay ca & chuỗi đổi ca vòng" (issue #58). Module `graph` truy vấn
+trực tiếp dữ liệu này (không có read model riêng) để gợi ý thay ca và tìm vòng đổi ca.
 
 - **Skill**: kỹ năng trong công ty (`code` duy nhất theo tenant).
 - **ProductionLine** (dây chuyền): tập kỹ năng bắt buộc `skillId → minLevel (1..5)`.
@@ -12,17 +12,9 @@ read model đồng bộ một chiều qua domain event — không bao giờ ghi 
 
 Mọi nhân viên/kỹ năng/dây chuyền/ô ca phải cùng tenant với path `{tenantId}` (khác tenant → 403/404).
 
-## II. Public API & Domain Events (package gốc)
-| Event | Phát khi | Payload chính |
-|---|---|---|
-| `SkillChanged` | tạo kỹ năng | `skillId, code, name` |
-| `LineChanged` | tạo dây chuyền | `lineId, code, name, requirements[{skillId,minLevel}]` (trọn tập) |
-| `EmployeeSkillsChanged` | đặt kỹ năng nhân viên | `employeeId, levels{skillId→level}` (trọn tập) |
-| `ShiftSlotChanged` | tạo ô ca / đổi thành viên | `slotId, lineId, workDate, startAt, endAt, memberIds` (trọn tập) |
-| `SwapWantChanged` | thêm/rút nguyện vọng | `employeeId, slotId, workDate, active` |
-
-Tất cả có `tenantId` và `occurredAt`; event mang **trọn tập con** để consumer thay thế (không cộng dồn) nên replay idempotent.
-`RosterQuery.snapshot()` trả toàn bộ dữ liệu dưới dạng các event trên, dùng cho job đối soát của `graph`.
+## II. Public API (package gốc)
+Module không phát domain event (trước đây có `SkillChanged`, `LineChanged`, `EmployeeSkillsChanged`, `ShiftSlotChanged`, `SwapWantChanged` cho read model đồ thị; đã gỡ).
+`RosterQuery` là API đọc cho module khác (kỹ năng, dự báo thiếu người, yêu cầu vị trí); module `graph` truy vấn thẳng bảng roster cho gợi ý thay ca và vòng đổi ca.
 `RosterPermissions` (`ROSTER_READ`, `ROSTER_CONFIGURE`, `ROSTER_SWAP`) và `RosterSettings` là khai báo công khai.
 
 ### Settings (tenant)
@@ -54,15 +46,13 @@ Tất cả có `tenantId` và `occurredAt`; event mang **trọn tập con** đ�
 
 Mọi thay đổi ghi audit (`ROSTER_*`).
 
-Đề xuất bắt đầu ở `PROPOSED`, hết hạn thành `EXPIRED`; từ chối thành `REJECTED`; chỉ khi tất cả người tham gia đồng ý mới giao dịch nguyên tử thành viên các ô ca và thành `ACCEPTED`. Trước khi ghi, hệ thống yêu cầu read model Neo4j xác minh kỹ năng, trùng ca, nghỉ tối thiểu và trần OT. Neo4j lỗi hoặc chưa đồng bộ trả lỗi rõ ràng, không được coi là hợp lệ.
+Đề xuất bắt đầu ở `PROPOSED`, hết hạn thành `EXPIRED`; từ chối thành `REJECTED`; chỉ khi tất cả người tham gia đồng ý mới giao dịch nguyên tử thành viên các ô ca và thành `ACCEPTED`. Trước khi ghi, module `graph` xác minh kỹ năng, trùng ca, nghỉ tối thiểu và trần OT trên dữ liệu Postgres; chuỗi không hợp lệ bị từ chối (409).
 
-## V. Đồ thị
-Event được `graph.internal.RosterProjector` chiếu thành `(:Skill)`, `(:Line)-[:REQUIRES {minLevel}]->(:Skill)`,
-`(:Employee)-[:HAS_SKILL {level}]->(:Skill)`, `(:ShiftSlot)-[:ON]->(:Line)`, `(:Employee)-[:ROSTERED {date}]->(:ShiftSlot)`,
-`(:Employee)-[:WANTS_SWAP {date, active}]->(:ShiftSlot)`. Xem [Graph](../graph/README.md).
+## V. Truy vấn gợi ý
+Gợi ý người thay ca, vòng đổi ca, điểm đơn lẻ kỹ năng và đào tạo chéo chạy SQL/đồ thị trong bộ nhớ ở module `graph` trên các bảng `roster_*` (xem [Graph](../graph/README.md)).
 
 ## VI. Kiểm thử
-`RosterGraphIntegrationTest` (package `vn.crewlink.graph`) đi qua REST roster → event → Neo4j → truy vấn gợi ý:
+`RosterGraphIntegrationTest` (package `vn.crewlink.graph`) đi qua REST roster → truy vấn gợi ý:
 `./mvnw test -Dtest=RosterGraphIntegrationTest`.
 
 ## Kỹ năng tối thiểu theo vị trí

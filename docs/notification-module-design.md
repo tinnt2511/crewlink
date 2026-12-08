@@ -77,7 +77,6 @@ triển khai notification. Contract chỉ lưu `contract_expiry_alerts` và tr�
 - Digest / batch schedule nâng cao (ngoài retry cơ bản ở mục tiêu 4)
 - Scope enforcement theo org_unit / work_site trên từng notification
 - WebSocket và SSE. Danh sách chuông là REST poll. FCM data message chỉ báo tab đang mở refetch (D11)
-- Ghi nghiệp vụ notification vào Neo4j
 - Coi Firestore / Firebase là SoT của preference, template, message, history
 - Deep-link native: custom scheme, universal link, tên màn mobile. Phase 1 chỉ path web (D10)
 
@@ -361,7 +360,7 @@ Nếu MAIL lỗi lần ghi doc: chờ 2s, 30s, rồi 60s, mỗi lần thử lạ
 
 - Producer không import Firebase SDK / không đọc `notification.internal`.  
 - Không ghi `notification_provider_log` vào PostgreSQL.  
-- Không coi Neo4j / Firestore là SoT cho preference/template/message.  
+- Không coi Firestore là SoT cho preference/template/message.  
 - Không gửi SMS/Zalo (ngoài Phase 1).  
 - Không đánh dấu đã đọc giúp user — `read_at` nằm trên history, do user thao tác IN_APP (mục 3.4, D9).
 
