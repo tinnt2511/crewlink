@@ -50,6 +50,10 @@ migration; tài khoản demo chỉ tạo trong database demo riêng.
 3. Khai báo các biến môi trường trên, sau đó deploy lại.
 4. Kiểm tra `GET /actuator/health` và các API cần thiết.
 
+`Dockerfile.vercel` bật lazy bean initialization và giảm mức tối ưu JIT để
+Spring Boot mở cổng sớm hơn trong giới hạn thời gian khởi động container của
+Vercel. Flyway vẫn chạy đồng bộ khi ứng dụng khởi động trước khi phục vụ request.
+
 Vercel container là stateless Function, nên job `@Scheduled` có thể chạy lại
 khi instance khác được tạo. Không dựa vào lịch chạy trên bản demo này cho xử lý
 nghiệp vụ quan trọng. Giới hạn Hobby của Vercel áp dụng; khi hết quota miễn phí,
