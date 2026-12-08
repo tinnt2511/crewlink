@@ -48,9 +48,9 @@ migration; tài khoản demo chỉ tạo trong database demo riêng.
 1. Import `tinnt2511/crewlink` trong Vercel workspace cá nhân.
 2. Chọn nhánh `main`, root directory `/`. `vercel.json` chọn preset
    `container`; Vercel dùng `Dockerfile.vercel` để build ứng dụng.
-3. Khai báo các biến môi trường trên, sau đó deploy lại. Entrypoint chạy
-   `crew upgrade` trước khi mở HTTP server; lệnh này áp dụng Flyway migration
-   rồi đồng bộ permissions/settings.
+3. Khai báo các biến môi trường trên, sau đó deploy lại. Container mở HTTP
+   sau khi ứng dụng và Flyway khởi động; khi health endpoint phản hồi, nó chạy
+   `crew upgrade` ở nền để đồng bộ permissions/settings.
 4. Kiểm tra `GET /actuator/health` và các API cần thiết.
 
 Docker entrypoint bật profile `vercel`. Profile này khóa WebSocket chat về
@@ -58,19 +58,21 @@ origin FE và đặt callback SSO về FE Vercel; có thể override bằng các
 trường ở bảng trên. FE Vercel rewrite `/api/*` về backend production, còn luồng
 OAuth bắt đầu trực tiếp trên domain backend để Spring tạo callback đúng host.
 
-`Dockerfile.vercel` chạy `crew upgrade` trước ứng dụng. Vercel có thể tạo lại
-instance sau khi scale về 0, nên lệnh upgrade chạy lại ở mỗi lần khởi động
-instance; tác vụ này idempotent và được khóa ở DB. Sau đó web context tắt
-Flyway để tránh áp migration lần thứ hai. Các biến `DB_HOST`, `DB_PORT`,
-`DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` phải có sẵn cho CLI upgrade.
+`scripts/vercel-entrypoint.sh` khởi động web app trước để Vercel thấy cổng HTTP
+trong giới hạn startup. Flyway chạy trong lần khởi động ứng dụng như các môi
+trường khác. Khi `/actuator/health` phản hồi, entrypoint chạy `crew upgrade` ở
+nền; thao tác này idempotent, được khóa ở DB và log lỗi nếu không hoàn tất.
+Vercel có thể tạo lại instance sau khi scale về 0 nên upgrade có thể chạy lại.
+Các biến `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` phải có
+sẵn cho cả ứng dụng và CLI upgrade.
 
 `crew migrate` hiện chỉ compile source và nhắc khởi động ứng dụng để nạp
-migration; không cần gọi thêm khi deploy Vercel vì `crew upgrade` đã chạy
-Flyway migration cùng bước đồng bộ catalog. Lệnh `crew seed` chỉ dành cho dữ
+migration; không cần gọi thêm khi deploy Vercel vì Flyway chạy lúc app startup.
+Lệnh `crew seed` chỉ dành cho dữ
 liệu development, không chạy tự động khi deploy.
 
-Entrypoint vẫn bật lazy bean initialization và giảm mức tối ưu JIT để Spring
-Boot mở cổng sớm hơn trong giới hạn thời gian khởi động container của Vercel.
+Entrypoint bật lazy bean initialization và giảm mức tối ưu JIT để Spring Boot
+mở cổng sớm hơn trong giới hạn thời gian khởi động container của Vercel.
 
 Vercel container là stateless Function, nên job `@Scheduled` có thể chạy lại
 khi instance khác được tạo. Không dựa vào lịch chạy trên bản demo này cho xử lý
