@@ -15,5 +15,7 @@ COPY crew /usr/local/bin/crew
 RUN chmod +x /usr/local/bin/crew
 ENV SERVER_PORT=8088
 EXPOSE 8088
+# Mỗi Vercel instance đồng bộ migration + permissions/settings trước khi nhận request.
+# Upgrade idempotent và được tuần tự hóa ở DB; Flyway trong web context tắt để không chạy hai lượt.
 # Vercel cấp PORT theo function runtime; local container vẫn mặc định dùng 8088.
-ENTRYPOINT ["sh", "-c", "exec java -XX:TieredStopAtLevel=1 -jar /app/app.jar --server.port=${PORT:-8088} --spring.main.lazy-initialization=true --spring.profiles.active=vercel"]
+ENTRYPOINT ["sh", "-c", "crew upgrade && exec java -XX:TieredStopAtLevel=1 -jar /app/app.jar --server.port=${PORT:-8088} --spring.flyway.enabled=false --spring.main.lazy-initialization=true --spring.profiles.active=vercel"]
