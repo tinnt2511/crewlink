@@ -175,6 +175,8 @@ migration và đồng bộ catalog vào DB.
 
 Tài liệu backend chi tiết trước đây được lưu tại [docs/backend-reference.md](docs/backend-reference.md).
 
+Hướng dẫn cấu hình backend demo cá nhân trên Vercel: [docs/vercel-backend.md](docs/vercel-backend.md).
+
 Danh mục REST API tập trung nằm tại [docs/api-reference.md](docs/api-reference.md).
 Khi backend đang chạy, có thể thử API trực tiếp tại
 [Swagger UI](http://localhost:8088/swagger-ui.html) hoặc tải schema tại
