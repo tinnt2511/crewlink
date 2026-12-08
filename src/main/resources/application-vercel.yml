@@ -1,0 +1,6 @@
+crewlink:
+  chat:
+    ws:
+      allowed-origins: ${CREWLINK_CHAT_WS_ALLOWED_ORIGINS:https://crewlink-reactjs.vercel.app}
+  sso:
+    success-redirect-uri: ${SSO_SUCCESS_REDIRECT_URI:https://crewlink-reactjs.vercel.app/login/sso}

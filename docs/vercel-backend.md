@@ -37,6 +37,7 @@ Production và Preview:
 | `REDIS_SSL_ENABLED` | `true` nếu nhà cung cấp yêu cầu TLS |
 | `CREWLINK_CHAT_WS_ALLOWED_ORIGINS` | Origin frontend, ví dụ `https://crewlink-reactjs.vercel.app` |
 | `CREWLINK_WEB_ORIGIN` | Origin frontend |
+| `SSO_SUCCESS_REDIRECT_URI` | Callback FE, mặc định `https://crewlink-reactjs.vercel.app/login/sso` trong profile Vercel |
 | `STORAGE_TYPE` | `local` cho demo; tệp sẽ không bền vững |
 
 Không dùng thông tin database local trong `.env`. Không seed user thật qua
@@ -49,6 +50,11 @@ migration; tài khoản demo chỉ tạo trong database demo riêng.
    `container`; Vercel dùng `Dockerfile.vercel` để build ứng dụng.
 3. Khai báo các biến môi trường trên, sau đó deploy lại.
 4. Kiểm tra `GET /actuator/health` và các API cần thiết.
+
+Docker entrypoint bật profile `vercel`. Profile này khóa WebSocket chat về
+origin FE và đặt callback SSO về FE Vercel; có thể override bằng các biến môi
+trường ở bảng trên. FE Vercel rewrite `/api/*` về backend production, còn luồng
+OAuth bắt đầu trực tiếp trên domain backend để Spring tạo callback đúng host.
 
 `Dockerfile.vercel` bật lazy bean initialization và giảm mức tối ưu JIT để
 Spring Boot mở cổng sớm hơn trong giới hạn thời gian khởi động container của

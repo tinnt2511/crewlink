@@ -61,6 +61,15 @@ Lỗi 401 (Unauthorized) và 403 (Forbidden) được bắt tại Security Filte
 Cả hai handler ghi JSON với charset UTF-8 để giữ nguyên thông báo tiếng Việt.
 `ProblemDetailEncodingTest` kiểm tra status và nội dung byte của cả 401/403.
 
+### CORS và luồng SSO trên Vercel
+
+Frontend production rewrite `/api/*` về backend nên REST API giữ same-origin
+và không cần mở CORS cho trình duyệt. Luồng OAuth được bắt đầu trực tiếp trên
+domain backend để redirect URI được tạo đúng host. Profile `vercel` đặt callback
+mặc định về `https://crewlink-reactjs.vercel.app/login/sso` và giới hạn origin
+WebSocket chat về origin FE; có thể override lần lượt bằng
+`SSO_SUCCESS_REDIRECT_URI` và `CREWLINK_CHAT_WS_ALLOWED_ORIGINS`.
+
 ---
 
 ## V. Hướng Dẫn Kiểm Thử
